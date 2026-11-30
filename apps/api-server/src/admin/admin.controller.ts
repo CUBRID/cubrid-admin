@@ -128,7 +128,8 @@ export class AdminController {
   /**
    * The API log: what people did, newest first, with totals for the range.
    * Filters: from, to (ISO), user, category, result (ok|failed), target,
-   * limit, offset, tz (the browser's getTimezoneOffset, for day totals).
+   * limit, cursor (the page before's nextCursor), tz (the browser's
+   * getTimezoneOffset, for day totals).
    */
   @Get('api-log')
   async queryApiLog(@Query() query: Record<string, string | undefined>): Promise<ApiLogPage> {
@@ -143,7 +144,7 @@ export class AdminController {
       result: result === 'ok' || result === 'failed' ? result : undefined,
       target: text(query.target),
       limit: query.limit === undefined ? undefined : Number(query.limit),
-      offset: query.offset === undefined ? undefined : Number(query.offset),
+      cursor: text(query.cursor),
       tzOffsetMinutes: query.tz === undefined ? undefined : Number(query.tz),
     });
   }

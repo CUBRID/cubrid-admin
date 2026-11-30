@@ -27,6 +27,11 @@ export function apiCategoryText(category, CM) {
   return CM.apiLogCategories?.[category] ?? category;
 }
 
+/** Who sent a request no account is named for: its address, for a group of a stranger's requests. */
+export function apiClientText(entry) {
+  return entry?.ip ?? '—';
+}
+
 /** Host name, then what on it: "prod-01 / demodb". */
 export function apiTargetText(entry) {
   return [entry?.host, entry?.target].filter(Boolean).join(' / ');
@@ -47,9 +52,11 @@ export function bucketLabel(start, bucket) {
 }
 
 export function apiLogCsv(entries, CM) {
-  const header = [CM.apiLogTime, CM.apiLogUser, CM.apiLogCategory, CM.apiLogAction, CM.apiLogTarget, CM.apiLogResult, 'Status', 'Error', CM.apiLogDuration, 'IP', 'Request ID'];
+  const header = [CM.apiLogTime, 'Until', 'Count', CM.apiLogUser, CM.apiLogCategory, CM.apiLogAction, CM.apiLogTarget, CM.apiLogResult, 'Status', 'Error', CM.apiLogDuration, 'IP', 'Request ID'];
   const rows = entries.map((e) => [
     e.at,
+    e.until ?? '',
+    e.count ?? 1,
     e.user ?? '',
     apiCategoryText(e.category, CM),
     apiActionText(e, CM),

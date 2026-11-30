@@ -1,12 +1,12 @@
 import { EventEmitter } from 'events';
-import { REQUEST_ACTION, RequestAction } from './log-action.decorator';
-import { formatDuration, lineLevel, oneLine, requestLogMiddleware, shouldRecord } from './request-log.middleware';
+import { REQUEST_ACTION, REQUEST_SUBJECT, RequestAction } from './log-action.decorator';
+import { formatDuration, lineLevel, oneLine, requestLogMiddleware, shouldRecord, shouldRecordGrouped } from './request-log.middleware';
 
 function run(
   req: Record<string | symbol, unknown>,
   { status = 200, tag, locals = {} }: { status?: number; tag?: RequestAction; locals?: Record<string, unknown> } = {}
 ) {
-  const apiLog = { record: jest.fn() };
+  const apiLog = { record: jest.fn(), recordGrouped: jest.fn() };
   const logger = { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
   const res = Object.assign(new EventEmitter(), { statusCode: status, locals, setHeader: jest.fn() });
   const next = jest.fn();
@@ -118,6 +118,62 @@ describe('request log', () => {
   it('records server failures even on reads', () => {
     expect(shouldRecord('GET', 500, undefined)).toBe(true);
     expect(shouldRecord('GET', 404, undefined)).toBe(false);
+  });
+
+  describe('a client that is not signed in', () => {
+    it('is counted in a group by route pattern, its line at debug', () => {
+      const { apiLog, logger } = run(
+        { method: 'POST', originalUrl: '/api/h1/database/start/demodb', baseUrl: '', route: { path: '/api/:hostUid/database/start/:dbname' } },
+        { status: 401, tag: tag('database.start', { hostUid: 'h1', dbname: 'demodb' }) }
+      );
+      expect(apiLog.record).not.toHaveBeenCalled();
+      const [entry, route] = apiLog.recordGrouped.mock.calls[0];
+      expect(route).toBe('/api/:hostUid/database/start/:dbname');
+      expect(entry).toMatchObject({ path: '/api/:hostUid/database/start/:dbname', status: 401, ip: '10.0.0.1', action: 'database.start' });
+      expect(entry.user).toBeUndefined();
+      expect(logger.debug).toHaveBeenCalledTimes(1);
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it('counts a scan of paths no route has as one route, keeping the first path cut short', () => {
+      const long = `/api/${'a'.repeat(5000)}`;
+      const { apiLog } = run({ method: 'GET', originalUrl: long }, { status: 404 });
+      const [entry, route] = apiLog.recordGrouped.mock.calls[0];
+      expect(route).toBe('(no route)');
+      expect(entry.path.length).toBeLessThanOrEqual(201);
+    });
+
+    it('is not counted for a read refused for an expired session, or a successful read', () => {
+      expect(run({ originalUrl: '/api/jobs/recent' }, { status: 401 }).apiLog.recordGrouped).not.toHaveBeenCalled();
+      expect(run({ originalUrl: '/api/auth/registration' }).apiLog.recordGrouped).not.toHaveBeenCalled();
+      expect(shouldRecordGrouped('GET', 404, undefined)).toBe(true);
+      expect(shouldRecordGrouped('POST', 401, tag(undefined, {}, true))).toBe(false);
+    });
+
+    it('keeps a line of its own for a sign-in, unless the rate limit refused it', () => {
+      const signIn = { method: 'POST', originalUrl: '/api/auth/login', body: { id: 'bob' } };
+      const answered = run(signIn, { status: 401, tag: tag('auth.sign_in') });
+      expect(answered.apiLog.record).toHaveBeenCalledWith(expect.objectContaining({ user: 'bob' }));
+      const limited = run(signIn, { status: 429, tag: tag('auth.sign_in') });
+      expect(limited.apiLog.record).not.toHaveBeenCalled();
+      expect(limited.apiLog.recordGrouped).toHaveBeenCalled();
+      // A sign-in with no id to name is a stranger's.
+      expect(run({ method: 'POST', originalUrl: '/api/auth/login', body: {} }, { status: 400, tag: tag('auth.sign_in') }).apiLog.recordGrouped).toHaveBeenCalled();
+    });
+
+    it('keeps a line of its own for a token this server signed, though refused', () => {
+      const { apiLog } = run(
+        { method: 'POST', originalUrl: '/api/host', [REQUEST_SUBJECT]: 'carol' },
+        { status: 401, tag: tag('host.add') }
+      );
+      expect(apiLog.record).toHaveBeenCalledWith(expect.objectContaining({ user: 'carol', status: 401 }));
+      expect(apiLog.recordGrouped).not.toHaveBeenCalled();
+    });
+  });
+
+  it('cuts a long path short in a signed-in entry', () => {
+    const { apiLog } = run({ method: 'POST', originalUrl: `/api/${'b'.repeat(5000)}`, user: { sub: 'a' } });
+    expect(apiLog.record.mock.calls[0][0].path.length).toBeLessThanOrEqual(513);
   });
 
   it('formats durations', () => {

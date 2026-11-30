@@ -25,7 +25,8 @@ export const adminApi = {
     );
     return apiClient.get('/admin/audit', { params });
   },
-  // { from, to, user, category, result, target, limit, offset, tz } -> { entries, total, summary }
+  // { from, to, user, category, result, target, limit, cursor, tz } -> { entries, nextCursor, total, summary }
+  // (total and summary only without a cursor)
   queryApiLog: (filter = {}) => {
     const params = Object.fromEntries(
       Object.entries(filter).filter(([, v]) => v !== undefined && v !== null && v !== '')

@@ -96,12 +96,43 @@ describe('API Log page', () => {
     await render();
     const first = adminApi.queryApiLog.mock.calls[0][0];
     expect(Date.parse(first.to) - Date.parse(first.from)).toBe(24 * 60 * 60 * 1000);
-    expect(first).toMatchObject({ limit: 50, offset: 0, tz: new Date().getTimezoneOffset() });
+    expect(first).toMatchObject({ limit: 50, tz: new Date().getTimezoneOffset() });
+    expect(first.cursor).toBeUndefined();
 
     const input = el('admin-api-log-user').querySelector('input') ?? el('admin-api-log-user');
     await act(async () => setValue(input, 'alice'));
     const last = adminApi.queryApiLog.mock.calls.at(-1)[0];
-    expect(last).toMatchObject({ user: 'alice', offset: 0 });
+    expect(last).toMatchObject({ user: 'alice' });
+    expect(last.cursor).toBeUndefined();
+  });
+
+  it('reads the next page from its cursor and keeps the totals of the newest page', async () => {
+    adminApi.queryApiLog.mockImplementation(async ({ cursor }) =>
+      cursor === undefined
+        ? { entries: ENTRIES, nextCursor: '2026-11-26:100', total: 52, summary: SUMMARY }
+        : { entries: [{ ...ENTRIES[0], requestId: 'r3', user: 'carol' }] }
+    );
+    await render();
+    const next = document.querySelector('[aria-label="Next page"]');
+    expect(next).not.toBeNull();
+    await act(async () => next.click());
+    expect(adminApi.queryApiLog.mock.calls.at(-1)[0].cursor).toBe('2026-11-26:100');
+    expect(document.querySelectorAll('[data-testid="admin-api-log-row"]')).toHaveLength(1);
+    expect(el('admin-api-log-stat-actions').textContent).toContain('2');
+    expect(el('admin-api-log-count').textContent).toContain('52');
+  });
+
+  it("shows a stranger's requests as one row with their address and count", async () => {
+    adminApi.queryApiLog.mockResolvedValue({
+      entries: [{ at: NOW, until: NOW, kind: 'group', count: 1234, requestId: 'g', ip: '203.0.113.9', category: 'other', method: 'POST', path: '/api/x', status: 404, ok: false, durationMs: 3 }],
+      total: 1,
+      summary: SUMMARY,
+    });
+    await render();
+    const row = el('admin-api-log-row').textContent;
+    expect(row).toContain('203.0.113.9');
+    expect(row).toContain('×1,234');
+    expect(row).toContain('POST /api/x');
   });
 
   it('says so when nothing matches', async () => {
@@ -114,6 +145,7 @@ describe('API Log page', () => {
 describe('apiLogView', () => {
   it('names an action, or shows the route for one without a name', () => {
     expect(apiActionText(ENTRIES[0], CM)).toBe('Start database');
+    expect(apiActionText({ action: 'system.log_gap' }, CM)).toBe('API log paused: low disk space');
     expect(apiActionText({ method: 'POST', path: '/api/new/thing' }, CM)).toBe('POST /api/new/thing');
   });
 
@@ -138,6 +170,12 @@ describe('apiLogView', () => {
     const [, row] = csv.split('\r\n');
     expect(row).toContain(`"'=cmd"`);
     expect(row).toContain('"Wrong id or password."');
+  });
+
+  it('writes how many requests a group counts', () => {
+    const [header, row] = apiLogCsv([{ ...ENTRIES[1], kind: 'group', count: 7, until: NOW }], CM).split('\r\n');
+    expect(header.split(',').slice(0, 3)).toEqual(['"Time"', '"Until"', '"Count"']);
+    expect(row.split(',').slice(1, 3)).toEqual([`"${NOW}"`, '"7"']);
   });
 });
 

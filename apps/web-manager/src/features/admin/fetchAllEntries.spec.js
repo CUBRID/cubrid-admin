@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchAllEntries, MAX_PAGE_SIZE } from './fetchAllEntries';
+import { fetchAllByCursor, fetchAllEntries, MAX_PAGE_SIZE } from './fetchAllEntries';
 
 const pages = (total) =>
   vi.fn(async ({ limit, offset }) => ({
@@ -28,5 +28,16 @@ describe('fetchAllEntries', () => {
     const query = vi.fn(async () => ({ total: 99, entries: [] }));
     await expect(fetchAllEntries(query, {})).resolves.toEqual([]);
     expect(query).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('fetchAllByCursor', () => {
+  it('follows nextCursor until a page has none, with the filter on each', async () => {
+    const query = vi.fn(async ({ cursor }) =>
+      cursor === undefined ? { entries: [1, 2], nextCursor: 'c1' } : cursor === 'c1' ? { entries: [3], nextCursor: 'c2' } : { entries: [4] }
+    );
+    await expect(fetchAllByCursor(query, { user: 'alice' })).resolves.toEqual([1, 2, 3, 4]);
+    expect(query.mock.calls.map(([f]) => f.cursor)).toEqual([undefined, 'c1', 'c2']);
+    expect(query.mock.calls.every(([f]) => f.user === 'alice' && f.limit === MAX_PAGE_SIZE)).toBe(true);
   });
 });

@@ -1,7 +1,9 @@
 /**
  * The API log: what people did through Web Manager (start a database, edit
  * a config file, sign in), one entry per action, for User Administration >
- * API log. Reads and background polling are not in it.
+ * API log. Reads and background polling are not in it. Refused requests from
+ * clients that are not signed in are counted in one `group` entry per
+ * client, route and status a minute, so they cannot fill the disk.
  */
 
 export type ApiLogCategory =
@@ -43,6 +45,15 @@ export interface ApiLogEntry {
   errorCode?: string;
   /** Error text the user saw, for a failed action. */
   error?: string;
+  /**
+   * `group`: `count` requests from one client that was not signed in, to one
+   * route with one status, from `at` until `until`. `gap`: the log stopped
+   * for low disk space from `at` until `until`; `count` requests were not
+   * written.
+   */
+  kind?: 'group' | 'gap';
+  count?: number;
+  until?: string;
 }
 
 /** GET /admin/api-log query. */
@@ -57,7 +68,8 @@ export interface ApiLogQuery {
   /** Matches the host, the target or the path. */
   target?: string;
   limit?: number;
-  offset?: number;
+  /** `nextCursor` of the page before; none for the newest page. */
+  cursor?: string;
 }
 
 export interface ApiLogBucket {
@@ -79,6 +91,9 @@ export interface ApiLogSummary {
 
 export interface ApiLogPage {
   entries: ApiLogEntry[];
-  total: number;
-  summary: ApiLogSummary;
+  /** For the next, older page; none on the last page. */
+  nextCursor?: string;
+  /** Entries the filters match. Only on the newest page (no `cursor`): it reads the whole range. */
+  total?: number;
+  summary?: ApiLogSummary;
 }

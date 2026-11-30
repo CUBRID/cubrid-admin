@@ -9,13 +9,14 @@ import { requestErrorText } from '../../../infrastructure/errors/serverErrorText
 import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 import { adminApi } from '../adminApi';
-import { fetchAllEntries } from '../fetchAllEntries';
+import { fetchAllByCursor } from '../fetchAllEntries';
 import { formatTime } from '../accountView';
 import {
   API_LOG_CATEGORIES,
   API_LOG_RANGES,
   apiActionText,
   apiCategoryText,
+  apiClientText,
   apiLogCsv,
   apiTargetText,
   bucketLabel,
@@ -28,6 +29,8 @@ import AdminPageHeader from './AdminPageHeader';
 export const API_LOG_PAGE_SIZE = 50;
 const BOM = String.fromCharCode(0xfeff);
 const EMPTY = { entries: [], total: 0, summary: null };
+// The newest page has no cursor; each page read adds the next one's.
+const FIRST_PAGE = [undefined];
 
 const CARD = 'rounded-2xl border border-slate-200/70 dark:border-white/6 bg-white dark:bg-background-dark';
 const TH = 'bg-slate-50/60 dark:bg-white/2 px-4 py-2.5 text-left text-11 font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap';
@@ -168,6 +171,8 @@ export default function ApiLogSection({ reloadKey }) {
   const [result, setResult] = useState('');
   const [target, setTarget] = useState('');
   const [page, setPage] = useState(1);
+  // cursors[n - 1] reads page n: the pages read so far, and the one after the last.
+  const [cursors, setCursors] = useState(FIRST_PAGE);
   const [data, setData] = useState(EMPTY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -188,6 +193,7 @@ export default function ApiLogSection({ reloadKey }) {
 
   // CM: only the error's wording, not a reason to read again.
   const cmRef = useLatestRef(CM);
+  const cursor = cursors[page - 1];
   // Each new read (filter, page, reload) shows as loading, with no old error.
   useResetEffect(() => {
     setLoading(true);
@@ -196,10 +202,18 @@ export default function ApiLogSection({ reloadKey }) {
   useEffect(() => {
     let live = true;
     adminApi
-      .queryApiLog({ ...filter(), limit: API_LOG_PAGE_SIZE, offset: (page - 1) * API_LOG_PAGE_SIZE })
+      .queryApiLog({ ...filter(), limit: API_LOG_PAGE_SIZE, cursor })
       .then((res) => {
         if (!live) return;
-        setData({ entries: res?.entries ?? [], total: res?.total ?? 0, summary: res?.summary ?? null });
+        // Only the newest page has the totals: an older page keeps those of the range.
+        setData((prev) => ({
+          entries: res?.entries ?? [],
+          total: cursor === undefined ? res?.total ?? 0 : prev.total,
+          summary: cursor === undefined ? res?.summary ?? null : prev.summary,
+        }));
+        const next = res?.nextCursor;
+        // The pages after this one start from its last entry, as read now.
+        setCursors((prev) => [...prev.slice(0, page), ...(next ? [next] : [])]);
         // A new page starts at its first row: bring the table's top back if it was scrolled past.
         const card = cardRef.current;
         if (card && card.getBoundingClientRect().top < 0) card.scrollIntoView?.({ block: 'start' });
@@ -209,17 +223,18 @@ export default function ApiLogSection({ reloadKey }) {
     return () => {
       live = false;
     };
-  }, [filter, page, reloadKey, cmRef]);
+  }, [filter, page, cursor, reloadKey, cmRef]);
 
   const set = (setter) => (e) => {
     setter(e.target.value);
     setPage(1);
+    setCursors(FIRST_PAGE);
   };
 
   const exportCsv = async () => {
     setExporting(true);
     try {
-      const entries = await fetchAllEntries(adminApi.queryApiLog, filter());
+      const entries = await fetchAllByCursor(adminApi.queryApiLog, filter());
       const blob = new Blob([BOM + apiLogCsv(entries, CM)], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -237,7 +252,7 @@ export default function ApiLogSection({ reloadKey }) {
   };
 
   const summary = data.summary;
-  const totalPages = Math.max(1, Math.ceil(data.total / API_LOG_PAGE_SIZE));
+  const totalPages = cursors.length;
 
   return (
     <div className="space-y-4">
@@ -336,8 +351,11 @@ export default function ApiLogSection({ reloadKey }) {
                 data.entries.map((e) => (
                   <tr key={`${e.at}-${e.requestId}`} className="border-b border-slate-100 last:border-b-0 dark:border-white/4" data-testid="admin-api-log-row">
                     <td className={`${TD} text-slate-500 tabular-nums`}>{formatTime(e.at)}</td>
-                    <td className={`${TD} font-bold text-slate-700 dark:text-slate-200`}>{e.user ?? '—'}</td>
-                    <td className={TD} title={`${e.method} ${e.path}`}>{apiActionText(e, CM)}</td>
+                    <td className={`${TD} ${e.user ? 'font-bold text-slate-700 dark:text-slate-200' : 'text-slate-500'}`}>{e.user ?? apiClientText(e)}</td>
+                    <td className={TD} title={`${e.method} ${e.path}`}>
+                      {e.count > 1 && <span className="mr-2 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/6 text-12 font-bold tabular-nums text-slate-600 dark:text-slate-300">{`×${e.count.toLocaleString()}`}</span>}
+                      {apiActionText(e, CM)}
+                    </td>
                     <td className={`${TD} text-slate-500`} title={apiTargetText(e) || undefined}>{apiTargetText(e) || '—'}</td>
                     <td className={TD}>
                       {e.ok ? (

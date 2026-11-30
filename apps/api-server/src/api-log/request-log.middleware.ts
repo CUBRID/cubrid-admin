@@ -4,7 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { ApiLogEntry } from '@api-interfaces';
 import { resolveClientIp } from '@util';
 import { ApiLogService } from './api-log.service';
-import { categoryOf, REQUEST_ACTION, RequestAction } from './log-action.decorator';
+import { categoryOf, REQUEST_ACTION, REQUEST_SUBJECT, RequestAction } from './log-action.decorator';
 
 /** What GlobalExceptionFilter leaves for this line on res.locals. */
 export const ERROR_CODE_LOCAL = 'cwmErrorCode';
@@ -31,6 +31,10 @@ const ACTION_FROM_BODY: Record<string, (body: Record<string, unknown>) => string
   'admin.set_role': (b) => (b.role === 'admin' ? 'admin.grant_admin' : b.role === 'user' ? 'admin.revoke_admin' : undefined),
 };
 const MAX_ERROR_TEXT = 300;
+const MAX_PATH = 512;
+// The path shown for a group of requests to no route: the first one's.
+const MAX_SAMPLE_PATH = 200;
+const NO_ROUTE = '(no route)';
 // A user id or target comes from the request (a sign-in's id, a name in the body).
 const MAX_FIELD = 128;
 
@@ -84,6 +88,23 @@ export function shouldRecord(method: string, status: number, tag: RequestAction 
 }
 
 /**
+ * Whether a request from a client that is not signed in is counted in a
+ * group: as above, and also refused reads (a scan for routes), but not a
+ * read refused for an expired session, which every open browser makes.
+ */
+export function shouldRecordGrouped(method: string, status: number, tag: RequestAction | undefined): boolean {
+  if (tag?.skip) return false;
+  if (status === 401 && READ_METHODS.has(method)) return false;
+  return shouldRecord(method, status, tag) || status >= 400;
+}
+
+/** The route's pattern (`/api/:hostUid/...`), the same for every request to it; none for a path no route has. */
+function routeOf(req: Request): string | undefined {
+  const route = (req as Request & { route?: { path?: unknown } }).route?.path;
+  return typeof route === 'string' ? `${req.baseUrl ?? ''}${route}` : undefined;
+}
+
+/**
  * One console line for every API request, in place of the request and
  * response bodies logged before, and an API log entry for actions. Added
  * with app.use() before Nest's routes, so it sees every request, also those
@@ -109,10 +130,16 @@ export function requestLogMiddleware(apiLog: ApiLogService, apiPrefix: string | 
       const tag = (req as unknown as Record<symbol, RequestAction | undefined>)[REQUEST_ACTION];
       const action = refineAction(tag?.action, req.body);
       const bodyId = (req.body as { id?: unknown } | undefined)?.id;
-      const rawUser =
+      const signedIn =
         (req as Request & { user?: { sub?: string } }).user?.sub ??
-        (action && ACCOUNT_FROM_BODY.has(action) && typeof bodyId === 'string' ? bodyId : undefined);
+        ((req as unknown as Record<symbol, unknown>)[REQUEST_SUBJECT] as string | undefined);
+      const accountInBody = action && ACCOUNT_FROM_BODY.has(action) && typeof bodyId === 'string' ? bodyId : undefined;
+      const rawUser = signedIn ?? accountInBody;
       const user = rawUser === undefined ? undefined : oneLine(rawUser);
+      // Anyone can send these, as often as they like: counted per client,
+      // route and status a minute. Sign-ins and sign-ups keep a line each
+      // (the rate limit bounds them), except those it refused.
+      const grouped = signedIn === undefined && (accountInBody === undefined || status === 429);
       const errorCode = res.locals?.[ERROR_CODE_LOCAL] as string | undefined;
       const rawTarget = targetOf(action, tag?.params ?? {}, req.body);
       const target = rawTarget === undefined ? undefined : oneLine(rawTarget);
@@ -127,10 +154,12 @@ export function requestLogMiddleware(apiLog: ApiLogService, apiPrefix: string | 
         errorCode,
         requestId,
       ].filter((v) => v !== undefined && v !== '').join('  ');
-      logger[lineLevel(req.method, status)](line);
+      // A group's line is written once a minute instead (ApiLogService.flushGroups).
+      logger[grouped && status < 500 ? 'debug' : lineLevel(req.method, status)](line);
 
-      if (!shouldRecord(req.method, status, tag)) return;
+      if (!(grouped ? shouldRecordGrouped : shouldRecord)(req.method, status, tag)) return;
       const errorText = res.locals?.[ERROR_TEXT_LOCAL] as string | undefined;
+      const route = grouped ? routeOf(req) : undefined;
       const entry: ApiLogEntry = {
         at: new Date(startedAt).toISOString(),
         requestId,
@@ -139,7 +168,7 @@ export function requestLogMiddleware(apiLog: ApiLogService, apiPrefix: string | 
         ...(action ? { action } : {}),
         category: categoryOf(action),
         method: req.method,
-        path,
+        path: route ?? oneLine(path, grouped ? MAX_SAMPLE_PATH : MAX_PATH),
         ...(tag?.params?.hostUid ? { hostUid: tag.params.hostUid } : {}),
         ...(target ? { target } : {}),
         status,
@@ -148,7 +177,8 @@ export function requestLogMiddleware(apiLog: ApiLogService, apiPrefix: string | 
         ...(status >= 400 && errorCode ? { errorCode } : {}),
         ...(status >= 400 && errorText ? { error: errorText.slice(0, MAX_ERROR_TEXT) } : {}),
       };
-      apiLog.record(entry);
+      if (grouped) apiLog.recordGrouped(entry, route ?? NO_ROUTE);
+      else apiLog.record(entry);
     });
     next();
   };

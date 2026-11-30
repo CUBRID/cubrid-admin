@@ -34,6 +34,15 @@ export type RequestAction = {
 export const REQUEST_ACTION = Symbol('cwmRequestAction');
 
 /**
+ * The account a request's access token was signed for, set by the global
+ * guard once the signature checks out, also when it then refuses the token
+ * (a disabled account, an ended session). The API log writes such a request
+ * on its own line: only this server can sign a token, so it is not a
+ * stranger's request to count in a group.
+ */
+export const REQUEST_SUBJECT = Symbol('cwmRequestSubject');
+
+/**
  * Called first thing by the global guard, the earliest point that knows the
  * route: the record then has the action's name even when the guard refuses
  * it (an ended session, a user calling an admin route).

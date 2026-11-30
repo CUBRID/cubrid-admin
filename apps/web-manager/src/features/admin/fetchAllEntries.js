@@ -16,3 +16,18 @@ export async function fetchAllEntries(query, filter) {
     if (page.length < MAX_PAGE_SIZE || entries.length >= (res?.total ?? 0)) return entries;
   }
 }
+
+/**
+ * The same for a log read by cursor (adminApi.queryApiLog): each page says
+ * where the next, older one starts, until the last has no `nextCursor`.
+ */
+export async function fetchAllByCursor(query, filter) {
+  const entries = [];
+  let cursor;
+  do {
+    const res = await query({ ...filter, limit: MAX_PAGE_SIZE, cursor });
+    entries.push(...(res?.entries ?? []));
+    cursor = res?.nextCursor;
+  } while (cursor);
+  return entries;
+}

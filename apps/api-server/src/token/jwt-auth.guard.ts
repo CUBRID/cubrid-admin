@@ -6,7 +6,7 @@ import { AuthError } from '@error/auth/auth-error';
 import { AccountAccessService, sameAccount } from '@account/account-access.service';
 import { ADMIN_ONLY } from '@common/decorators/admin-only.decorator';
 import { ALLOW_PENDING_PASSWORD_CHANGE } from '@common/decorators/allow-pending-password-change.decorator';
-import { tagRequestAction } from '@api-log/log-action.decorator';
+import { REQUEST_SUBJECT, tagRequestAction } from '@api-log/log-action.decorator';
 import { CSRF_HEADER, readAccessCookie } from './auth-cookies';
 import { TokenBlacklistService } from './token-blacklist.service';
 
@@ -69,7 +69,7 @@ export class JwtAuthGuard implements CanActivate {
     }
     if (this.flag(context, 'isPublic')) return true;
 
-    const user = await this.authenticate(await this.verify(readAccessCookie(request)));
+    const user = await this.authenticate(await this.verify(readAccessCookie(request), request));
     request.user = user;
     // Before the admin check: an admin with a pending password change
     // still has to set it first.
@@ -112,7 +112,7 @@ export class JwtAuthGuard implements CanActivate {
 
   // Every way in which the token fails gives the same answer to the client
   // (as with the passport strategy this replaces); the cause stays on the error.
-  private async verify(token: string | undefined): Promise<AccessTokenPayload> {
+  private async verify(token: string | undefined, request?: object): Promise<AccessTokenPayload> {
     if (!token) {
       throw AuthError.InvalidToken({ userId: 'unknown' }, new Error('No access token'));
     }
@@ -125,6 +125,7 @@ export class JwtAuthGuard implements CanActivate {
     if (payload.type !== 'access') {
       throw AuthError.InvalidToken({ userId: 'unknown' }, new Error('Not an access token'));
     }
+    if (request && typeof payload.sub === 'string') (request as Record<symbol, unknown>)[REQUEST_SUBJECT] = payload.sub;
     let revoked = false;
     try {
       revoked =

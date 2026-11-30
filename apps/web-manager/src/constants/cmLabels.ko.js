@@ -2269,6 +2269,7 @@ export const CM_KO = {
     'cms.delete_user': 'Delete CMS user',
     'cms.change_password': 'Change CMS password',
     'cms.forward': 'CMS request',
+    'system.log_gap': 'API log paused: low disk space',
   },
   statAccounts: 'Accounts',
   statAdmins: 'Admins',

@@ -13,6 +13,7 @@ import { ConfigService } from '@config/config.service';
 import { AccountAccess, AccountAccessService } from '@account/account-access.service';
 import { AdminOnly } from '@common/decorators/admin-only.decorator';
 import { AllowPendingPasswordChange } from '@common/decorators/allow-pending-password-change.decorator';
+import { REQUEST_SUBJECT } from '@api-log/log-action.decorator';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { CSRF_HEADER, authCookieNames, resetAuthCookieNamesForTest } from './auth-cookies';
 import { TokenBlacklistService } from './token-blacklist.service';
@@ -231,6 +232,18 @@ describe('JwtAuthGuard account', () => {
     const err = await rejection(async () => newGuard().canActivate(hostRoute(await signedIn(extra))));
     expect(err?.code).toBe(AuthErrorCode.INVALID_TOKEN);
     expect(err?.additionalData).toEqual(expect.objectContaining({ reason }));
+  });
+
+  it('names a disabled account for the API log though it refuses it, but not a token signed elsewhere', async () => {
+    accountAccess.get.mockResolvedValue({ ...ACTIVE, disabled: true });
+    const request = await signedIn();
+    await rejection(async () => newGuard().canActivate(hostRoute(request)));
+    expect((request as Record<symbol, unknown>)[REQUEST_SUBJECT]).toBe('alice');
+
+    const forged = await new JwtService({ secret: 'other' }).signAsync({ sub: 'alice', jti: 'j1', type: 'access' });
+    const stranger: Record<string | symbol, unknown> = { method: 'GET', headers: {}, cookies: { [ACCESS]: forged } };
+    await rejection(async () => newGuard().canActivate(hostRoute(stranger)));
+    expect(stranger[REQUEST_SUBJECT]).toBeUndefined();
   });
 
   it('accepts a token from before account ids were in tokens', async () => {
