@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { EditorState, Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { StringStream } from '@codemirror/language';
 import { acceptCompletion, autocompletion, completionStatus, startCompletion } from '@codemirror/autocomplete';
 import { getCM } from '../../../constants/useCM';
 import { confContextAt, confKeyAt } from './confContext';
-import { confParams, describeGuard, paramHintDom, paramHintLines } from './confParams';
+import { confParams, confSectionNames, describeGuard, paramHintDom, paramHintLines } from './confParams';
 import { confDiagnostics } from './confLint';
 import { confCompletionSource } from './confComplete';
-import { confLanguage } from './confLanguage';
+import { confLanguage, databasesLanguage } from './confLanguage';
 
 const KO = getCM('ko');
 const EN = getCM('en');
@@ -63,6 +64,15 @@ describe('confParams', () => {
     expect(names('cmconf', null)).toEqual(['cm_port']);
   });
 
+  it('gives cubrid_ha.conf the parameters of cubrid.conf, and databases.txt none', () => {
+    const names = (kind, section) => confParams(kind, schemas).forSection(section).map((p) => p.name);
+    expect(names('haconf', 'common')).toEqual(names('cubridconf', 'common'));
+    expect(confSectionNames('haconf')).toEqual(confSectionNames('cubridconf'));
+    expect(names('databases', null)).toEqual([]);
+    expect(confParams('databases', schemas).get('cm_port')).toBeUndefined();
+    expect(confSectionNames('databases')).toEqual([]);
+  });
+
   it('looks names up without regard to case, as the engine and CMS do', () => {
     expect(confParams('brokerconf', schemas).get('sql_log').guard.kind).toBe('enum');
     expect(confParams('cubridconf', schemas).get('CUBRID_PORT_ID').default).toBe('1523');
@@ -107,6 +117,12 @@ describe('confDiagnostics', () => {
     ]));
     // On the line already, so without the "N번째 줄: " prefix of the save dialog.
     expect(marks.every((m) => !/^\d+번째 줄: /.test(m.message))).toBe(true);
+  });
+
+  it('checks cubrid_ha.conf as cubrid.conf, and never marks databases.txt', () => {
+    const marks = (kind, text) => confDiagnostics(KO, doc(text), kind, schemas).map((m) => [doc(text).lineAt(m.from).number, m.severity]);
+    expect(marks('haconf', '[common]\nno_such_param=1')).toEqual([[2, 'error']]);
+    expect(confDiagnostics(KO, doc('hadb\t/d/hadb\ta:b\t/d/hadb\tfile:/d/hadb/lob\nnot = a key'), 'databases', schemas)).toEqual([]);
   });
 
   it('marks nothing before the host schema is read', () => {
@@ -171,5 +187,25 @@ describe('confCompletionSource', () => {
   it('adds = after a new key, and replaces the whole section name', async () => {
     expect(await complete('[common]\nmax_cli|\n')).toBe('[common]\nmax_clients=\n');
     expect(await complete('[com|mon]\n')).toBe('[common]\n');
+  });
+});
+
+describe('databasesLanguage', () => {
+  it('colors a comment, the database name as a key and the other fields as values', () => {
+    const tokens = (line) => {
+      const out = [];
+      const stream = new StringStream(line, 4, 2);
+      const state = databasesLanguage.streamParser.startState?.(2);
+      while (!stream.eol()) {
+        const style = databasesLanguage.streamParser.token(stream, state);
+        if (style) out.push([stream.current(), style]);
+        stream.start = stream.pos;
+      }
+      return out;
+    };
+    expect(tokens('#db-name vol-path')).toEqual([['#db-name vol-path', 'comment']]);
+    expect(tokens('hadb\t/d/hadb\thamaster:haslave')).toEqual([
+      ['hadb', 'propertyName'], ['/d/hadb', 'string'], ['hamaster:haslave', 'string'],
+    ]);
   });
 });

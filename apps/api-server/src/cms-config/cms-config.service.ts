@@ -49,6 +49,9 @@ import {
  * A save's non-blocking conf problems: as "Line N: ..." texts (`warnings`)
  * and as problems with their codes (`warningProblems`), in the same order.
  */
+/** The confnames the raw text editor may save (see setSystemParamFromRawEdit). */
+const RAW_EDIT_CONFNAMES = ['cubridconf', 'cmconf', 'haconf', 'databases'];
+
 const confTextWarnings = (problems: ConfTextProblem[]) => ({
   warnings: problems.map(formatConfTextProblem),
   warningProblems: problems,
@@ -418,10 +421,16 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
    * one place that text is validated before being written; `setSystemParam`
    * itself does no validation of its own.
    *
-   * Only `cubridconf` and `cmconf` are accepted. CMS's setsysparam writes
-   * any other confname as a file name under $CUBRID/conf
-   * (cm_job_task.cpp _get_confpath_by_name), so e.g. "cubrid_broker.conf"
-   * would otherwise skip the broker.conf check entirely.
+   * Only `cubridconf`, `cmconf`, `haconf` and `databases` are accepted. CMS's
+   * setsysparam maps these four to cubrid.conf, cm.conf, cubrid_ha.conf and
+   * $CUBRID_DATABASES/databases.txt and writes any other confname as a file
+   * name under $CUBRID/conf (cm_job_task.cpp _get_confpath_by_name), so e.g.
+   * "cubrid_broker.conf" would otherwise skip the broker.conf check entirely.
+   *
+   * cubrid_ha.conf is read by the engine's own INI loader in the same way as
+   * cubrid.conf (system_parameter.c prm_read_and_parse_ini_file), so it gets
+   * cubrid.conf's check. databases.txt is not a key=value file and gets none;
+   * CMS lets only an admin write it.
    *
    * `loaded` is the file as the editor opened it; the save is turned away
    * (ConfigError.ChangedSinceLoaded) when the file is different now.
@@ -434,17 +443,20 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     confdata: string[],
     loaded: string[]
   ): Promise<SetSysParamClientResponse> {
-    if (confname !== 'cubridconf' && confname !== 'cmconf') {
-      throw ValidationError.InvalidFieldFormat('confname', 'cubridconf | cmconf', {
+    if (!RAW_EDIT_CONFNAMES.includes(confname)) {
+      throw ValidationError.InvalidFieldFormat('confname', RAW_EDIT_CONFNAMES.join(' | '), {
         confname,
         reason: 'CONFNAME_NOT_SAVABLE',
-        message: `confname "${confname}" cannot be saved through this endpoint (use cubridconf or cmconf; broker.conf has its own endpoint).`,
+        message: `confname "${confname}" cannot be saved through this endpoint (use ${RAW_EDIT_CONFNAMES.join(', ')}; broker.conf has its own endpoint).`,
       });
     }
-    const paramSchemas = (await this.getEnv(userId, hostUid)).paramSchemas;
-    const warnings = confname === 'cubridconf'
-      ? this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys)
-      : this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
+    let warnings: ConfTextProblem[] = [];
+    if (confname !== 'databases') {
+      const paramSchemas = (await this.getEnv(userId, hostUid)).paramSchemas;
+      warnings = confname === 'cmconf'
+        ? this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys)
+        : this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys, confname);
+    }
     const result = await this.withHostConfigMutex(userId, hostUid, async () => {
       const current = await this.getAllSystemParam(userId, hostUid, confname);
       assertUnchangedSinceLoaded(confname, loaded, current.conflist?.[0]?.confdata);
@@ -582,13 +594,14 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     schema: ParamSchemaEntry[],
     lines: string[],
     kind: ConfFileKind,
-    knownKeys: EngineKnownKeys
+    knownKeys: EngineKnownKeys,
+    confname: string = kind
   ): ConfTextProblem[] {
     const problems = validateConfText(schema, lines, kind, knownKeys);
     const blocking = problems.filter(isBlockingConfTextProblem);
     if (blocking.length > 0) {
       throw ValidationError.InvalidFieldFormat('confdata', undefined, {
-        confname: kind,
+        confname,
         reason: 'INVALID_CONF_TEXT',
         message: `Invalid configuration: ${blocking.map(formatConfTextProblem).join('; ')}`,
         problems: blocking.map((problem) => ({ ...problem, lineNo: problem.lineNo ?? null, key: problem.key ?? null })),

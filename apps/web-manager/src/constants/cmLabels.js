@@ -1060,6 +1060,8 @@ export const CM = {
   // Header menu (extra)
   configParam: 'Edit Config Files',
   editCmConfig: 'Edit CM Config',
+  editHaConfig: 'Edit HA Config (cubrid_ha.conf)',
+  editDatabasesTxt: 'Edit Database List (databases.txt)',
   reportBug: 'Report Bug',
   cubridOnlineForum: 'CUBRID Online Forum',
   cubridToolsDevelopment: 'CUBRID Admin on GitHub',
@@ -1556,6 +1558,8 @@ export const CM = {
   brokerConfigSaveConfirmDesc: 'The broker must be restarted for this change to take effect. Save it?',
   cubridConfSaveConfirmDesc: 'The database server must be restarted for this change to take effect; client parameters take effect when clients such as brokers are started again. Save it?',
   cmConfSaveConfirmDesc: 'CMS (cub_manager) must be restarted for this change to take effect. Save it?',
+  haConfSaveConfirmDesc: 'Saving does not apply the change. Make the same change on every HA node, then run cubrid heartbeat reload on each node for ha_node_list, ha_replica_list and ha_ping_hosts; other values take effect when HA is restarted. Save it?',
+  databasesTxtSaveConfirmDesc: 'databases.txt is used from the next connection or utility run. A wrong database name, path or host in it makes the database fail to start and HA replication fail. Save it?',
   brokerConfigRestartRequiredNotice: 'The broker must be restarted for this change to take effect.',
   saveFailed: 'Save failed',
   brokerConfigSaveError: 'An error occurred while saving broker configuration.',

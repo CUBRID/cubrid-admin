@@ -1135,6 +1135,8 @@ export const CM_KO = {
 
   configParam: '설정 파일 편집',
   editCmConfig: 'CMS 설정(cm.conf) 편집',
+  editHaConfig: 'HA 설정(cubrid_ha.conf) 편집',
+  editDatabasesTxt: 'DB 목록(databases.txt) 편집',
   reportBug: '버그 보고',
   cubridOnlineForum: 'CUBRID 온라인 포럼',
   cubridToolsDevelopment: 'GitHub의 CUBRID Admin',
@@ -1627,6 +1629,8 @@ export const CM_KO = {
   brokerConfigSaveConfirmDesc: '이 변경 사항을 적용하려면 브로커를 재시작해야 합니다. 저장하시겠습니까?',
   cubridConfSaveConfirmDesc: '이 변경 사항을 적용하려면 데이터베이스 서버를 재시작해야 합니다. 클라이언트 파라미터는 브로커 등 클라이언트를 다시 시작할 때 적용됩니다. 저장하시겠습니까?',
   cmConfSaveConfirmDesc: '이 변경 사항을 적용하려면 CMS(cub_manager)를 재시작해야 합니다. 저장하시겠습니까?',
+  haConfSaveConfirmDesc: '저장만으로는 적용되지 않습니다. 모든 HA 노드에서 같게 고친 뒤 ha_node_list, ha_replica_list, ha_ping_hosts는 각 노드에서 cubrid heartbeat reload를 실행하면 적용되고, 그 밖의 값은 HA를 다시 시작해야 적용됩니다. 저장하시겠습니까?',
+  databasesTxtSaveConfirmDesc: 'databases.txt는 다음 연결이나 유틸리티 실행부터 바로 쓰입니다. DB 이름, 경로, 호스트를 잘못 고치면 DB 시작과 HA 복제가 실패합니다. 저장하시겠습니까?',
   brokerConfigRestartRequiredNotice: '이 변경 사항을 적용하려면 브로커를 재시작해야 합니다.',
   saveFailed: '저장 실패',
   brokerConfigSaveError: '브로커 구성을 저장하는 동안 오류가 발생했습니다.',
@@ -1955,7 +1959,7 @@ export const CM_KO = {
       return d.dbname ? `데이터베이스 ${d.dbname}의 로그인 정보가 필요합니다.` : '데이터베이스 로그인 정보가 필요합니다.';
     },
     'validation/invalid_field_format': '입력 형식이 올바르지 않습니다.',
-    'validation/invalid_field_format:CONFNAME_NOT_SAVABLE': (d) => `설정 파일 "${d.confname}"은(는) 여기서 저장할 수 없습니다(cubridconf, cmconf만 저장할 수 있고 broker.conf는 따로 저장함).`,
+    'validation/invalid_field_format:CONFNAME_NOT_SAVABLE': (d) => `설정 파일 "${d.confname}"은(는) 여기서 저장할 수 없습니다(cubridconf, cmconf, haconf, databases만 저장할 수 있고 broker.conf는 따로 저장함).`,
     'validation/invalid_field_format:INVALID_CONF_TEXT': '설정 내용에 문제가 있어 저장하지 않았습니다.',
     'validation/unknown': '입력 내용을 확인하세요.',
     'auth/invalid_credentials': '아이디 또는 비밀번호가 올바르지 않습니다.',

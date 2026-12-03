@@ -193,11 +193,34 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
       expect(result).toMatchObject({ success: true, warnings: [expect.stringContaining('async_job_ttl_sec')] });
     });
 
-    it('refuses any confname other than cubridconf/cmconf (CMS would write it as a raw file name)', async () => {
+    it('refuses any confname other than cubridconf/cmconf/haconf/databases (CMS would write it as a raw file name)', async () => {
       await expect(
         service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubrid_broker.conf', ['[broker]', 'MASTER_SHM_ID=0'], [])
       ).rejects.toMatchObject({ additionalData: { confname: 'cubrid_broker.conf' } });
       expect(writes()).toHaveLength(0);
+    });
+
+    it('checks cubrid_ha.conf with cubrid.conf\'s rules and names haconf in the refusal', async () => {
+      const error = await service
+        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_node_list=hagrp@hamaster:haslave', 'max_clients=5000'], [])
+        .catch((e) => e);
+      expect(error.additionalData).toMatchObject({ confname: 'haconf', problems: [expect.objectContaining({ lineNo: 3, key: 'max_clients', code: 'MAX' })] });
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('writes cubrid_ha.conf line by line as edited (comments, blank lines and indentation kept)', async () => {
+      const confdata = ['# HA group', '[common]', '  ha_port_id=59901', 'ha_node_list=hagrp@hamaster:haslave', '', 'ha_db_list=hadb'];
+      await expect(service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', confdata, [])).resolves.toEqual({ success: true });
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0][1]).toMatchObject({ task: 'setsysparam', confname: 'haconf', confdata });
+    });
+
+    it('writes databases.txt as edited, tabs kept, without a key=value check', async () => {
+      const confdata = ['#db-name\tvol-path\tdb-host\tlog-path\tlob-base-path', 'hadb\t/data/hadb\thamaster:haslave\t/data/hadb\tfile:/data/hadb/lob'];
+      await expect(service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'databases', confdata, [])).resolves.toEqual({ success: true });
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0][1]).toMatchObject({ task: 'setsysparam', confname: 'databases', confdata });
+      expect(postAuthenticated.mock.calls.some(([, req]) => req.task === 'getenv')).toBe(false);
     });
 
     it('returns structured problems for cubrid.conf too, and warnings for deprecated keys', async () => {

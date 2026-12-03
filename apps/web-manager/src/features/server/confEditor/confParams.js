@@ -11,14 +11,17 @@
  * a name is looked up lowercased and offered in the case its file uses:
  * cubrid.conf lowercase, broker keys upper case, cm.conf as listed.
  *
- * @param {'cubridconf'|'brokerconf'|'cmconf'} kind
+ * @param {'cubridconf'|'brokerconf'|'cmconf'|'haconf'|'databases'} fileKind
  * @returns {{ get: (name: string, section?: string|null) => object|undefined,
  *   forSection: (section: string|null) => object[] }}
  *   each param: { name, guard, default, scope, deprecated, place }
  *   `place`: 'service' ([service] only), 'common' ([broker] only),
  *   'instance' ([%name] only) or 'any'.
  */
-export function confParams(kind, paramSchemas) {
+export function confParams(fileKind, paramSchemas) {
+  const kind = confRuleKind(fileKind);
+  // databases.txt has no parameters (one database per line, fields by blanks).
+  if (kind === 'databases') return { get: () => undefined, forSection: () => [] };
   const params = new Map();
   const add = (name, info) => params.set(`${info.place === 'service' ? 'service::' : ''}${name.toLowerCase()}`, { name, ...info });
   const known = paramSchemas?.knownKeys;
@@ -71,8 +74,19 @@ export function confParams(kind, paramSchemas) {
   };
 }
 
+/**
+ * The file whose parameter rules a conf file follows: cubrid_ha.conf is read
+ * by the engine's INI loader in the same way as cubrid.conf
+ * (system_parameter.c prm_read_and_parse_ini_file), so it takes cubrid.conf's
+ * parameters; every other file its own.
+ */
+export function confRuleKind(kind) {
+  return kind === 'haconf' ? 'cubridconf' : kind;
+}
+
 /** Section names to offer after `[`: the fixed ones of the file, then `@`/`%` for a database or broker. */
-export function confSectionNames(kind) {
+export function confSectionNames(fileKind) {
+  const kind = confRuleKind(fileKind);
   if (kind === 'cubridconf') return ['common', 'service', 'standalone', '@'];
   if (kind === 'brokerconf') return ['broker', '%'];
   return [];

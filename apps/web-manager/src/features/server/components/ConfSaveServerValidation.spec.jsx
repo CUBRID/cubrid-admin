@@ -162,6 +162,8 @@ it('broker.conf: sends the loaded file and offers a reload when it changed on th
 it.each([
   ['cubridconf', '[common]\ncubrid_port_id=1523', '[common]\ncubrid_port_id=1524', 'cubridConfSaveConfirmDesc'],
   ['cmconf', '[cm]\ncm_port=8001', '[cm]\ncm_port=8002', 'cmConfSaveConfirmDesc'],
+  ['haconf', '[common]\nha_node_list=g@a:b', '[common]\nha_node_list=g@a:b:c', 'haConfSaveConfirmDesc'],
+  ['databases', 'hadb\t/d/hadb\ta:b\t/d/hadb\tfile:/d/hadb/lob', 'hadb\t/d/hadb\ta:b:c\t/d/hadb\tfile:/d/hadb/lob', 'databasesTxtSaveConfirmDesc'],
 ])('%s: asks before saving with what must be restarted, and saves nothing if declined', async (confname, loaded, next, desc) => {
   hostApi.getHostConfig.mockResolvedValue(config(loaded));
   confirmMock.mockResolvedValue(false);

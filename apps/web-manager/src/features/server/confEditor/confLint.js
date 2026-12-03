@@ -1,5 +1,6 @@
 import { validateConfText } from '@api-interfaces';
 import { confProblemText } from '../../../infrastructure/errors/paramIssueText';
+import { confRuleKind } from './confParams';
 
 const SCHEMA_OF = { cubridconf: 'database', brokerconf: 'broker', cmconf: 'cm' };
 
@@ -11,8 +12,10 @@ const SCHEMA_OF = { cubridconf: 'database', brokerconf: 'broker', cmconf: 'cm' }
  *
  * @returns {{ from: number, to: number, severity: 'error'|'warning', message: string }[]}
  */
-export function confDiagnostics(CM, doc, kind, paramSchemas) {
-  if (!paramSchemas) return [];
+export function confDiagnostics(CM, doc, fileKind, paramSchemas) {
+  // databases.txt is not a key=value file; the server does not check it either.
+  if (!paramSchemas || fileKind === 'databases') return [];
+  const kind = confRuleKind(fileKind);
   const problems = validateConfText(paramSchemas[SCHEMA_OF[kind]] ?? [], doc.toString(), kind, paramSchemas.knownKeys);
   return problems.map((problem) => {
     const line = problem.lineNo && problem.lineNo <= doc.lines ? doc.line(problem.lineNo) : doc.line(1);

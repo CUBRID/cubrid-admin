@@ -17,6 +17,17 @@ import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 // The editor (CodeMirror) is loaded only when a conf file is opened.
 const ConfEditor = lazy(() => import('../confEditor/ConfEditor'));
 
+// When a saved file takes effect, said before the save. cubrid_ha.conf: `cubrid
+// heartbeat reload` makes cub_master read the parameters again and rebuild its
+// node, replica and ping host lists (master_heartbeat.c hb_reload_config);
+// processes already running keep their values. databases.txt is read by each
+// client and utility when it looks a database up.
+const SAVE_CONFIRM_DESC = {
+  cmconf: (CM) => CM.cmConfSaveConfirmDesc,
+  haconf: (CM) => CM.haConfSaveConfirmDesc,
+  databases: (CM) => CM.databasesTxtSaveConfirmDesc,
+};
+
 // ── Main Component ─────────────────────────────────────────────────────────
 export default function CubridConfigEditor({ hostUid, confname }) {
   const CM = useCM();
@@ -114,13 +125,13 @@ export default function CubridConfigEditor({ hostUid, confname }) {
   // No client-side check here: the server parses and validates the text
   // (cubrid.conf and cm.conf alike) and rejects it with per-line reasons.
   const handleSave = async () => {
-    // Both files are read only when their process starts: cubrid.conf by the
+    // cubrid.conf and cm.conf are read only when their process starts: cubrid.conf by the
     // database server and by each client (boot_sr.c / boot_cl.c, brokers in
     // broker.c), cm.conf by cub_manager (cub_cm_init_env); nothing re-reads
-    // them while running.
+    // them while running. cubrid_ha.conf and databases.txt: see SAVE_CONFIRM_DESC.
     if (!(await confirm({
       title: CM.saveConfigConfirmTitle,
-      description: confname === 'cmconf' ? CM.cmConfSaveConfirmDesc : CM.cubridConfSaveConfirmDesc,
+      description: SAVE_CONFIRM_DESC[confname]?.(CM) ?? CM.cubridConfSaveConfirmDesc,
       confirmLabel: CM.saveChanges,
       variant: 'warning',
     }))) return;
