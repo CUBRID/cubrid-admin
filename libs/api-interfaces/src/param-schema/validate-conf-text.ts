@@ -8,7 +8,7 @@ import { CM_PENDING_PARAM_SCHEMA, CM_TEMPLATE_ONLY_KEYS } from './cm-unreleased-
 import { parseGuardInt } from './validate-param-value';
 import { resolveBrokerKeyGuards } from './broker-key-guards';
 
-export type ConfFileKind = 'cubridconf' | 'brokerconf' | 'cmconf';
+export type ConfFileKind = 'cubridconf' | 'brokerconf' | 'cmconf' | 'haconf';
 
 export interface ConfTextProblem {
   lineNo?: number;
@@ -23,7 +23,8 @@ export interface ConfTextProblem {
    * DEPRECATED_KEY {replacedBy?}, UNKNOWN_KEY {catalogVersion},
    * UNKNOWN_KEY_UNCATALOGUED, DUPLICATE_KEY {laterLineNo},
    * MISSING_COMMON_SECTION, BROKER_PORT_DUPLICATE {port, otherSection},
-   * SHM_ID_DUPLICATE {otherSection}, SHM_ID_SAME_AS_MASTER, and cm.conf's
+   * SHM_ID_DUPLICATE {otherSection}, SHM_ID_SAME_AS_MASTER, cubrid_ha.conf's
+   * HA_CONF_NOT_HA_KEY and HA_CONF_SECTION_NOT_READ, and cm.conf's
    * CM_NO_VALUE, CM_NOT_READ, CM_UNKNOWN_KEY, CM_TOO_LONG {max}.
    */
   code?: string;
@@ -33,7 +34,14 @@ export interface ConfTextProblem {
   section?: string;
 }
 
-const COMMON_SECTION: Record<Exclude<ConfFileKind, 'cmconf'>, string> = { cubridconf: 'common', brokerconf: 'broker' };
+const COMMON_SECTION: Record<Exclude<ConfFileKind, 'cmconf'>, string> = { cubridconf: 'common', brokerconf: 'broker', haconf: 'common' };
+
+/**
+ * The sections the engine reads from cubrid_ha.conf (system_parameter.c
+ * prm_read_and_parse_ini_file without SYSPRM_IGNORE_HA): [common],
+ * [standalone] (SA mode) and [%host|*] / [%host|user]. Not [service] or [@db].
+ */
+const haConfSectionRead = (name: string | null) => name === null || name === 'common' || name === 'standalone' || name.startsWith('%');
 
 // Broker guards for a caller with no host version (no `knownKeys`): the
 // newest released line's rules (11.4), which is also what this check used
@@ -65,9 +73,23 @@ export function validateConfText(
   const commonSection = COMMON_SECTION[kind];
   const schemaByKey = new Map(schema.map((entry) => [entry.key.toLowerCase(), entry]));
 
-  const known = knownKeys && new Set(kind === 'cubridconf' ? knownKeys.database : knownKeys.broker);
-  const deprecated = new Set(kind === 'cubridconf' ? knownKeys?.databaseDeprecated ?? [] : []);
+  const databaseFile = kind === 'cubridconf' || kind === 'haconf';
+  const known = knownKeys && new Set(databaseFile ? knownKeys.database : knownKeys.broker);
+  const deprecated = new Set(databaseFile ? knownKeys?.databaseDeprecated ?? [] : []);
+  // cubrid_ha.conf: known keys the engine skips there (not PRM_FOR_HA) are not
+  // checked for their value; without the list (an older payload) all are.
+  const haKeys = kind === 'haconf' && knownKeys?.databaseHa ? new Set(knownKeys.databaseHa) : null;
   for (const section of sections) {
+    if (kind === 'haconf' && !haConfSectionRead(section.name)) {
+      for (const { key, lineNo } of section.entries) {
+        problems.push({
+          lineNo, key, severity: 'warning', code: 'HA_CONF_SECTION_NOT_READ', section: section.name ?? commonSection,
+          message: `[${section.name}] ${key} — the engine does not read [${section.name}] from cubrid_ha.conf, so this line has no effect.`,
+        });
+      }
+      continue;
+    }
+    const skipped = new Set<number>();
     if (known) {
       for (const { key, lineNo } of section.entries) {
         // cubrid.conf's [service] keys are looked up as "service::<key>"
@@ -76,6 +98,14 @@ export function validateConfText(
         // else is too.
         const lookup = kind === 'cubridconf' && section.name === 'service' ? `service::${key}` : key;
         if (known.has(lookup.toLowerCase())) {
+          if (haKeys && !haKeys.has(lookup.toLowerCase())) {
+            skipped.add(lineNo);
+            problems.push({
+              lineNo, key, severity: 'warning', code: 'HA_CONF_NOT_HA_KEY', section: section.name ?? commonSection,
+              message: `[${section.name ?? commonSection}] ${key} — not an HA parameter; the engine skips it in cubrid_ha.conf, so set it in cubrid.conf.`,
+            });
+            continue;
+          }
           // The engine loads a deprecated key but reports it (PRM_ERR_DEPRICATED).
           if (deprecated.has(lookup.toLowerCase())) {
             const replacedBy = DEPRECATED_PARAM_REPLACEMENTS[lookup.toLowerCase()];
@@ -120,8 +150,9 @@ export function validateConfText(
     // (from the catalog) so an empty or unparsable value isn't saved.
     const generated: ParamSchemaEntry[] = [];
     for (const { key, value, lineNo } of section.entries) {
+      if (skipped.has(lineNo)) continue;
       let entry = schemaByKey.get(key.toLowerCase());
-      if (!entry && kind === 'cubridconf' && section.name !== 'service') {
+      if (!entry && databaseFile && section.name !== 'service') {
         const guard = knownKeys?.databaseGuards?.[key.toLowerCase()];
         if (guard) {
           entry = { key: key.toLowerCase(), category: 'advanced', guard };
@@ -146,8 +177,8 @@ export function validateConfText(
       commonSectionLabel: commonSection,
       emptyValueIsError: true,
       emptyIntIsZero: kind === 'brokerconf',
-      sysprmKeywords: kind === 'cubridconf',
-      skipSectionPlacement: kind === 'cubridconf' && section.name !== null && (section.name === 'standalone' || section.name.startsWith('%')),
+      sysprmKeywords: databaseFile,
+      skipSectionPlacement: databaseFile && section.name !== null && (section.name === 'standalone' || section.name.startsWith('%')),
     });
     for (const [key, issue] of Object.entries(sectionErrors)) {
       const lineNo = sectionLineNos[key] ?? section.lineNo;

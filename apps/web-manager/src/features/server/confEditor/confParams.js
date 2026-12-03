@@ -19,9 +19,13 @@
  *   'instance' ([%name] only) or 'any'.
  */
 export function confParams(fileKind, paramSchemas) {
-  const kind = confRuleKind(fileKind);
   // databases.txt has no parameters (one database per line, fields by blanks).
-  if (kind === 'databases') return { get: () => undefined, forSection: () => [] };
+  if (fileKind === 'databases') return { get: () => undefined, forSection: () => [] };
+  // cubrid_ha.conf: cubrid.conf's keys, only the HA ones (the engine skips the
+  // others there); every key in a section, as it has no [service].
+  const ha = fileKind === 'haconf';
+  const kind = ha ? 'cubridconf' : fileKind;
+  const haKeys = ha && paramSchemas?.knownKeys?.databaseHa ? new Set(paramSchemas.knownKeys.databaseHa) : null;
   const params = new Map();
   const add = (name, info) => params.set(`${info.place === 'service' ? 'service::' : ''}${name.toLowerCase()}`, { name, ...info });
   const known = paramSchemas?.knownKeys;
@@ -33,6 +37,7 @@ export function confParams(fileKind, paramSchemas) {
     for (const raw of keys) {
       const key = raw.toLowerCase();
       const service = key.startsWith('service::');
+      if (ha && (service || (haKeys && !haKeys.has(key)))) continue;
       const name = service ? key.slice('service::'.length) : key;
       const entry = entries.get(key);
       add(name, {
@@ -61,6 +66,7 @@ export function confParams(fileKind, paramSchemas) {
   }
 
   const fits = (param, section) => {
+    if (ha) return true;
     if (kind === 'cubridconf') return (section === 'service') === (param.place === 'service');
     if (kind === 'brokerconf') {
       if (section === 'broker') return param.place === 'common' || param.place === 'any';
@@ -69,24 +75,15 @@ export function confParams(fileKind, paramSchemas) {
     return true;
   };
   return {
-    get: (name, section = null) => params.get(`${kind === 'cubridconf' && section === 'service' ? 'service::' : ''}${name.toLowerCase()}`),
+    get: (name, section = null) => params.get(`${kind === 'cubridconf' && !ha && section === 'service' ? 'service::' : ''}${name.toLowerCase()}`),
     forSection: (section) => [...params.values()].filter((param) => fits(param, section)),
   };
 }
 
-/**
- * The file whose parameter rules a conf file follows: cubrid_ha.conf is read
- * by the engine's INI loader in the same way as cubrid.conf
- * (system_parameter.c prm_read_and_parse_ini_file), so it takes cubrid.conf's
- * parameters; every other file its own.
- */
-export function confRuleKind(kind) {
-  return kind === 'haconf' ? 'cubridconf' : kind;
-}
-
 /** Section names to offer after `[`: the fixed ones of the file, then `@`/`%` for a database or broker. */
-export function confSectionNames(fileKind) {
-  const kind = confRuleKind(fileKind);
+export function confSectionNames(kind) {
+  // cubrid_ha.conf: the sections the engine reads there ([%host|*], [%host|user]).
+  if (kind === 'haconf') return ['common', 'standalone', '%'];
   if (kind === 'cubridconf') return ['common', 'service', 'standalone', '@'];
   if (kind === 'brokerconf') return ['broker', '%'];
   return [];

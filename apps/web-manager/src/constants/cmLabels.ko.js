@@ -1629,7 +1629,8 @@ export const CM_KO = {
   brokerConfigSaveConfirmDesc: '이 변경 사항을 적용하려면 브로커를 재시작해야 합니다. 저장하시겠습니까?',
   cubridConfSaveConfirmDesc: '이 변경 사항을 적용하려면 데이터베이스 서버를 재시작해야 합니다. 클라이언트 파라미터는 브로커 등 클라이언트를 다시 시작할 때 적용됩니다. 저장하시겠습니까?',
   cmConfSaveConfirmDesc: '이 변경 사항을 적용하려면 CMS(cub_manager)를 재시작해야 합니다. 저장하시겠습니까?',
-  haConfSaveConfirmDesc: '저장만으로는 적용되지 않습니다. 모든 HA 노드에서 같게 고친 뒤 ha_node_list, ha_replica_list, ha_ping_hosts는 각 노드에서 cubrid heartbeat reload를 실행하면 적용되고, 그 밖의 값은 HA를 다시 시작해야 적용됩니다. 저장하시겠습니까?',
+  haConfSaveConfirmDesc: '모든 HA 노드에서 같게 고치세요. ha_node_list, ha_replica_list와 ping 설정(ha_ping_hosts, ha_tcp_ping_hosts, ha_ping_timeout)은 각 노드에서 cubrid heartbeat reload 뒤, 그 밖의 값은 HA를 다시 시작한 뒤 적용됩니다. 저장하시겠습니까?',
+  confSaveNeedsCmsAdminMsg: (file) => `${file}은(는) CMS 관리자 권한이 있는 계정만 저장할 수 있습니다. 그런 계정으로 이 호스트에 연결해 다시 저장하세요.`,
   databasesTxtSaveConfirmDesc: 'databases.txt는 다음 연결이나 유틸리티 실행부터 바로 쓰입니다. DB 이름, 경로, 호스트를 잘못 고치면 DB 시작과 HA 복제가 실패합니다. 저장하시겠습니까?',
   brokerConfigRestartRequiredNotice: '이 변경 사항을 적용하려면 브로커를 재시작해야 합니다.',
   saveFailed: '저장 실패',
@@ -2855,6 +2856,8 @@ export const CM_KO = {
     CM_NOT_READ: 'CMS가 읽지 않는 키입니다. 이 줄은 효과가 없습니다.',
     CM_UNKNOWN_KEY: 'cm.conf 파라미터가 아닙니다. CMS는 모르는 키를 무시하므로 이 설정은 효과가 없습니다. 철자를 확인하세요.',
     CM_TOO_LONG: (p) => `${p.max}자보다 깁니다. CMS가 잘라 냅니다.`,
+    HA_CONF_NOT_HA_KEY: 'HA 파라미터가 아닙니다. 엔진은 cubrid_ha.conf에서 이 키를 건너뛰므로 cubrid.conf에 설정하세요.',
+    HA_CONF_SECTION_NOT_READ: (p, problem) => `엔진은 cubrid_ha.conf에서 [${problem.section}] 구역을 읽지 않으므로 이 줄은 효과가 없습니다.`,
   },
   confPendingCmsNote: ' (develop/feature-webmanager 브랜치로 빌드한 CMS만 읽고, 그 CMS는 기본값을 씁니다)',
 };

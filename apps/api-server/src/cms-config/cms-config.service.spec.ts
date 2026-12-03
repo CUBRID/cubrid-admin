@@ -200,12 +200,27 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
       expect(writes()).toHaveLength(0);
     });
 
-    it('checks cubrid_ha.conf with cubrid.conf\'s rules and names haconf in the refusal', async () => {
+    it('refuses an unknown key or a bad HA value in cubrid_ha.conf, as the engine does, and names haconf', async () => {
       const error = await service
-        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_node_list=hagrp@hamaster:haslave', 'max_clients=5000'], [])
+        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_node_lst=hagrp@hamaster:haslave', 'ha_port_id=abc'], [])
         .catch((e) => e);
-      expect(error.additionalData).toMatchObject({ confname: 'haconf', problems: [expect.objectContaining({ lineNo: 3, key: 'max_clients', code: 'MAX' })] });
+      expect(error.additionalData).toMatchObject({
+        confname: 'haconf',
+        problems: [expect.objectContaining({ lineNo: 2, key: 'ha_node_lst', code: 'UNKNOWN_KEY' }), expect.objectContaining({ lineNo: 3, key: 'ha_port_id' })],
+      });
       expect(writes()).toHaveLength(0);
+    });
+
+    it('only warns for what the engine skips in cubrid_ha.conf: a non-HA key (value not checked) and an unread section', async () => {
+      const result = await service.setSystemParamFromRawEdit(
+        mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_port_id=59901', 'max_clients=5000', '[service]', 'service=server', '[%hamaster|*]', 'ha_ping_timeout=5'], []
+      );
+      expect(result).toMatchObject({ success: true });
+      expect((result as { warningProblems: { code: string; lineNo: number }[] }).warningProblems.map(({ code, lineNo }) => [code, lineNo])).toEqual([
+        ['HA_CONF_NOT_HA_KEY', 3],
+        ['HA_CONF_SECTION_NOT_READ', 5],
+      ]);
+      expect(writes()).toHaveLength(1);
     });
 
     it('writes cubrid_ha.conf line by line as edited (comments, blank lines and indentation kept)', async () => {

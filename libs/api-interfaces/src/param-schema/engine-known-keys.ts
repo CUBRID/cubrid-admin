@@ -40,6 +40,13 @@ export interface EngineKnownKeys {
    */
   databaseScopes?: Record<string, 'SERVER' | 'CLIENT' | 'BOTH'>;
   /**
+   * cubrid.conf keys (lowercased) the engine flags PRM_FOR_HA — the only keys
+   * it takes from cubrid_ha.conf; any other known key there is skipped without
+   * its value being read (system_parameter.c prm_load_by_section). Optional
+   * so older cached getEnv payloads still type-check.
+   */
+  databaseHa?: string[];
+  /**
    * Value rules for broker.conf keys the broker schema doesn't list,
    * resolved from BROKER_KEY_GUARDS for this host's engine version. Keyed
    * by upper-case key (unlike `broker`), as broker-key-guards.ts writes

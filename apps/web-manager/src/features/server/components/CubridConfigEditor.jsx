@@ -9,7 +9,8 @@ import { StatusBadge } from '../../../components/ds/foundation/StatusBadge';
 import { PageToolbar } from '../../../components/ds/layout/PageToolbar';
 import { useCM } from '../../../constants/useCM';
 import { createSingleFlight } from '../../../infrastructure/utils/singleFlight';
-import { confSaveProblems, confSaveWarnings, isConfChangedSinceLoaded } from '../confSaveProblems';
+import { confSaveProblems, confSaveWarnings, isConfChangedSinceLoaded, isConfSaveAdminRequired } from '../confSaveProblems';
+import { confFileName } from '../confFileName';
 import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 import EditorLoadBoundary from '../../../components/domain/EditorLoadBoundary';
 import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
@@ -143,7 +144,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       originalContentRef.current = content;
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));
-      dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confname), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
+      dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confFileName(confname)), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
     } catch (err) {
       if (isConfChangedSinceLoaded(err)) {
         setSaving(false);
@@ -163,6 +164,10 @@ export default function CubridConfigEditor({ hostUid, confname }) {
         title: CM.invalidConfigValues,
         message: CM.invalidConfigValuesMsg,
         guidance: problems,
+      } : isConfSaveAdminRequired(err) ? {
+        type: 'error',
+        title: CM.saveFailed,
+        message: CM.confSaveNeedsCmsAdminMsg(confFileName(confname)),
       } : {
         type: 'error',
         title: CM.saveFailed,
@@ -183,7 +188,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       {/* ── Toolbar ─────────────────────────────────────────────────────────── */}
       <PageToolbar
         icon="settings_applications"
-        title={CM.configEditorColonLabel(confname)}
+        title={CM.configEditorColonLabel(confFileName(confname))}
         subtitle={hostDisplayName}
         actions={(
           <>
@@ -244,7 +249,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
           <div className="shrink-0 flex items-center justify-between px-4 py-2 bg-white dark:bg-bk-side border-b border-slate-200 dark:border-slate-800">
             <div className="flex items-center gap-2 text-slate-400">
               <Icon name="description" size="sm" weight={300} />
-              <span className="text-13 font-semibold text-slate-500 dark:text-slate-400 font-mono">{confname}</span>
+              <span className="text-13 font-semibold text-slate-500 dark:text-slate-400 font-mono">{confFileName(confname)}</span>
             </div>
             <span className="text-12 font-medium text-slate-400 dark:text-slate-500 font-mono uppercase tracking-widest">
               {CM.linesLabel(lineCount)}

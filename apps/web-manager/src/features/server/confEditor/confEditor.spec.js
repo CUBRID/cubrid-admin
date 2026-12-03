@@ -64,10 +64,14 @@ describe('confParams', () => {
     expect(names('cmconf', null)).toEqual(['cm_port']);
   });
 
-  it('gives cubrid_ha.conf the parameters of cubrid.conf, and databases.txt none', () => {
-    const names = (kind, section) => confParams(kind, schemas).forSection(section).map((p) => p.name);
+  it('gives cubrid_ha.conf only the HA keys of cubrid.conf and the sections the engine reads there, and databases.txt none', () => {
+    const names = (kind, section, s = schemas) => confParams(kind, s).forSection(section).map((p) => p.name);
+    // Without the HA key list (an older payload): every cubrid.conf key, but no [service] ones.
     expect(names('haconf', 'common')).toEqual(names('cubridconf', 'common'));
-    expect(confSectionNames('haconf')).toEqual(confSectionNames('cubridconf'));
+    const withHa = { ...schemas, knownKeys: { ...schemas.knownKeys, databaseHa: ['cubrid_port_id'] } };
+    expect(names('haconf', 'common', withHa)).toEqual(['cubrid_port_id']);
+    expect(names('haconf', '%hamaster|*', withHa)).toEqual(['cubrid_port_id']);
+    expect(confSectionNames('haconf')).toEqual(['common', 'standalone', '%']);
     expect(names('databases', null)).toEqual([]);
     expect(confParams('databases', schemas).get('cm_port')).toBeUndefined();
     expect(confSectionNames('databases')).toEqual([]);
@@ -122,6 +126,11 @@ describe('confDiagnostics', () => {
   it('checks cubrid_ha.conf as cubrid.conf, and never marks databases.txt', () => {
     const marks = (kind, text) => confDiagnostics(KO, doc(text), kind, schemas).map((m) => [doc(text).lineAt(m.from).number, m.severity]);
     expect(marks('haconf', '[common]\nno_such_param=1')).toEqual([[2, 'error']]);
+    // A known key that is not an HA key: the engine skips it there, so only a warning, value unchecked.
+    const withHa = { ...schemas, knownKeys: { ...schemas.knownKeys, databaseHa: ['log_buffer_size'] } };
+    expect(confDiagnostics(KO, doc('[common]\ncubrid_port_id=99999'), 'haconf', withHa).map((m) => [m.severity, m.message]))
+      .toEqual([['warning', expect.stringContaining('cubrid.conf에 설정하세요')]]);
+    expect(confDiagnostics(KO, doc('[service]\nservice=server'), 'haconf', withHa).map((m) => m.severity)).toEqual(['warning']);
     expect(confDiagnostics(KO, doc('hadb\t/d/hadb\ta:b\t/d/hadb\tfile:/d/hadb/lob\nnot = a key'), 'databases', schemas)).toEqual([]);
   });
 

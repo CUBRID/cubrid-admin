@@ -427,10 +427,9 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
    * name under $CUBRID/conf (cm_job_task.cpp _get_confpath_by_name), so e.g.
    * "cubrid_broker.conf" would otherwise skip the broker.conf check entirely.
    *
-   * cubrid_ha.conf is read by the engine's own INI loader in the same way as
-   * cubrid.conf (system_parameter.c prm_read_and_parse_ini_file), so it gets
-   * cubrid.conf's check. databases.txt is not a key=value file and gets none;
-   * CMS lets only an admin write it.
+   * cubrid_ha.conf is read by the engine's own INI loader like cubrid.conf,
+   * but only its HA keys and sections (validateConfText 'haconf'). databases.txt
+   * is not a key=value file and gets no check.
    *
    * `loaded` is the file as the editor opened it; the save is turned away
    * (ConfigError.ChangedSinceLoaded) when the file is different now.
@@ -455,7 +454,7 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
       const paramSchemas = (await this.getEnv(userId, hostUid)).paramSchemas;
       warnings = confname === 'cmconf'
         ? this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys)
-        : this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys, confname);
+        : this.assertValidConfText(paramSchemas.database, confdata, confname as 'cubridconf' | 'haconf', paramSchemas.knownKeys);
     }
     const result = await this.withHostConfigMutex(userId, hostUid, async () => {
       const current = await this.getAllSystemParam(userId, hostUid, confname);
@@ -594,14 +593,13 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     schema: ParamSchemaEntry[],
     lines: string[],
     kind: ConfFileKind,
-    knownKeys: EngineKnownKeys,
-    confname: string = kind
+    knownKeys: EngineKnownKeys
   ): ConfTextProblem[] {
     const problems = validateConfText(schema, lines, kind, knownKeys);
     const blocking = problems.filter(isBlockingConfTextProblem);
     if (blocking.length > 0) {
       throw ValidationError.InvalidFieldFormat('confdata', undefined, {
-        confname,
+        confname: kind,
         reason: 'INVALID_CONF_TEXT',
         message: `Invalid configuration: ${blocking.map(formatConfTextProblem).join('; ')}`,
         problems: blocking.map((problem) => ({ ...problem, lineNo: problem.lineNo ?? null, key: problem.key ?? null })),

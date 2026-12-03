@@ -98,6 +98,7 @@ import { useConfirm } from '../infrastructure/hooks/useConfirm';
 import { chooseTab } from './tabSelection';
 import { isRefreshViewKey } from './refreshViewKey';
 import { useRefreshFlash } from '../infrastructure/hooks/useRefreshFlash';
+import { confFileName } from '../features/server/confFileName';
 
 function DashboardLayout() {
   const CM = useCM();
@@ -134,7 +135,7 @@ function DashboardLayout() {
         acc[tabId] = parts[1];
       }
     } else if (tabId.startsWith('edit_config:')) {
-      acc[tabId] = CM.editConfigTab(tabId.split(':')[2]);
+      acc[tabId] = CM.editConfigTab(confFileName(tabId.split(':')[2]));
     } else if (tabId.startsWith('broker_config:')) {
       acc[tabId] = CM.brokerConfig;
     } else if (tabId.startsWith('log:')) {

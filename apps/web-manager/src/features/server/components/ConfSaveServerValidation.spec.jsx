@@ -187,3 +187,20 @@ it('broker.conf: saves nothing and keeps the edits when the save is declined', a
   expect(brokerApi.updateBrokerConfig).not.toHaveBeenCalled();
   expect(q('broker-config-textarea').value).toBe('[broker]\nMASTER_SHM_ID=30002');
 });
+
+it('says a CMS admin account is needed when CMS refuses databases.txt for that reason', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('hadb\t/d/hadb\ta:b\t/d/hadb\tfile:/d/hadb/lob'));
+  hostApi.setHostConfig.mockRejectedValue({ response: { status: 500, data: { note: "The user don't have authority to execute the task: setsysparam for cm.conf or databases.txt (ADMIN is required)" } } });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="databases" /></Provider>));
+  await edit(q('cubrid-config-textarea'), 'hadb\t/d/hadb\ta:b:c\t/d/hadb\tfile:/d/hadb/lob');
+  await act(async () => q('cubrid-config-save-btn').click());
+
+  expect(store.getState().lastStatus).toMatchObject({ type: 'error', title: CM.saveFailed, message: CM.confSaveNeedsCmsAdminMsg('databases.txt') });
+});
+
+it('shows the real file name for cubrid_ha.conf and databases.txt', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]'));
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  expect(document.body.textContent).toContain(CM.configEditorColonLabel('cubrid_ha.conf'));
+  expect(document.body.textContent).not.toContain('haconf');
+});
