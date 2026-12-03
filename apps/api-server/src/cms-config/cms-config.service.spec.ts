@@ -211,6 +211,35 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
       expect(writes()).toHaveLength(0);
     });
 
+    describe('cubrid_ha.conf node list and copy sync modes, as hb start/reload check them (util_make_ha_conf)', () => {
+      const save = (lines: string[]) => service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', ...lines], []);
+      const codes = (problems: { code: string; severity?: string; params?: unknown }[]) => problems.map(({ code, severity, params }) => ({ code, severity, params }));
+
+      it('refuses fewer modes than hosts, and a mode that is not async/semisync/sync among the first ones', async () => {
+        const fewer = await save(['ha_node_list=hagrp@hamaster:haslave:hanew', 'ha_copy_sync_mode=sync:sync']).catch((e) => e);
+        expect(codes(fewer.additionalData.problems)).toEqual([{ code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: undefined, params: { nodes: 3, modes: 2, mayBeReplica: false } }]);
+        const word = await save(['ha_node_list=hagrp@hamaster,haslave', 'ha_copy_sync_mode=sync syn']).catch((e) => e);
+        expect(codes(word.additionalData.problems)).toEqual([{ code: 'HA_COPY_SYNC_MODE_WORD', severity: undefined, params: { value: 'syn', mayBeReplica: false } }]);
+        const noGroup = await save(['ha_node_list=hamaster:haslave']).catch((e) => e);
+        expect(noGroup.additionalData.problems.map((p: { code: string }) => p.code)).toEqual(['HA_NODE_LIST_FORMAT']);
+        expect(writes()).toHaveLength(0);
+      });
+
+      it('accepts what the engine accepts: more modes than hosts (the rest unread), any case, no modes, and the two keys in different sections', async () => {
+        await expect(save(['ha_node_list=hagrp@hamaster:haslave', 'ha_copy_sync_mode=SYNC:async:bogus'])).resolves.toEqual({ success: true });
+        await expect(save(['ha_node_list=hagrp@hamaster:haslave:hanew'])).resolves.toEqual({ success: true });
+        await expect(save(['ha_node_list=hagrp@hamaster:haslave:hanew', '[%hamaster|*]', 'ha_copy_sync_mode=sync'])).resolves.toEqual({ success: true });
+        expect(writes()).toHaveLength(3);
+      });
+
+      it('only warns when ha_replica_list is set: the engine does not read the modes on a replica host', async () => {
+        const result = await save(['ha_node_list=hagrp@hamaster:haslave:hanew', 'ha_replica_list=hagrp@hareplica', 'ha_copy_sync_mode=sync:sync']);
+        expect(codes((result as { warningProblems: { code: string; severity?: string; params?: unknown }[] }).warningProblems))
+          .toEqual([{ code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: 'warning', params: { nodes: 3, modes: 2, mayBeReplica: true } }]);
+        expect(writes()).toHaveLength(1);
+      });
+    });
+
     it('only warns for what the engine skips in cubrid_ha.conf: a non-HA key (value not checked) and an unread section', async () => {
       const result = await service.setSystemParamFromRawEdit(
         mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_port_id=59901', 'max_clients=5000', '[service]', 'service=server', '[%hamaster|*]', 'ha_ping_timeout=5'], []

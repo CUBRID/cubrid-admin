@@ -7,6 +7,7 @@ import { validateCmConfText } from './validate-cm-conf-text';
 import { CM_PENDING_PARAM_SCHEMA, CM_TEMPLATE_ONLY_KEYS } from './cm-unreleased-keys';
 import { parseGuardInt } from './validate-param-value';
 import { resolveBrokerKeyGuards } from './broker-key-guards';
+import { splitConfList } from './conf-list';
 
 export type ConfFileKind = 'cubridconf' | 'brokerconf' | 'cmconf' | 'haconf';
 
@@ -24,7 +25,9 @@ export interface ConfTextProblem {
    * UNKNOWN_KEY_UNCATALOGUED, DUPLICATE_KEY {laterLineNo},
    * MISSING_COMMON_SECTION, BROKER_PORT_DUPLICATE {port, otherSection},
    * SHM_ID_DUPLICATE {otherSection}, SHM_ID_SAME_AS_MASTER, cubrid_ha.conf's
-   * HA_CONF_NOT_HA_KEY and HA_CONF_SECTION_NOT_READ, and cm.conf's
+   * HA_CONF_NOT_HA_KEY, HA_CONF_SECTION_NOT_READ, HA_NODE_LIST_FORMAT,
+   * HA_COPY_SYNC_MODE_TOO_FEW {nodes, modes} and HA_COPY_SYNC_MODE_WORD
+   * {value}, and cm.conf's
    * CM_NO_VALUE, CM_NOT_READ, CM_UNKNOWN_KEY, CM_TOO_LONG {max}.
    */
   code?: string;
@@ -203,8 +206,67 @@ export function validateConfText(
   }
 
   if (kind === 'brokerconf') problems.push(...brokerCollisions(sections, commonSection));
+  if (kind === 'haconf') {
+    // The engine skips ha_copy_sync_mode on a host listed in ha_replica_list,
+    // and which host that is is not known here: with a replica list the
+    // per-node checks only warn.
+    const mayBeReplica = sections.some((s) => haConfSectionRead(s.name)
+      && s.entries.some((e) => {
+        // util_is_replica_node reads the list as util_split_ha_node does: none without a group.
+        const at = e.value.indexOf('@');
+        return e.key.toLowerCase() === 'ha_replica_list' && at > 0 && splitConfList(e.value.slice(at + 1)).length > 0;
+      }));
+    for (const section of sections) {
+      if (haConfSectionRead(section.name)) problems.push(...haNodeListProblems(section, commonSection, mayBeReplica));
+    }
+  }
 
   return problems.sort((a, b) => (a.lineNo ?? 0) - (b.lineNo ?? 0));
+}
+
+const COPY_SYNC_MODES = ['async', 'semisync', 'sync'];
+
+// util_common.c util_make_ha_conf, run by `cubrid heartbeat start` and
+// `cubrid heartbeat reload`: ha_node_list is "group@host[:host...]"
+// (util_split_ha_node: no group or no host fails), and unless this host is a
+// replica, a non-empty ha_copy_sync_mode needs one mode for each of those
+// hosts, in order (more modes than hosts are not read), each async, semisync
+// or sync in any case (copylogdb_keyword, strcasecmp). Checked within one
+// section, on the last value of each key there.
+function haNodeListProblems(section: ReturnType<typeof parseConfText>['sections'][number], commonSection: string, mayBeReplica: boolean): ConfTextProblem[] {
+  const last = (key: string) => [...section.entries].reverse().find((e) => e.key.toLowerCase() === key);
+  const nodeList = last('ha_node_list');
+  if (!nodeList) return [];
+  const sectionName = section.name ?? commonSection;
+  const at = nodeList.value.indexOf('@');
+  const hosts = at > 0 ? splitConfList(nodeList.value.slice(at + 1)) : [];
+  if (hosts.length === 0) {
+    return [{
+      lineNo: nodeList.lineNo, key: nodeList.key, code: 'HA_NODE_LIST_FORMAT', section: sectionName,
+      message: `[${sectionName}] ${nodeList.key} — must be group@host[:host...]; cubrid heartbeat start and reload fail otherwise.`,
+    }];
+  }
+  const syncMode = last('ha_copy_sync_mode');
+  if (!syncMode || syncMode.value === '') return [];
+  const modes = splitConfList(syncMode.value);
+  const severity = mayBeReplica ? { severity: 'warning' as const } : {};
+  const onReplica = mayBeReplica ? ' (unless this host is in ha_replica_list, where it is not read)' : '';
+  if (modes.length < hosts.length) {
+    return [{
+      lineNo: syncMode.lineNo, key: syncMode.key, code: 'HA_COPY_SYNC_MODE_TOO_FEW', section: sectionName,
+      params: { nodes: hosts.length, modes: modes.length, mayBeReplica }, ...severity,
+      message: `[${sectionName}] ${syncMode.key} — ${modes.length} mode(s) for the ${hosts.length} hosts of ha_node_list; cubrid heartbeat start and reload fail${onReplica}.`,
+    }];
+  }
+  const wrong = modes.slice(0, hosts.length).find((mode) => !COPY_SYNC_MODES.includes(mode.toLowerCase()));
+  if (wrong !== undefined) {
+    return [{
+      lineNo: syncMode.lineNo, key: syncMode.key, code: 'HA_COPY_SYNC_MODE_WORD', section: sectionName,
+      params: { value: wrong, mayBeReplica }, ...severity,
+      message: `[${sectionName}] ${syncMode.key} — "${wrong}" is not async, semisync or sync; cubrid heartbeat start and reload fail${onReplica}.`,
+    }];
+  }
+  return [];
 }
 
 // broker_config.c, on `cubrid broker start`: every broker needs its own
