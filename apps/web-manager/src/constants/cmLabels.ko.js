@@ -2858,9 +2858,9 @@ export const CM_KO = {
     CM_TOO_LONG: (p) => `${p.max}자보다 깁니다. CMS가 잘라 냅니다.`,
     HA_CONF_NOT_HA_KEY: 'HA 파라미터가 아닙니다. 엔진은 cubrid_ha.conf에서 이 키를 건너뛰므로 cubrid.conf에 설정하세요.',
     HA_CONF_SECTION_NOT_READ: (p, problem) => `엔진은 cubrid_ha.conf에서 [${problem.section}] 구역을 읽지 않으므로 이 줄은 효과가 없습니다.`,
-    HA_NODE_LIST_FORMAT: (p) => `그룹@호스트[:호스트...] 형식이어야 합니다. 아니면 ${p.host ? `${p.host} 호스트에서 ` : ''}cubrid heartbeat 명령(start, stop, status, list, reload, copylogdb, applylogdb)이 모두 실패합니다.`,
-    HA_COPY_SYNC_MODE_TOO_FEW: (p) => `ha_node_list의 호스트는 ${p.nodes}개인데 모드는 ${p.modes}개입니다. ${p.host ? `${p.host} 호스트에서 ` : ''}cubrid heartbeat 명령(start, stop, status, list, reload, copylogdb, applylogdb)이 모두 실패합니다${p.mayBeReplica ? '(그 호스트가 ha_replica_list에 있으면 이 값은 읽지 않음)' : ''}.`,
-    HA_COPY_SYNC_MODE_WORD: (p) => `"${p.value}"은(는) async, semisync, sync 중 하나가 아닙니다. ${p.host ? `${p.host} 호스트에서 ` : ''}cubrid heartbeat 명령(start, stop, status, list, reload, copylogdb, applylogdb)이 모두 실패합니다${p.mayBeReplica ? '(그 호스트가 ha_replica_list에 있으면 이 값은 읽지 않음)' : ''}.`,
+    HA_NODE_LIST_FORMAT: (p) => `그룹@호스트[:호스트...] 형식이어야 합니다. 아니면 ${p.host ? `${p.host} 호스트에서 ` : ''}cubrid heartbeat 명령(start, stop, status, list, reload, copylogdb, applylogdb)이 모두 실패합니다${p.dependsOnUser ? ' cubrid heartbeat을 실행하는 계정에 따라 다를 수 있습니다.' : ''}`,
+    HA_COPY_SYNC_MODE_TOO_FEW: (p) => `ha_node_list의 호스트는 ${p.nodes}개인데 모드는 ${p.modes}개입니다. ${p.host ? `${p.host} 호스트에서 ` : ''}cubrid heartbeat 명령(start, stop, status, list, reload, copylogdb, applylogdb)이 모두 실패합니다${p.mayBeReplica ? '(그 호스트가 ha_replica_list에 있으면 이 값은 읽지 않음)' : ''}${p.dependsOnUser ? ' cubrid heartbeat을 실행하는 계정에 따라 다를 수 있습니다.' : ''}`,
+    HA_COPY_SYNC_MODE_WORD: (p) => `"${p.value}"은(는) async, semisync, sync 중 하나가 아닙니다. ${p.host ? `${p.host} 호스트에서 ` : ''}cubrid heartbeat 명령(start, stop, status, list, reload, copylogdb, applylogdb)이 모두 실패합니다${p.mayBeReplica ? '(그 호스트가 ha_replica_list에 있으면 이 값은 읽지 않음)' : ''}${p.dependsOnUser ? ' cubrid heartbeat을 실행하는 계정에 따라 다를 수 있습니다.' : ''}`,
   },
   confPendingCmsNote: ' (develop/feature-webmanager 브랜치로 빌드한 CMS만 읽고, 그 CMS는 기본값을 씁니다)',
 };

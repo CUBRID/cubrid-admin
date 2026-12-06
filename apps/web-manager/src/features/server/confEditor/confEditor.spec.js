@@ -131,10 +131,11 @@ describe('confDiagnostics', () => {
     expect(confDiagnostics(KO, doc('[common]\ncubrid_port_id=99999'), 'haconf', withHa).map((m) => [m.severity, m.message]))
       .toEqual([['warning', expect.stringContaining('cubrid.conf에 설정하세요')]]);
     expect(confDiagnostics(KO, doc('[service]\nservice=server'), 'haconf', withHa).map((m) => m.severity)).toEqual(['warning']);
-    // Fewer copy sync modes than hosts: hb start/reload would fail, so it is an error, in Korean.
+    // Fewer copy sync modes than hosts: heartbeat would fail; the editor cannot read cubrid.conf's
+    // ha_replica_list, so it only warns (the server decides on save), in Korean.
     const ha = { ...schemas, knownKeys: { ...schemas.knownKeys, database: [...schemas.knownKeys.database, 'ha_node_list', 'ha_copy_sync_mode'] } };
     expect(confDiagnostics(KO, doc('[common]\nha_node_list=g@a:b:c\nha_copy_sync_mode=sync:sync'), 'haconf', ha).map((m) => [m.severity, m.message]))
-      .toEqual([['error', expect.stringContaining('호스트는 3개인데 모드는 2개')]]);
+      .toEqual([['warning', expect.stringContaining('호스트는 3개인데 모드는 2개')]]);
     // A host section: the message names the host whose values fail.
     expect(confDiagnostics(KO, doc('[common]\nha_node_list=g@a:b:c\n[%a|*]\nha_copy_sync_mode=sync'), 'haconf', ha).map((m) => m.message))
       .toEqual([expect.stringContaining('a 호스트에서 cubrid heartbeat 명령')]);

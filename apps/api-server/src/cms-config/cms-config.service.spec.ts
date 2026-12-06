@@ -250,6 +250,23 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
         expect(writes()).toHaveLength(1);
       });
 
+      const saveRaw = (lines: string[]) => service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', lines, []);
+
+      it('applies the lines before any section after [common] and [standalone], as every load stage repeats them', async () => {
+        await expect(saveRaw(['ha_copy_sync_mode=sync:sync:sync', '[common]', 'ha_node_list=g@a:b:c', 'ha_copy_sync_mode=sync:sync']))
+          .resolves.toEqual({ success: true });
+        const refused = await saveRaw(['ha_copy_sync_mode=sync', '[common]', 'ha_node_list=g@a:b:c', 'ha_copy_sync_mode=sync:sync:sync']).catch((e) => e);
+        expect(refused.additionalData.problems).toEqual([expect.objectContaining({ code: 'HA_COPY_SYNC_MODE_TOO_FEW', lineNo: 1 })]);
+      });
+
+      it('only warns for a host when the result depends on whether the [%host|user] stage runs', async () => {
+        // Its own [%a|*] is complete, but the user stage applies the 2 modes before any section again.
+        const result = await saveRaw(['ha_copy_sync_mode=sync:sync', '[common]', 'ha_node_list=g@a:b', '[%a|*]', 'ha_node_list=g@a:b:c', 'ha_copy_sync_mode=sync:sync:sync']);
+        expect(codes((result as { warningProblems: { code: string; severity?: string; params?: unknown }[] }).warningProblems)).toEqual([
+          { code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: 'warning', params: { nodes: 3, modes: 2, mayBeReplica: false, host: 'a', dependsOnUser: true } },
+        ]);
+      });
+
       it('only warns when ha_replica_list is set: the engine does not read the modes on a replica host', async () => {
         const result = await save(['ha_node_list=hagrp@hamaster:haslave:hanew', 'ha_replica_list=hagrp@hareplica', 'ha_copy_sync_mode=sync:sync']);
         expect(codes((result as { warningProblems: { code: string; severity?: string; params?: unknown }[] }).warningProblems))

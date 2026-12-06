@@ -223,14 +223,14 @@ export function validateConfText(
     // possibly in cubrid.conf) the per-node checks only warn.
     const mayBeReplica = Boolean(options.replicaListElsewhere) || sections.some((s) => haConfSectionRead(s.name)
       && s.entries.some((e) => e.key.toLowerCase() === 'ha_replica_list' && haGroupHosts(e.value).length > 0));
-    const seen = new Set<string>();
+    // One problem per line and code, an error over a warning.
+    const byLine = new Map<string, ConfTextProblem>();
     for (const problem of haNodeListProblems(sections, commonSection, mayBeReplica)) {
       const id = `${problem.lineNo}:${problem.code}`;
-      if (!seen.has(id)) {
-        seen.add(id);
-        problems.push(problem);
-      }
+      const earlier = byLine.get(id);
+      if (!earlier || (earlier.severity === 'warning' && problem.severity !== 'warning')) byLine.set(id, problem);
     }
+    problems.push(...byLine.values());
   }
 
   return problems.sort((a, b) => (a.lineNo ?? 0) - (b.lineNo ?? 0));
@@ -267,11 +267,19 @@ export function cubridConfSetsHaReplicaList(input: string | string[]): boolean {
 // (copylogdb_keyword, strcasecmp). DEFAULT (any case) is the default value,
 // empty: every host sync.
 //
-// Checked on the values each host ends up with: `cubrid` is an SA-mode
-// program, so it reads the lines before any section and [common], then
-// [standalone], then this host's [%host|*] and [%host|user] over them
-// (system_parameter.c prm_read_and_parse_ini_file; a later key replaces an
-// earlier one). Hosts without a section of their own get the first set.
+// Checked on the values each host ends up with. `cubrid` is an SA-mode
+// program and HA is on, so it loads cubrid_ha.conf in stages: [common],
+// [standalone], this host's [%host|*], and [%host|<login name>] when the login
+// name can be read (system_parameter.c prm_read_and_parse_ini_file). Each
+// stage walks the whole table and applies the lines before any section again,
+// ahead of its own section's lines (prm_load_by_section, key[0] == ':'), and
+// the table keeps the order keys first appear (ini_parser.c), so those lines
+// come first in every stage. A host without a section of its own therefore
+// gets [common], then [standalone], then the lines before any section; a host
+// with one gets its [%host|*] over that, and, if the user stage runs, the
+// lines before any section and [%host|user] once more. Which user runs
+// `cubrid heartbeat` is not known here: a problem only some of those orders
+// have is a warning.
 function haNodeListProblems(sections: ConfSections, commonSection: string, mayBeReplica: boolean): ConfTextProblem[] {
   const lastOf = (section: ConfSections[number]) => {
     const values = new Map<string, ConfEntry>();
@@ -279,19 +287,37 @@ function haNodeListProblems(sections: ConfSections, commonSection: string, mayBe
     return values;
   };
   const over = (...layers: Map<string, ConfEntry>[]) => layers.reduce((all, layer) => new Map([...all, ...layer]), new Map<string, ConfEntry>());
-  const named = (name: string) => sections.filter((s) => s.name?.toLowerCase() === name).map(lastOf);
-  const base = over(...sections.filter((s) => s.name === null).map(lastOf), ...named('common'), ...named('standalone'));
-  const sets: { values: Map<string, ConfEntry>; host?: string }[] = [{ values: base }];
+  const named = (name: string) => over(...sections.filter((s) => s.name?.toLowerCase() === name).map(lastOf));
+  const noSection = over(...sections.filter((s) => s.name === null).map(lastOf));
+  const base = over(named('common'), named('standalone'), noSection);
+  const problems = haNodeListProblemsOf(base, mayBeReplica);
+  const hosts = new Map<string, string[]>();
   for (const section of sections) {
     const name = section.name?.toLowerCase() ?? '';
     if (!name.startsWith('%')) continue;
     const bar = name.indexOf('|');
     const host = bar > 0 ? name.slice(1, bar) : name.slice(1);
-    // [%host|user] is read after [%host|*] of the same host.
-    const allUsers = name.endsWith('|*') ? [] : named(`%${host}|*`);
-    sets.push({ values: over(base, ...allUsers, lastOf(section)), host });
+    const user = bar > 0 ? name.slice(bar + 1) : '';
+    const userSections = hosts.get(host) ?? [];
+    if (user && user !== '*') userSections.push(name);
+    hosts.set(host, userSections);
   }
-  return sets.flatMap(({ values, host }) => haNodeListProblemsOf(values, mayBeReplica, host));
+  for (const [host, userSections] of hosts) {
+    const allUsers = over(base, named(`%${host}|*`));
+    const orders = [allUsers, over(allUsers, noSection), ...userSections.map((name) => over(allUsers, noSection, named(name)))];
+    const found = orders.map((values) => haNodeListProblemsOf(values, mayBeReplica, host));
+    const failing = found.filter((list) => list.length > 0);
+    if (failing.length === 0) continue;
+    if (failing.length === orders.length) {
+      problems.push(...failing[0]);
+    } else {
+      problems.push(...failing[0].map((problem) => ({
+        ...problem, severity: 'warning' as const, params: { ...problem.params, dependsOnUser: true },
+        message: `${problem.message} (depends on the user who runs cubrid heartbeat)`,
+      })));
+    }
+  }
+  return problems;
 }
 
 function haNodeListProblemsOf(values: Map<string, ConfEntry>, mayBeReplica: boolean, host?: string): ConfTextProblem[] {
