@@ -204,3 +204,13 @@ it('shows the real file name for cubrid_ha.conf and databases.txt', async () => 
   expect(document.body.textContent).toContain(CM.configEditorColonLabel('cubrid_ha.conf'));
   expect(document.body.textContent).not.toContain('haconf');
 });
+
+it('names cm.conf, not its confname, when CMS refuses it for a non-admin account', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[cm]\ncm_port=8001'));
+  hostApi.setHostConfig.mockRejectedValue({ response: { status: 500, data: { note: "The user don't have authority to execute the task: setsysparam for cm.conf or databases.txt (ADMIN is required)" } } });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="cmconf" /></Provider>));
+  await edit(q('cubrid-config-textarea'), '[cm]\ncm_port=8002');
+  await act(async () => q('cubrid-config-save-btn').click());
+
+  expect(store.getState().lastStatus).toMatchObject({ message: CM.confSaveNeedsCmsAdminMsg('cm.conf') });
+});

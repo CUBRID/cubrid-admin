@@ -225,11 +225,29 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
         expect(writes()).toHaveLength(0);
       });
 
-      it('accepts what the engine accepts: more modes than hosts (the rest unread), any case, no modes, and the two keys in different sections', async () => {
+      it('accepts what the engine accepts: more modes than hosts (the rest unread), any case, no modes, DEFAULT (every host sync)', async () => {
         await expect(save(['ha_node_list=hagrp@hamaster:haslave', 'ha_copy_sync_mode=SYNC:async:bogus'])).resolves.toEqual({ success: true });
         await expect(save(['ha_node_list=hagrp@hamaster:haslave:hanew'])).resolves.toEqual({ success: true });
-        await expect(save(['ha_node_list=hagrp@hamaster:haslave:hanew', '[%hamaster|*]', 'ha_copy_sync_mode=sync'])).resolves.toEqual({ success: true });
-        expect(writes()).toHaveLength(3);
+        await expect(save(['ha_node_list=g@a:b', 'ha_copy_sync_mode=DEFAULT'])).resolves.toEqual({ success: true });
+        await expect(save(['ha_node_list=g@a:b', 'ha_copy_sync_mode=default'])).resolves.toEqual({ success: true });
+        expect(writes()).toHaveLength(4);
+      });
+
+      it('checks the values each host ends up with: [common] under [standalone] and under each [%host|*]', async () => {
+        // hamaster reads [common]'s three hosts with its own single mode: heartbeat fails there.
+        const onHost = await save(['ha_node_list=hagrp@hamaster:haslave:hanew', '[%hamaster|*]', 'ha_copy_sync_mode=sync']).catch((e) => e);
+        expect(codes(onHost.additionalData.problems)).toEqual([
+          { code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: undefined, params: { nodes: 3, modes: 1, mayBeReplica: false, host: 'hamaster' } },
+        ]);
+        expect(onHost.additionalData.problems[0]).toMatchObject({ lineNo: 4, section: '%hamaster|*' });
+        // [standalone] (read by the SA-mode cubrid utility) replaces [common]'s modes for every host.
+        const standalone = await save(['ha_node_list=hagrp@hamaster:haslave', 'ha_copy_sync_mode=sync:sync', '[standalone]', 'ha_copy_sync_mode=sync']).catch((e) => e);
+        expect(codes(standalone.additionalData.problems)).toEqual([
+          { code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: undefined, params: { nodes: 2, modes: 1, mayBeReplica: false } },
+        ]);
+        // A host section that completes the modes for its host is fine.
+        await expect(save(['ha_node_list=hagrp@hamaster:haslave', '[%hamaster|*]', 'ha_copy_sync_mode=sync:async'])).resolves.toEqual({ success: true });
+        expect(writes()).toHaveLength(1);
       });
 
       it('only warns when ha_replica_list is set: the engine does not read the modes on a replica host', async () => {
@@ -237,6 +255,21 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
         expect(codes((result as { warningProblems: { code: string; severity?: string; params?: unknown }[] }).warningProblems))
           .toEqual([{ code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: 'warning', params: { nodes: 3, modes: 2, mayBeReplica: true } }]);
         expect(writes()).toHaveLength(1);
+      });
+
+      it('also only warns when cubrid.conf sets ha_replica_list, or cannot be read', async () => {
+        const lines = ['ha_node_list=hagrp@hamaster:haslave:hanew', 'ha_copy_sync_mode=sync:sync'];
+        const warned = (result: unknown) => codes((result as { warningProblems: { code: string; severity?: string; params?: unknown }[] }).warningProblems)
+          .map(({ code, severity }) => [code, severity]);
+        postAuthenticated.mockImplementation((_url, req) => Promise.resolve(req.task === 'getallsysparam' && req.confname === 'cubridconf'
+          ? { ...cmsResponseFor(req.task), conflist: [{ confdata: ['[common]', 'ha_mode=on', 'ha_replica_list=hagrp@hareplica'] }] }
+          : cmsResponseFor(req.task)));
+        expect(warned(await save(lines))).toEqual([['HA_COPY_SYNC_MODE_TOO_FEW', 'warning']]);
+        postAuthenticated.mockImplementation((_url, req) => (req.task === 'getallsysparam' && req.confname === 'cubridconf'
+          ? Promise.resolve({ ...cmsResponseFor(req.task), status: 'failure', note: 'cannot open' })
+          : Promise.resolve(cmsResponseFor(req.task))));
+        expect(warned(await save(lines))).toEqual([['HA_COPY_SYNC_MODE_TOO_FEW', 'warning']]);
+        expect(writes()).toHaveLength(2);
       });
     });
 

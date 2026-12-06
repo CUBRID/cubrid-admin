@@ -52,6 +52,16 @@ const haConfSectionRead = (name: string | null) => name === null || name === 'co
 // not released yet; the server always passes the host's own rules.
 const FALLBACK_BROKER_GUARDS = resolveBrokerKeyGuards('11.4');
 
+export interface ValidateConfTextOptions {
+  /**
+   * cubrid_ha.conf: whether cubrid.conf (read before it) may set
+   * ha_replica_list — true when it does or when that is not known. With a
+   * replica list this host may be a replica, which does not read
+   * ha_copy_sync_mode, so its checks only warn.
+   */
+  replicaListElsewhere?: boolean;
+}
+
 /**
  * Validates a whole hand-edited cubrid.conf / cubrid_broker.conf / cm.conf text —
  * the raw text editors' save check (client) and its server-side re-check
@@ -64,7 +74,8 @@ export function validateConfText(
   schema: ParamSchemaEntry[],
   input: string | string[],
   kind: ConfFileKind,
-  knownKeys?: EngineKnownKeys
+  knownKeys?: EngineKnownKeys,
+  options: ValidateConfTextOptions = {}
 ): ConfTextProblem[] {
   // cm.conf is read by CMS with its own line reader, not the engine's INI
   // parser, and has no sections (see validate-cm-conf-text.ts).
@@ -208,16 +219,17 @@ export function validateConfText(
   if (kind === 'brokerconf') problems.push(...brokerCollisions(sections, commonSection));
   if (kind === 'haconf') {
     // The engine skips ha_copy_sync_mode on a host listed in ha_replica_list,
-    // and which host that is is not known here: with a replica list the
-    // per-node checks only warn.
-    const mayBeReplica = sections.some((s) => haConfSectionRead(s.name)
-      && s.entries.some((e) => {
-        // util_is_replica_node reads the list as util_split_ha_node does: none without a group.
-        const at = e.value.indexOf('@');
-        return e.key.toLowerCase() === 'ha_replica_list' && at > 0 && splitConfList(e.value.slice(at + 1)).length > 0;
-      }));
-    for (const section of sections) {
-      if (haConfSectionRead(section.name)) problems.push(...haNodeListProblems(section, commonSection, mayBeReplica));
+    // and which host that is is not known here: with a replica list (here or
+    // possibly in cubrid.conf) the per-node checks only warn.
+    const mayBeReplica = Boolean(options.replicaListElsewhere) || sections.some((s) => haConfSectionRead(s.name)
+      && s.entries.some((e) => e.key.toLowerCase() === 'ha_replica_list' && haGroupHosts(e.value).length > 0));
+    const seen = new Set<string>();
+    for (const problem of haNodeListProblems(sections, commonSection, mayBeReplica)) {
+      const id = `${problem.lineNo}:${problem.code}`;
+      if (!seen.has(id)) {
+        seen.add(id);
+        problems.push(problem);
+      }
     }
   }
 
@@ -226,44 +238,93 @@ export function validateConfText(
 
 const COPY_SYNC_MODES = ['async', 'semisync', 'sync'];
 
-// util_common.c util_make_ha_conf, run by `cubrid heartbeat start` and
-// `cubrid heartbeat reload`: ha_node_list is "group@host[:host...]"
-// (util_split_ha_node: no group or no host fails), and unless this host is a
-// replica, a non-empty ha_copy_sync_mode needs one mode for each of those
-// hosts, in order (more modes than hosts are not read), each async, semisync
-// or sync in any case (copylogdb_keyword, strcasecmp). Checked within one
-// section, on the last value of each key there.
-function haNodeListProblems(section: ReturnType<typeof parseConfText>['sections'][number], commonSection: string, mayBeReplica: boolean): ConfTextProblem[] {
-  const last = (key: string) => [...section.entries].reverse().find((e) => e.key.toLowerCase() === key);
-  const nodeList = last('ha_node_list');
+type ConfSections = ReturnType<typeof parseConfText>['sections'];
+type ConfEntry = ConfSections[number]['entries'][number] & { section: string };
+
+/** The hosts of a "group@host[:host...]" value, as util_split_ha_node splits it: none without a group. */
+function haGroupHosts(value: string): string[] {
+  const at = value.indexOf('@');
+  return at > 0 ? splitConfList(value.slice(at + 1)) : [];
+}
+
+/**
+ * Whether a cubrid.conf text sets ha_replica_list where `cubrid heartbeat`
+ * reads it: before any section, [common] or [standalone] (cubrid.conf is
+ * loaded with SYSPRM_IGNORE_HA, so no [%host] sections).
+ */
+export function cubridConfSetsHaReplicaList(input: string | string[]): boolean {
+  return parseConfText(input).sections
+    .filter((s) => s.name === null || ['common', 'standalone'].includes(s.name.toLowerCase()))
+    .some((s) => s.entries.some((e) => e.key.toLowerCase() === 'ha_replica_list' && haGroupHosts(e.value).length > 0));
+}
+
+// util_common.c util_make_ha_conf, run by every `cubrid heartbeat` command
+// (util_service.c: start, stop, status, list, reload, copylogdb, applylogdb):
+// ha_node_list is "group@host[:host...]" (util_split_ha_node: no group or no
+// host fails), and unless this host is a replica, a non-empty
+// ha_copy_sync_mode needs one mode for each of those hosts, in order (more
+// modes than hosts are not read), each async, semisync or sync in any case
+// (copylogdb_keyword, strcasecmp). DEFAULT (any case) is the default value,
+// empty: every host sync.
+//
+// Checked on the values each host ends up with: `cubrid` is an SA-mode
+// program, so it reads the lines before any section and [common], then
+// [standalone], then this host's [%host|*] and [%host|user] over them
+// (system_parameter.c prm_read_and_parse_ini_file; a later key replaces an
+// earlier one). Hosts without a section of their own get the first set.
+function haNodeListProblems(sections: ConfSections, commonSection: string, mayBeReplica: boolean): ConfTextProblem[] {
+  const lastOf = (section: ConfSections[number]) => {
+    const values = new Map<string, ConfEntry>();
+    for (const entry of section.entries) values.set(entry.key.toLowerCase(), { ...entry, section: section.name ?? commonSection });
+    return values;
+  };
+  const over = (...layers: Map<string, ConfEntry>[]) => layers.reduce((all, layer) => new Map([...all, ...layer]), new Map<string, ConfEntry>());
+  const named = (name: string) => sections.filter((s) => s.name?.toLowerCase() === name).map(lastOf);
+  const base = over(...sections.filter((s) => s.name === null).map(lastOf), ...named('common'), ...named('standalone'));
+  const sets: { values: Map<string, ConfEntry>; host?: string }[] = [{ values: base }];
+  for (const section of sections) {
+    const name = section.name?.toLowerCase() ?? '';
+    if (!name.startsWith('%')) continue;
+    const bar = name.indexOf('|');
+    const host = bar > 0 ? name.slice(1, bar) : name.slice(1);
+    // [%host|user] is read after [%host|*] of the same host.
+    const allUsers = name.endsWith('|*') ? [] : named(`%${host}|*`);
+    sets.push({ values: over(base, ...allUsers, lastOf(section)), host });
+  }
+  return sets.flatMap(({ values, host }) => haNodeListProblemsOf(values, mayBeReplica, host));
+}
+
+function haNodeListProblemsOf(values: Map<string, ConfEntry>, mayBeReplica: boolean, host?: string): ConfTextProblem[] {
+  const nodeList = values.get('ha_node_list');
   if (!nodeList) return [];
-  const sectionName = section.name ?? commonSection;
-  const at = nodeList.value.indexOf('@');
-  const hosts = at > 0 ? splitConfList(nodeList.value.slice(at + 1)) : [];
+  const failing = 'every cubrid heartbeat command (start, stop, status, list, reload, copylogdb, applylogdb) fails';
+  const onHost = host ? ` on host ${host}` : '';
+  const hostParam = host ? { host } : {};
+  const hosts = haGroupHosts(nodeList.value);
   if (hosts.length === 0) {
     return [{
-      lineNo: nodeList.lineNo, key: nodeList.key, code: 'HA_NODE_LIST_FORMAT', section: sectionName,
-      message: `[${sectionName}] ${nodeList.key} — must be group@host[:host...]; cubrid heartbeat start and reload fail otherwise.`,
+      lineNo: nodeList.lineNo, key: nodeList.key, code: 'HA_NODE_LIST_FORMAT', section: nodeList.section, params: { ...hostParam },
+      message: `[${nodeList.section}] ${nodeList.key} — must be group@host[:host...]; ${failing}${onHost}.`,
     }];
   }
-  const syncMode = last('ha_copy_sync_mode');
-  if (!syncMode || syncMode.value === '') return [];
+  const syncMode = values.get('ha_copy_sync_mode');
+  if (!syncMode || syncMode.value === '' || syncMode.value.toUpperCase() === 'DEFAULT') return [];
   const modes = splitConfList(syncMode.value);
   const severity = mayBeReplica ? { severity: 'warning' as const } : {};
-  const onReplica = mayBeReplica ? ' (unless this host is in ha_replica_list, where it is not read)' : '';
+  const onReplica = mayBeReplica ? ' (unless that host is in ha_replica_list, where it is not read)' : '';
   if (modes.length < hosts.length) {
     return [{
-      lineNo: syncMode.lineNo, key: syncMode.key, code: 'HA_COPY_SYNC_MODE_TOO_FEW', section: sectionName,
-      params: { nodes: hosts.length, modes: modes.length, mayBeReplica }, ...severity,
-      message: `[${sectionName}] ${syncMode.key} — ${modes.length} mode(s) for the ${hosts.length} hosts of ha_node_list; cubrid heartbeat start and reload fail${onReplica}.`,
+      lineNo: syncMode.lineNo, key: syncMode.key, code: 'HA_COPY_SYNC_MODE_TOO_FEW', section: syncMode.section,
+      params: { nodes: hosts.length, modes: modes.length, mayBeReplica, ...hostParam }, ...severity,
+      message: `[${syncMode.section}] ${syncMode.key} — ${modes.length} mode(s) for the ${hosts.length} hosts of ha_node_list; ${failing}${onHost}${onReplica}.`,
     }];
   }
   const wrong = modes.slice(0, hosts.length).find((mode) => !COPY_SYNC_MODES.includes(mode.toLowerCase()));
   if (wrong !== undefined) {
     return [{
-      lineNo: syncMode.lineNo, key: syncMode.key, code: 'HA_COPY_SYNC_MODE_WORD', section: sectionName,
-      params: { value: wrong, mayBeReplica }, ...severity,
-      message: `[${sectionName}] ${syncMode.key} — "${wrong}" is not async, semisync or sync; cubrid heartbeat start and reload fail${onReplica}.`,
+      lineNo: syncMode.lineNo, key: syncMode.key, code: 'HA_COPY_SYNC_MODE_WORD', section: syncMode.section,
+      params: { value: wrong, mayBeReplica, ...hostParam }, ...severity,
+      message: `[${syncMode.section}] ${syncMode.key} — "${wrong}" is not async, semisync or sync; ${failing}${onHost}${onReplica}.`,
     }];
   }
   return [];

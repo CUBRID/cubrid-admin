@@ -43,15 +43,17 @@ import {
   formatConfTextProblem,
   isBlockingConfTextProblem,
   validateConfText,
+  cubridConfSetsHaReplicaList,
+  ValidateConfTextOptions,
 } from '@api-interfaces';
+
+/** The confnames the raw text editor may save (see setSystemParamFromRawEdit). */
+const RAW_EDIT_CONFNAMES = ['cubridconf', 'cmconf', 'haconf', 'databases'];
 
 /**
  * A save's non-blocking conf problems: as "Line N: ..." texts (`warnings`)
  * and as problems with their codes (`warningProblems`), in the same order.
  */
-/** The confnames the raw text editor may save (see setSystemParamFromRawEdit). */
-const RAW_EDIT_CONFNAMES = ['cubridconf', 'cmconf', 'haconf', 'databases'];
-
 const confTextWarnings = (problems: ConfTextProblem[]) => ({
   warnings: problems.map(formatConfTextProblem),
   warningProblems: problems,
@@ -452,9 +454,14 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     let warnings: ConfTextProblem[] = [];
     if (confname !== 'databases') {
       const paramSchemas = (await this.getEnv(userId, hostUid)).paramSchemas;
-      warnings = confname === 'cmconf'
-        ? this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys)
-        : this.assertValidConfText(paramSchemas.database, confdata, confname as 'cubridconf' | 'haconf', paramSchemas.knownKeys);
+      if (confname === 'cmconf') {
+        warnings = this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
+      } else if (confname === 'haconf') {
+        const replicaListElsewhere = await this.cubridConfMaySetReplicaList(userId, hostUid);
+        warnings = this.assertValidConfText(paramSchemas.database, confdata, 'haconf', paramSchemas.knownKeys, { replicaListElsewhere });
+      } else {
+        warnings = this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys);
+      }
     }
     const result = await this.withHostConfigMutex(userId, hostUid, async () => {
       const current = await this.getAllSystemParam(userId, hostUid, confname);
@@ -462,6 +469,20 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
       return this.setSystemParam(userId, hostUid, confname, confdata);
     });
     return warnings.length > 0 ? { ...result, ...confTextWarnings(warnings) } : result;
+  }
+
+  /**
+   * Whether the host's cubrid.conf sets ha_replica_list, which the engine
+   * reads under cubrid_ha.conf's values: then the host may be a replica.
+   * True when cubrid.conf cannot be read, so the check only warns.
+   */
+  private async cubridConfMaySetReplicaList(userId: string, hostUid: string): Promise<boolean> {
+    try {
+      const cubridConf = await this.getAllSystemParam(userId, hostUid, 'cubridconf');
+      return cubridConfSetsHaReplicaList(cubridConf.conflist?.[0]?.confdata ?? []);
+    } catch {
+      return true;
+    }
   }
 
   /**
@@ -593,9 +614,10 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     schema: ParamSchemaEntry[],
     lines: string[],
     kind: ConfFileKind,
-    knownKeys: EngineKnownKeys
+    knownKeys: EngineKnownKeys,
+    options?: ValidateConfTextOptions
   ): ConfTextProblem[] {
-    const problems = validateConfText(schema, lines, kind, knownKeys);
+    const problems = validateConfText(schema, lines, kind, knownKeys, options);
     const blocking = problems.filter(isBlockingConfTextProblem);
     if (blocking.length > 0) {
       throw ValidationError.InvalidFieldFormat('confdata', undefined, {

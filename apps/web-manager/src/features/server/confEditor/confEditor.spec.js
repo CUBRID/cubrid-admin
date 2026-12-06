@@ -135,6 +135,9 @@ describe('confDiagnostics', () => {
     const ha = { ...schemas, knownKeys: { ...schemas.knownKeys, database: [...schemas.knownKeys.database, 'ha_node_list', 'ha_copy_sync_mode'] } };
     expect(confDiagnostics(KO, doc('[common]\nha_node_list=g@a:b:c\nha_copy_sync_mode=sync:sync'), 'haconf', ha).map((m) => [m.severity, m.message]))
       .toEqual([['error', expect.stringContaining('호스트는 3개인데 모드는 2개')]]);
+    // A host section: the message names the host whose values fail.
+    expect(confDiagnostics(KO, doc('[common]\nha_node_list=g@a:b:c\n[%a|*]\nha_copy_sync_mode=sync'), 'haconf', ha).map((m) => m.message))
+      .toEqual([expect.stringContaining('a 호스트에서 cubrid heartbeat 명령')]);
     expect(confDiagnostics(KO, doc('hadb\t/d/hadb\ta:b\t/d/hadb\tfile:/d/hadb/lob\nnot = a key'), 'databases', schemas)).toEqual([]);
   });
 
