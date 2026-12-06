@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { dbKey } from '../../../database/dbKey';
 import { setSelectedBroker, setSelectedBrokerSubItem } from '../../../broker/brokerSlice';
@@ -9,6 +9,7 @@ import { TreeNode } from '../../../../components/domain/tree/TreeNode';
 import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Icon } from '../../../../components/ds/foundation/Icon';
 import { useCM } from '../../../../constants/useCM';
+import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 
 // The groups of GET /:hostUid/log/engine, in the order shown. The two HA
 // groups are left out when the host has none of their files (no HA there).
@@ -52,6 +53,17 @@ export default function EngineLogTree({ hostUid }) {
       setLoading(false);
     }
   };
+
+  // A login or logout changes which databases' files the server lists: read
+  // the list again if it was already shown (not on the first render).
+  const loginKeys = loggedInDatabases.filter((key) => key.startsWith(`${hostUid}:`)).sort().join('|');
+  const shownLogins = useRef(loginKeys);
+  const reload = useLatestRef(load);
+  useEffect(() => {
+    if (shownLogins.current === loginKeys) return;
+    shownLogins.current = loginKeys;
+    if (list) void reload.current(true);
+  }, [loginKeys, list, reload]);
 
   const select = (item) => {
     dispatch(setSelectedBroker(null));

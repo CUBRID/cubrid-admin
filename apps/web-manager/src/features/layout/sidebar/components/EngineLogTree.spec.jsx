@@ -33,7 +33,7 @@ const mount = async ({ connected = true, loggedIn = [] } = {}) => {
       layout: layoutReducer,
       user: (s = { preferences: { uiLocale: 'en' } }) => s,
       host: (s = { authorizedHosts: connected ? ['h1'] : [], reconnectQueue: [] }) => s,
-      database: (s = { loggedInDatabases: loggedIn }) => s,
+      database: (s = { loggedInDatabases: loggedIn }, action) => (action.type === 'test/logins' ? { ...s, loggedInDatabases: action.payload } : s),
     }),
   });
   await act(async () => root.render(<Provider store={store}><EngineLogTree hostUid="h1" /></Provider>));
@@ -108,4 +108,21 @@ it('hides a database\'s own files until the user is logged in to it, and reads n
   await mount({ connected: false });
   await open('engine-logs');
   expect(brokerApi.getEngineLogs).not.toHaveBeenCalled();
+});
+
+it('reads the list again when a database is logged in to after it was shown', async () => {
+  await mount();
+  brokerApi.getEngineLogs
+    .mockResolvedValueOnce({ copylogdb: [], applylogdb: [], master: [], ddlAudit: [], client: [file('log', 'cub_client.err')] })
+    .mockResolvedValueOnce({ copylogdb: [], applylogdb: [], master: [], ddlAudit: [], client: [file('log', 'cub_client.err'), file('log', 'hadb_createdb.err', 'hadb')] });
+  await open('engine-logs');
+  expect(node('engine-logs-client').textContent).not.toContain('hadb_createdb.err');
+  await act(async () => store.dispatch({ type: 'test/logins', payload: ['h1:hadb'] }));
+  await settle();
+  expect(brokerApi.getEngineLogs).toHaveBeenCalledTimes(2);
+  expect(node('engine-logs-client').textContent).toContain('hadb_createdb.err');
+  // A login on another host changes nothing here.
+  await act(async () => store.dispatch({ type: 'test/logins', payload: ['h1:hadb', 'h2:other'] }));
+  await settle();
+  expect(brokerApi.getEngineLogs).toHaveBeenCalledTimes(2);
 });

@@ -39,6 +39,9 @@ const CLIENT = new RegExp(`(\\.err|^cubrid_utility\\.log)${BAK}`);
 
 // Host-wide files of the utilities and clients group (no database in the name).
 const HOST_WIDE_CLIENT = /^(cub_client\.err|cub_server\.err|cubrid_utility\.log)(\.bak)?$/;
+// Utilities whose command name has a "_" and that write <db>_<command>.err
+// (util_sa.c gen_tz, emergency_patchlog); every other command name has none.
+const UNDERSCORE_COMMANDS = ['_gen_tz.err', '_emergency_patchlog.err'];
 // csql_<db>_ddl.log, loaddb_<db>_ddl.log (a broker's is <broker>_<n>_ddl.log)
 const DDL_OF_DB = /^(?:csql|loaddb)_(.+)_ddl\.log(\.bak)?$/;
 
@@ -46,7 +49,7 @@ const DDL_OF_DB = /^(?:csql|loaddb)_(.+)_ddl\.log(\.bak)?$/;
  * The database a log file in $CUBRID/log (or ddl_audit, with `ddlAudit`) is
  * about, from its name: `<db>[@host]_<command>.err` (er_init "%s_%s.err" with
  * the database argument, so a "db@host" stays whole; a command name has no
- * "_"), `<db>@<host>_copylogdb.err`, `<db>@localhost_applylogdb_<dir>.err`,
+ * "_" except gen_tz and emergency_patchlog), `<db>@<host>_copylogdb.err`, `<db>@localhost_applylogdb_<dir>.err`,
  * csql_/loaddb_<db>_ddl.log. Null for a host-wide file.
  */
 export function engineLogDbOf(name: string, ddlAudit = false): string | null {
@@ -55,7 +58,11 @@ export function engineLogDbOf(name: string, ddlAudit = false): string | null {
   if (MASTER.test(name) || HOST_WIDE_CLIENT.test(name)) return null;
   let db: string | null = null;
   if (APPLYLOGDB.test(name)) db = plain.slice(0, plain.indexOf('_applylogdb_'));
-  else if (/\.err$/.test(plain) && plain.lastIndexOf('_') > 0) db = plain.slice(0, plain.lastIndexOf('_'));
+  else {
+    const command = UNDERSCORE_COMMANDS.find((suffix) => plain.endsWith(suffix));
+    if (command) db = plain.slice(0, plain.length - command.length);
+    else if (/\.err$/.test(plain) && plain.lastIndexOf('_') > 0) db = plain.slice(0, plain.lastIndexOf('_'));
+  }
   if (!db) return null;
   const at = db.indexOf('@');
   return (at > 0 ? db.slice(0, at) : db) || null;

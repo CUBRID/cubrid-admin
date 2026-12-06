@@ -4,6 +4,7 @@ import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.servic
 import { HostService } from '@host';
 import { DatabaseUserService } from '@database/user/database-user.service';
 import { ValidationError } from '@error/validation/validation-error';
+import { engineLogDbOf } from '@api-interfaces';
 
 describe('LogService', () => {
   let service: LogService;
@@ -232,6 +233,19 @@ describe('LogService', () => {
       }
       await expect(service.captureLogSnapshot('user', 'host', '/home/cubrid/CUBRID/log/cubrid_utility.log')).rejects.toMatchObject({ additionalData: { reason: 'ENGINE_LOG_PAGES_ONLY' } });
       expect(postAuthenticated).not.toHaveBeenCalled();
+    });
+
+    it('takes the database from a file name as the engine writes it, also for commands with a "_"', () => {
+      expect([
+        'hadb_createdb.err', 'e2e_main_createdb.err', 'hadb@localhost_backupdb.err', 'hadb@127.0.0.1_changemode.err',
+        'hadb_gen_tz.err', 'e2e_main_emergency_patchlog.err', 'e2e_main_emergency_patchlog.err.bak',
+        'hadb@haslave_copylogdb.err', 'e2e_main@localhost_applylogdb_e2e_main_haslave.err',
+        'cub_client.err', 'cubrid_utility.log', 'hamaster_master.err', 'noseparator.err',
+      ].map((name) => engineLogDbOf(name))).toEqual([
+        'hadb', 'e2e_main', 'hadb', 'hadb', 'hadb', 'e2e_main', 'e2e_main', 'hadb', 'e2e_main', null, null, null, null,
+      ]);
+      expect(['csql_e2e_main_ddl.log', 'loaddb_hadb_ddl.log', 'broker1_1_ddl.log'].map((name) => engineLogDbOf(name, true)))
+        .toEqual(['e2e_main', 'hadb', null]);
     });
   });
 });
