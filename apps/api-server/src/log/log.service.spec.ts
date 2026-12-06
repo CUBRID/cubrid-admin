@@ -3,6 +3,7 @@ import { LogService } from './log.service';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { HostService } from '@host';
 import { DatabaseUserService } from '@database/user/database-user.service';
+import { ValidationError } from '@error/validation/validation-error';
 
 describe('LogService', () => {
   let service: LogService;
@@ -167,7 +168,7 @@ describe('LogService', () => {
       postAuthenticated.mockImplementation(answer(['csql_hadb_ddl.log', 'ha_broker_1_ddl.log']));
       const list = await service.getEngineLogList('user', 'host');
       expect(list.ddlAudit).toEqual([
-        { name: 'csql_hadb_ddl.log', path: '/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log' },
+        { name: 'csql_hadb_ddl.log', path: '/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log', db: 'hadb' },
         { name: 'ha_broker_1_ddl.log', path: '/home/cubrid/CUBRID/log/ddl_audit/ha_broker_1_ddl.log' },
       ]);
     });
@@ -185,6 +186,52 @@ describe('LogService', () => {
       // Other logs keep their whole-file view.
       postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'viewlog', log: [{ line: [] }], total: '0' });
       await expect(service.viewLog('user', 'host', '/home/cubrid/CUBRID/log/server/hadb_20261207.err', '1', '500000')).resolves.toBeDefined();
+    });
+
+    it('lists a database\'s own logs only while the user is logged in to it; host-wide files always', async () => {
+      postAuthenticated.mockImplementation(answer(['csql_hadb_ddl.log', 'loaddb_demodb_ddl.log', 'broker1_1_ddl.log']));
+      ensureDbLogin.mockImplementation(async (_u, _h, db) => { if (db !== 'demodb') throw new Error(`not logged in to ${db}`); });
+      const list = await service.getEngineLogList('user', 'host');
+      expect(names(list.copylogdb)).toEqual([]);
+      expect(names(list.applylogdb)).toEqual([]);
+      expect(names(list.master)).toEqual(['hamaster_master.err', 'hamaster_master.err.bak']);
+      expect(names(list.client)).toEqual(['cub_client.err', 'cubrid_utility.log']);
+      expect(list.ddlAudit).toEqual([
+        { name: 'broker1_1_ddl.log', path: '/home/cubrid/CUBRID/log/ddl_audit/broker1_1_ddl.log' },
+        { name: 'loaddb_demodb_ddl.log', path: '/home/cubrid/CUBRID/log/ddl_audit/loaddb_demodb_ddl.log', db: 'demodb' },
+      ]);
+      expect(ensureDbLogin.mock.calls.map(([, , db]) => db).sort()).toEqual(['demodb', 'hadb']);
+    });
+
+    it('fails the list when the DDL audit folder cannot be read for another reason than not being there', async () => {
+      postAuthenticated.mockImplementation((url: string, req: { task: string; path?: string }) => (req.task === 'list_dir' && req.path === 'log/ddl_audit'
+        ? Promise.resolve({ status: 'failure', note: 'path is not authorized: log/ddl_audit', task: 'list_dir' })
+        : answer(null)(url, req)));
+      await expect(service.getEngineLogList('user', 'host')).rejects.toBeDefined();
+    });
+
+    it('sends only plain digits within an int (CMS reads them with atoi), and reads a database\'s log only while logged in to it', async () => {
+      const path = '/home/cubrid/CUBRID/log/hamaster_master.err';
+      for (const [start, end] of [['1', '4294967295'], ['4294967295', '4294967296'], ['+1', '100'], ['1e2', '150'], [' 1', '100'], ['1.0', '100']]) {
+        await expect(service.viewLog('user', 'host', path, start, end)).rejects.toMatchObject({ additionalData: { reason: 'LOG_RANGE_TOO_LARGE' } });
+      }
+      ensureDbLogin.mockRejectedValue(ValidationError.MissingDBCredentials('hadb', ['id', 'password'], { reason: 'notLoggedIn', message: 'Not logged in to database hadb.' }));
+      for (const dbPath of ['/home/cubrid/CUBRID/log/hadb@localhost_backupdb.err', '/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log', '/home/cubrid/CUBRID/log/hadb@haslave_copylogdb.err']) {
+        await expect(service.viewLog('user', 'host', dbPath, '1', '100')).rejects.toMatchObject({ additionalData: { reason: 'notLoggedIn' } });
+      }
+      expect(ensureDbLogin.mock.calls.map(([, , db]) => db)).toEqual(['hadb', 'hadb', 'hadb']);
+      expect(postAuthenticated).not.toHaveBeenCalled();
+      // A host-wide file needs no database login.
+      postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'viewlog', log: [{ line: [] }], total: '0' });
+      await expect(service.viewLog('user', 'host', path, '2147483547', '2147483647')).resolves.toBeDefined();
+    });
+
+    it('sees through repeated separators, "." and "..", and a Windows path, and refuses a whole capture of an engine log', async () => {
+      for (const path of ['/home/cubrid/CUBRID/log//./hamaster_master.err', '/home/cubrid/CUBRID/log/server/../hamaster_master.err', 'C:\\CUBRID\\LOG\\cub_client.err']) {
+        await expect(service.viewLog('user', 'host', path, '1', '5000')).rejects.toMatchObject({ additionalData: { reason: 'LOG_RANGE_TOO_LARGE' } });
+      }
+      await expect(service.captureLogSnapshot('user', 'host', '/home/cubrid/CUBRID/log/cubrid_utility.log')).rejects.toMatchObject({ additionalData: { reason: 'ENGINE_LOG_PAGES_ONLY' } });
+      expect(postAuthenticated).not.toHaveBeenCalled();
     });
   });
 });

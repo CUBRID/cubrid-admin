@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector, shallowEqual } from 'react-redux';
+import { dbKey } from '../../../database/dbKey';
 import { setSelectedBroker, setSelectedBrokerSubItem } from '../../../broker/brokerSlice';
 import { openTab } from '../../layoutSlice';
 import { brokerApi } from '../../../broker/brokerApi';
@@ -22,18 +23,25 @@ const GROUPS = [
 /**
  * The engine's own logs in $CUBRID/log (copylogdb, applylogdb, cub_master,
  * DDL audit, utilities and clients). The list is read each time the node is
- * opened; a file opens in the log viewer, which reads these in pages only.
+ * opened, not while the host is disconnected; a file opens in the log viewer,
+ * which reads these in pages only. A database's own files are shown only
+ * while the user is logged in to it (the server leaves the others out too).
  */
 export default function EngineLogTree({ hostUid }) {
   const CM = useCM();
   const dispatch = useDispatch();
   const selected = useSelector((state) => state.broker.selectedBrokerSubItem);
+  const loggedInDatabases = useSelector((state) => state.database?.loggedInDatabases, shallowEqual) || [];
+  const authorizedHosts = useSelector((state) => state.host?.authorizedHosts, shallowEqual) || [];
+  const reconnectQueue = useSelector((state) => state.host?.reconnectQueue, shallowEqual) || [];
+  const hostConnected = authorizedHosts.includes(hostUid) && !reconnectQueue.includes(hostUid);
+  const visible = (file) => !file.db || loggedInDatabases.includes(dbKey(hostUid, file.db));
   const [list, setList] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   const load = async (open) => {
-    if (open === false || loading) return;
+    if (open === false || loading || !hostConnected) return;
     setLoading(true);
     setError(null);
     try {
@@ -70,8 +78,8 @@ export default function EngineLogTree({ hostUid }) {
       onSelect={() => select('log-engine-root')}
     >
       {error && <div role="alert" className="px-10 py-3 text-sm text-rose-500">{error}</div>}
-      {list && GROUPS.filter((group) => !group.haOnly || (list[group.key] ?? []).length > 0).map((group) => {
-        const files = list[group.key] ?? [];
+      {list && GROUPS.filter((group) => !group.haOnly || (list[group.key] ?? []).some(visible)).map((group) => {
+        const files = (list[group.key] ?? []).filter(visible);
         return (
           <TreeNode
             key={group.key}

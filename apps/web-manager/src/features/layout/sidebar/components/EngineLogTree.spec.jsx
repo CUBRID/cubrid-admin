@@ -18,12 +18,25 @@ import EngineLogTree from './EngineLogTree';
 let container;
 let root;
 let store;
-const file = (dir, name) => ({ name, path: `/home/cubrid/CUBRID/${dir}/${name}` });
+const file = (dir, name, db) => ({ name, path: `/home/cubrid/CUBRID/${dir}/${name}`, ...(db ? { db } : {}) });
 const settle = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); });
 const node = (id) => container.querySelector(`[data-testid="tree-node-${id}"]`);
 const open = async (id) => {
   await act(async () => { node(id).open = true; });
   await settle();
+};
+
+const mount = async ({ connected = true, loggedIn = [] } = {}) => {
+  store = configureStore({
+    reducer: combineReducers({
+      broker: brokerReducer,
+      layout: layoutReducer,
+      user: (s = { preferences: { uiLocale: 'en' } }) => s,
+      host: (s = { authorizedHosts: connected ? ['h1'] : [], reconnectQueue: [] }) => s,
+      database: (s = { loggedInDatabases: loggedIn }) => s,
+    }),
+  });
+  await act(async () => root.render(<Provider store={store}><EngineLogTree hostUid="h1" /></Provider>));
 };
 
 beforeEach(async () => {
@@ -32,10 +45,6 @@ beforeEach(async () => {
   document.body.appendChild(container);
   root = createRoot(container);
   brokerApi.getEngineLogs.mockReset();
-  store = configureStore({
-    reducer: combineReducers({ broker: brokerReducer, layout: layoutReducer, user: (s = { preferences: { uiLocale: 'en' } }) => s }),
-  });
-  await act(async () => root.render(<Provider store={store}><EngineLogTree hostUid="h1" /></Provider>));
 });
 
 afterEach(async () => {
@@ -45,6 +54,7 @@ afterEach(async () => {
 });
 
 it('reads the list only when opened, and shows the HA groups only on a host that has their files', async () => {
+  await mount();
   brokerApi.getEngineLogs.mockResolvedValue({
     copylogdb: [], applylogdb: [], master: [file('log', 'hamaster_master.err')], ddlAudit: [], client: [file('log', 'cub_client.err')],
   });
@@ -59,9 +69,10 @@ it('reads the list only when opened, and shows the HA groups only on a host that
 });
 
 it('shows the HA groups when there are copylogdb and applylogdb logs, and opens a file in the log viewer', async () => {
+  await mount({ loggedIn: ['h1:hadb'] });
   brokerApi.getEngineLogs.mockResolvedValue({
-    copylogdb: [file('log', 'hadb@haslave_copylogdb.err')], applylogdb: [file('log', 'hadb@localhost_applylogdb_hadb_haslave.err')],
-    master: [], ddlAudit: [file('log/ddl_audit', 'csql_hadb_ddl.log')], client: [],
+    copylogdb: [file('log', 'hadb@haslave_copylogdb.err', 'hadb')], applylogdb: [file('log', 'hadb@localhost_applylogdb_hadb_haslave.err', 'hadb')],
+    master: [], ddlAudit: [file('log/ddl_audit', 'csql_hadb_ddl.log', 'hadb')], client: [],
   });
   await open('engine-logs');
   expect(node('engine-logs-copylogdb').textContent).toContain(CM.engineLogCopylogdb);
@@ -72,7 +83,29 @@ it('shows the HA groups when there are copylogdb and applylogdb logs, and opens 
 });
 
 it('says why when the list cannot be read', async () => {
+  await mount();
   brokerApi.getEngineLogs.mockRejectedValue(new Error('Network Error'));
   await open('engine-logs');
   expect(node('engine-logs').querySelector('[role="alert"]').textContent).toContain('Network Error');
+});
+
+it('hides a database\'s own files until the user is logged in to it, and reads nothing while the host is disconnected', async () => {
+  await mount({ loggedIn: ['h1:demodb'] });
+  brokerApi.getEngineLogs.mockResolvedValue({
+    copylogdb: [file('log', 'hadb@haslave_copylogdb.err', 'hadb')], applylogdb: [],
+    master: [], ddlAudit: [], client: [file('log', 'hadb_createdb.err', 'hadb'), file('log', 'demodb_createdb.err', 'demodb'), file('log', 'cub_client.err')],
+  });
+  await open('engine-logs');
+  expect(node('engine-logs-copylogdb')).toBeNull();
+  const client = node('engine-logs-client').textContent;
+  expect(client).toContain('demodb_createdb.err');
+  expect(client).toContain('cub_client.err');
+  expect(client).not.toContain('hadb_createdb.err');
+
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  brokerApi.getEngineLogs.mockClear();
+  await mount({ connected: false });
+  await open('engine-logs');
+  expect(brokerApi.getEngineLogs).not.toHaveBeenCalled();
 });

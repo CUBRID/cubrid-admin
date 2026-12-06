@@ -20,6 +20,13 @@ export interface EngineLogFile {
   /** Absolute path, as viewlog takes it. */
   path: string;
   name: string;
+  /**
+   * The database the file is about, when its name says so: such a file is
+   * listed and read only while the user is logged in to that database.
+   * Absent for host-wide files (cub_master, cub_client.err, cub_server.err,
+   * cubrid_utility.log, a broker's DDL audit log).
+   */
+  db?: string;
 }
 
 export type EngineLogList = Record<EngineLogGroup, EngineLogFile[]>;
@@ -29,6 +36,30 @@ const COPYLOGDB = new RegExp(`_copylogdb\\.err${BAK}`);
 const APPLYLOGDB = new RegExp(`_applylogdb_.+\\.err${BAK}`);
 const MASTER = new RegExp(`_master\\.err${BAK}`);
 const CLIENT = new RegExp(`(\\.err|^cubrid_utility\\.log)${BAK}`);
+
+// Host-wide files of the utilities and clients group (no database in the name).
+const HOST_WIDE_CLIENT = /^(cub_client\.err|cub_server\.err|cubrid_utility\.log)(\.bak)?$/;
+// csql_<db>_ddl.log, loaddb_<db>_ddl.log (a broker's is <broker>_<n>_ddl.log)
+const DDL_OF_DB = /^(?:csql|loaddb)_(.+)_ddl\.log(\.bak)?$/;
+
+/**
+ * The database a log file in $CUBRID/log (or ddl_audit, with `ddlAudit`) is
+ * about, from its name: `<db>[@host]_<command>.err` (er_init "%s_%s.err" with
+ * the database argument, so a "db@host" stays whole; a command name has no
+ * "_"), `<db>@<host>_copylogdb.err`, `<db>@localhost_applylogdb_<dir>.err`,
+ * csql_/loaddb_<db>_ddl.log. Null for a host-wide file.
+ */
+export function engineLogDbOf(name: string, ddlAudit = false): string | null {
+  const plain = name.replace(/\.bak$/, '');
+  if (ddlAudit) return DDL_OF_DB.exec(name)?.[1] ?? null;
+  if (MASTER.test(name) || HOST_WIDE_CLIENT.test(name)) return null;
+  let db: string | null = null;
+  if (APPLYLOGDB.test(name)) db = plain.slice(0, plain.indexOf('_applylogdb_'));
+  else if (/\.err$/.test(plain) && plain.lastIndexOf('_') > 0) db = plain.slice(0, plain.lastIndexOf('_'));
+  if (!db) return null;
+  const at = db.indexOf('@');
+  return (at > 0 ? db.slice(0, at) : db) || null;
+}
 
 /** The group of a file directly in $CUBRID/log, or null when it is none of them. */
 export function engineLogGroupOf(name: string): Exclude<EngineLogGroup, 'ddlAudit'> | null {
@@ -46,11 +77,12 @@ export function engineLogGroupOf(name: string): Exclude<EngineLogGroup, 'ddlAudi
 export function classifyEngineLogFiles(cubridDir: string, logFiles: string[], ddlAuditFiles: string[]): EngineLogList {
   const dir = cubridDir.replace(/[\\/]+$/, '');
   const list: EngineLogList = { copylogdb: [], applylogdb: [], master: [], ddlAudit: [], client: [] };
+  const withDb = (file: EngineLogFile, db: string | null) => (db ? { ...file, db } : file);
   for (const name of logFiles) {
     const group = engineLogGroupOf(name);
-    if (group) list[group].push({ name, path: `${dir}/log/${name}` });
+    if (group) list[group].push(withDb({ name, path: `${dir}/log/${name}` }, engineLogDbOf(name)));
   }
-  for (const name of ddlAuditFiles) list.ddlAudit.push({ name, path: `${dir}/log/ddl_audit/${name}` });
+  for (const name of ddlAuditFiles) list.ddlAudit.push(withDb({ name, path: `${dir}/log/ddl_audit/${name}` }, engineLogDbOf(name, true)));
   for (const group of ENGINE_LOG_GROUPS) list[group].sort((a, b) => a.name.localeCompare(b.name));
   return list;
 }
@@ -62,8 +94,41 @@ export function classifyEngineLogFiles(cubridDir: string, logFiles: string[], dd
  * the file in cub_manager), so a whole-file view of a large one can stop it.
  */
 export function isEngineLogPath(path: string): boolean {
-  return /[\\/]log[\\/](ddl_audit[\\/])?[^\\/]+$/.test(path);
+  return /\/log\/(ddl_audit\/)?[^/]+$/i.test(normalizeLogPath(path));
 }
+
+/**
+ * `path` with "\\" as "/", repeated separators as one, and "." and ".."
+ * segments resolved, as the file system reads it — so ".../log/./x.err" or
+ * ".../log//x.err" is still seen as a file in .../log. Compared without
+ * regard to case (Windows paths).
+ */
+export function normalizeLogPath(path: string): string {
+  const out: string[] = [];
+  for (const segment of path.replace(/\\/g, '/').split('/')) {
+    if (segment === '.' || (segment === '' && out.length > 0)) continue;
+    if (segment === '..') {
+      if (out.length > 1) out.pop();
+      continue;
+    }
+    out.push(segment);
+  }
+  return out.join('/');
+}
+
+/**
+ * The database an engine log path is about (see engineLogDbOf), or null for
+ * a host-wide file or a path that is not an engine log.
+ */
+export function engineLogDbOfPath(path: string): string | null {
+  if (!isEngineLogPath(path)) return null;
+  const parts = normalizeLogPath(path).split('/');
+  const name = parts[parts.length - 1];
+  return engineLogDbOf(name, parts[parts.length - 2]?.toLowerCase() === 'ddl_audit');
+}
+
+/** The largest line number viewlog takes: it reads start and end with atoi (an int). */
+export const VIEWLOG_MAX_LINE = 2147483647;
 
 /** The most lines one view of an engine log may ask for. */
 export const ENGINE_LOG_MAX_VIEW_LINES = 1000;
