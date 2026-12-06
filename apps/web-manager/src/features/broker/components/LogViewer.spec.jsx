@@ -171,6 +171,19 @@ describe('LogViewer on an engine log ($CUBRID/log, $CUBRID/log/ddl_audit)', () =
     expect(container.querySelector('[data-testid="log-viewer-last-page-btn"]').disabled).toBe(true);
   });
 
+  it('widens the line number column to the page\'s largest number', async () => {
+    brokerApi.viewLog.mockImplementation(async (_host, { start, end }) => ({
+      total: '1187068', log: [{ line: Array.from({ length: Math.min(Number(end), 1187068) - Number(start) + 1 }, () => 'x') }],
+    }));
+    await render(enginePath);
+    expect(container.querySelector('[data-testid="log-line-number"]').style.width).toBe('3.5ch');
+    await click('[data-testid="log-viewer-last-page-btn"]');
+    const first = container.querySelector('[data-testid="log-line-number"]');
+    expect(first.textContent).toBe('1187001');
+    expect(first.style.width).toBe('7.5ch');
+    expect(first.style.minWidth).toBe('2.5rem');
+  });
+
   it('keeps the whole-file view for the other logs', async () => {
     await render();
     expect(container.textContent).toContain(CM.viewAll);

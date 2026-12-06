@@ -152,6 +152,7 @@ function LogViewer({ hostUid, path }) {
   const endLine    = isAll ? totalLines : currentPage * pageSize;
   
   const lines      = logState?.data?.log?.[0]?.line || [];
+  const lineNumberWidth = `${String(startLine + Math.max(lines.length, 1) - 1).length + 0.5}ch`;
   const totalPages = Math.max(1, Math.ceil(totalLines / pageSize));
 
   useEffect(() => {
@@ -462,11 +463,16 @@ ${data.map(d => { const numCell = (v) => v === '-' ? `<Cell><Data ss:Type="Strin
           ) : (
             <div>
               {lines.map((l, i) => (
+                // The number column fits the page's largest number (a million-line log has 7 digits).
                 <div
                   key={i}
                   className="flex gap-4 px-4 py-0.5 border-b border-slate-100 dark:border-white/5 hover:bg-slate-50 dark:hover:bg-white/5 group transition-colors"
                 >
-                  <span className="w-10 shrink-0 text-right text-13 text-slate-300 dark:text-slate-600 group-hover:text-amber-500 select-none font-semibold pt-0.5">
+                  <span
+                    data-testid="log-line-number"
+                    style={{ minWidth: '2.5rem', width: lineNumberWidth }}
+                    className="shrink-0 text-right text-13 tabular-nums text-slate-300 dark:text-slate-600 group-hover:text-amber-500 select-none font-semibold pt-0.5"
+                  >
                     {startLine + i}
                   </span>
                   <div className="text-14 text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-all leading-relaxed">
