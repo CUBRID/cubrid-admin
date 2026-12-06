@@ -1,0 +1,103 @@
+import { useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { setSelectedBroker, setSelectedBrokerSubItem } from '../../../broker/brokerSlice';
+import { openTab } from '../../layoutSlice';
+import { brokerApi } from '../../../broker/brokerApi';
+import { requestErrorText } from '../../../../infrastructure/errors/serverErrorText';
+import { TreeNode } from '../../../../components/domain/tree/TreeNode';
+import { Typography } from '../../../../components/ds/foundation/Typography';
+import { Icon } from '../../../../components/ds/foundation/Icon';
+import { useCM } from '../../../../constants/useCM';
+
+// The groups of GET /:hostUid/log/engine, in the order shown. The two HA
+// groups are left out when the host has none of their files (no HA there).
+const GROUPS = [
+  { key: 'copylogdb', label: 'engineLogCopylogdb', icon: 'content_copy', haOnly: true },
+  { key: 'applylogdb', label: 'engineLogApplylogdb', icon: 'playlist_add_check', haOnly: true },
+  { key: 'master', label: 'engineLogMaster', icon: 'monitor_heart' },
+  { key: 'ddlAudit', label: 'engineLogDdlAudit', icon: 'policy' },
+  { key: 'client', label: 'engineLogClient', icon: 'terminal' },
+];
+
+/**
+ * The engine's own logs in $CUBRID/log (copylogdb, applylogdb, cub_master,
+ * DDL audit, utilities and clients). The list is read each time the node is
+ * opened; a file opens in the log viewer, which reads these in pages only.
+ */
+export default function EngineLogTree({ hostUid }) {
+  const CM = useCM();
+  const dispatch = useDispatch();
+  const selected = useSelector((state) => state.broker.selectedBrokerSubItem);
+  const [list, setList] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const load = async (open) => {
+    if (open === false || loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setList(await brokerApi.getEngineLogs(hostUid));
+    } catch (err) {
+      setError(requestErrorText(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const select = (item) => {
+    dispatch(setSelectedBroker(null));
+    dispatch(setSelectedBrokerSubItem(item));
+  };
+
+  const empty = (
+    <div className="px-10 py-3 opacity-60 flex items-center gap-2">
+      <Icon name="block" size="xs" weight={300} />
+      <Typography variant="caption" className="italic font-bold uppercase tracking-widest text-10">{CM.emptyListLabel}</Typography>
+    </div>
+  );
+
+  return (
+    <TreeNode
+      id="engine-logs"
+      label={CM.engineLogs}
+      icon="memory"
+      level={1}
+      isActive={selected === 'log-engine-root'}
+      hasChildren={true}
+      isLoading={loading}
+      onToggle={load}
+      onSelect={() => select('log-engine-root')}
+    >
+      {error && <div role="alert" className="px-10 py-3 text-sm text-rose-500">{error}</div>}
+      {list && GROUPS.filter((group) => !group.haOnly || (list[group.key] ?? []).length > 0).map((group) => {
+        const files = list[group.key] ?? [];
+        return (
+          <TreeNode
+            key={group.key}
+            id={`engine-logs-${group.key}`}
+            label={CM[group.label]}
+            icon={group.icon}
+            level={2}
+            isActive={selected === `log-engine-${group.key}`}
+            hasChildren={true}
+            onSelect={() => select(`log-engine-${group.key}`)}
+          >
+            {files.map((file) => (
+              <TreeNode
+                key={file.path}
+                label={file.name}
+                icon="description"
+                level={3}
+                isActive={selected === file.path}
+                onSelect={() => select(file.path)}
+                onDoubleClick={() => dispatch(openTab(`log:${hostUid}:${file.path}`))}
+              />
+            ))}
+            {files.length === 0 && empty}
+          </TreeNode>
+        );
+      })}
+    </TreeNode>
+  );
+}

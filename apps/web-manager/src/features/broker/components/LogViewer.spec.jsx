@@ -150,3 +150,30 @@ describe('LogViewer complete-log Top SQL', () => {
     expect(container.querySelector('[data-testid="top-sql-row"]')).toBeNull();
   });
 });
+
+describe('LogViewer on an engine log ($CUBRID/log, $CUBRID/log/ddl_audit)', () => {
+  const enginePath = '/home/cubrid/CUBRID/log/hamaster_master.err';
+  const requests = () => brokerApi.viewLog.mock.calls.map(([, body]) => body);
+
+  it('reads in pages with both start and end, offers no whole-file view, and jumps to the last page', async () => {
+    await render(enginePath);
+    expect(container.textContent).not.toContain(CM.viewAll);
+    expect(container.querySelector('[data-testid="log-viewer-mode-top"]')).toBeNull();
+    await click('[data-testid="log-viewer-last-page-btn"]');
+    expect(requests()).toEqual([
+      { path: enginePath, start: '1', end: '100' },
+      { path: enginePath, start: '1001', end: '1100' },
+    ]);
+    // viewlog answers a request with only one of start/end with the whole file: never sent here.
+    for (const body of requests()) {
+      expect(Number(body.end) - Number(body.start) + 1).toBeLessThanOrEqual(100);
+    }
+    expect(container.querySelector('[data-testid="log-viewer-last-page-btn"]').disabled).toBe(true);
+  });
+
+  it('keeps the whole-file view for the other logs', async () => {
+    await render();
+    expect(container.textContent).toContain(CM.viewAll);
+    expect(container.querySelector('[data-testid="log-viewer-last-page-btn"]')).toBeNull();
+  });
+});

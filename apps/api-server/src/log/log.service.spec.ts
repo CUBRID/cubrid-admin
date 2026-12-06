@@ -133,4 +133,58 @@ describe('LogService', () => {
     await expect(service.getDatabaseLogList('u1', 'h1', 'demodb')).resolves.toEqual({ dbname: 'demodb', loginfo: [] });
     expect(ensureDbLogin).toHaveBeenCalledWith('u1', 'h1', 'demodb');
   });
+
+  describe('engine logs (copylogdb, applylogdb, cub_master, DDL audit, utilities)', () => {
+    const LOG_FILES = [
+      'hadb@hanew_copylogdb.err', 'hadb@localhost_applylogdb_hadb_haslave.err', 'hamaster_master.err', 'hamaster_master.err.bak',
+      'cub_client.err', 'cub_server.access', 'hadb@localhost_backupdb.err', 'cubrid_utility.log', 'hadb_createdb.access',
+    ];
+    const answer = (ddlAudit: string[] | null) => (_url: string, req: { task: string; path?: string }) => {
+      if (req.task === 'getenv') return Promise.resolve({ status: 'success', note: 'none', task: 'getenv', CUBRID: '/home/cubrid/CUBRID/' });
+      if (req.task === 'list_dir' && req.path === 'log') return Promise.resolve({ status: 'success', note: 'none', task: 'list_dir', path: 'log/', dir: [{ group: ['server'] }], file: [{ group: LOG_FILES }] });
+      if (req.task === 'list_dir' && req.path === 'log/ddl_audit') {
+        return Promise.resolve(ddlAudit
+          ? { status: 'success', note: 'none', task: 'list_dir', path: 'log/ddl_audit/', file: [{ group: ddlAudit }] }
+          : { status: 'failure', note: 'open directory log/ddl_audit/ failed!', task: 'list_dir' });
+      }
+      return Promise.reject(new Error(`unexpected ${req.task}`));
+    };
+    const names = (files: { name: string }[]) => files.map((f) => f.name);
+
+    it('groups the files of $CUBRID/log by the names the engine gives them, with full paths', async () => {
+      postAuthenticated.mockImplementation(answer(null));
+      const list = await service.getEngineLogList('user', 'host');
+      expect(names(list.copylogdb)).toEqual(['hadb@hanew_copylogdb.err']);
+      expect(names(list.applylogdb)).toEqual(['hadb@localhost_applylogdb_hadb_haslave.err']);
+      expect(names(list.master)).toEqual(['hamaster_master.err', 'hamaster_master.err.bak']);
+      expect(names(list.client)).toEqual(['cub_client.err', 'cubrid_utility.log', 'hadb@localhost_backupdb.err']);
+      // No DDL audit folder (ddl_audit_log never on): an empty group, not a failure.
+      expect(list.ddlAudit).toEqual([]);
+      expect(list.master[0].path).toBe('/home/cubrid/CUBRID/log/hamaster_master.err');
+    });
+
+    it('lists $CUBRID/log/ddl_audit when it exists', async () => {
+      postAuthenticated.mockImplementation(answer(['csql_hadb_ddl.log', 'ha_broker_1_ddl.log']));
+      const list = await service.getEngineLogList('user', 'host');
+      expect(list.ddlAudit).toEqual([
+        { name: 'csql_hadb_ddl.log', path: '/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log' },
+        { name: 'ha_broker_1_ddl.log', path: '/home/cubrid/CUBRID/log/ddl_audit/ha_broker_1_ddl.log' },
+      ]);
+    });
+
+    it('reads an engine log only in pages: a whole-file or too long range is refused before CMS is asked', async () => {
+      const path = '/home/cubrid/CUBRID/log/hamaster_master.err';
+      // viewlog answers with the whole file when start or end is missing, so both are required here.
+      for (const [start, end] of [['1', '1001'], ['-1', '-1'], ['10', '5'], ['abc', '100'], [undefined, '100'], ['1', undefined], ['', '']]) {
+        await expect(service.viewLog('user', 'host', path, start as string, end as string)).rejects.toMatchObject({ additionalData: { reason: 'LOG_RANGE_TOO_LARGE', maxLines: 1000 } });
+      }
+      await expect(service.viewLog('user', 'host', '/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log', '1', '5000')).rejects.toBeDefined();
+      expect(postAuthenticated).not.toHaveBeenCalled();
+      postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'viewlog', path, log: [{ line: ['x'] }], start: '901', end: '1000', total: '1000' });
+      await expect(service.viewLog('user', 'host', path, '901', '1000')).resolves.toMatchObject({ total: '1000' });
+      // Other logs keep their whole-file view.
+      postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'viewlog', log: [{ line: [] }], total: '0' });
+      await expect(service.viewLog('user', 'host', '/home/cubrid/CUBRID/log/server/hadb_20261207.err', '1', '500000')).resolves.toBeDefined();
+    });
+  });
 });

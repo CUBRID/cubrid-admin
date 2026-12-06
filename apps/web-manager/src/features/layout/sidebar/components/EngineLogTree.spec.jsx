@@ -1,0 +1,78 @@
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Provider } from 'react-redux';
+import { combineReducers, configureStore } from '@reduxjs/toolkit';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+// layoutSlice reads the OS theme at import time; jsdom has no matchMedia.
+vi.hoisted(() => {
+  window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
+});
+vi.mock('../../../broker/brokerApi', () => ({ brokerApi: { getEngineLogs: vi.fn() } }));
+import { brokerApi } from '../../../broker/brokerApi';
+import brokerReducer from '../../../broker/brokerSlice';
+import layoutReducer from '../../layoutSlice';
+import { CM } from '../../../../constants/cmLabels';
+import EngineLogTree from './EngineLogTree';
+
+let container;
+let root;
+let store;
+const file = (dir, name) => ({ name, path: `/home/cubrid/CUBRID/${dir}/${name}` });
+const settle = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); });
+const node = (id) => container.querySelector(`[data-testid="tree-node-${id}"]`);
+const open = async (id) => {
+  await act(async () => { node(id).open = true; });
+  await settle();
+};
+
+beforeEach(async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  brokerApi.getEngineLogs.mockReset();
+  store = configureStore({
+    reducer: combineReducers({ broker: brokerReducer, layout: layoutReducer, user: (s = { preferences: { uiLocale: 'en' } }) => s }),
+  });
+  await act(async () => root.render(<Provider store={store}><EngineLogTree hostUid="h1" /></Provider>));
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+});
+
+it('reads the list only when opened, and shows the HA groups only on a host that has their files', async () => {
+  brokerApi.getEngineLogs.mockResolvedValue({
+    copylogdb: [], applylogdb: [], master: [file('log', 'hamaster_master.err')], ddlAudit: [], client: [file('log', 'cub_client.err')],
+  });
+  expect(brokerApi.getEngineLogs).not.toHaveBeenCalled();
+  await open('engine-logs');
+  expect(brokerApi.getEngineLogs).toHaveBeenCalledWith('h1');
+  expect(node('engine-logs-copylogdb')).toBeNull();
+  expect(node('engine-logs-applylogdb')).toBeNull();
+  expect(node('engine-logs-master').textContent).toContain('hamaster_master.err');
+  expect(node('engine-logs-ddlAudit').textContent).toContain(CM.emptyListLabel);
+  expect(node('engine-logs-client').textContent).toContain('cub_client.err');
+});
+
+it('shows the HA groups when there are copylogdb and applylogdb logs, and opens a file in the log viewer', async () => {
+  brokerApi.getEngineLogs.mockResolvedValue({
+    copylogdb: [file('log', 'hadb@haslave_copylogdb.err')], applylogdb: [file('log', 'hadb@localhost_applylogdb_hadb_haslave.err')],
+    master: [], ddlAudit: [file('log/ddl_audit', 'csql_hadb_ddl.log')], client: [],
+  });
+  await open('engine-logs');
+  expect(node('engine-logs-copylogdb').textContent).toContain(CM.engineLogCopylogdb);
+  expect(node('engine-logs-applylogdb').textContent).toContain('hadb@localhost_applylogdb_hadb_haslave.err');
+  const leaf = [...node('engine-logs-ddlAudit').querySelectorAll('*')].find((el) => el.textContent === 'csql_hadb_ddl.log' && el.closest('[role="treeitem"], div'));
+  await act(async () => leaf.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+  expect(store.getState().layout.openTabs).toContain('log:h1:/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log');
+});
+
+it('says why when the list cannot be read', async () => {
+  brokerApi.getEngineLogs.mockRejectedValue(new Error('Network Error'));
+  await open('engine-logs');
+  expect(node('engine-logs').querySelector('[role="alert"]').textContent).toContain('Network Error');
+});

@@ -1,12 +1,17 @@
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { HostService } from '@host';
 import { ConflictException, Injectable, PayloadTooLargeException } from '@nestjs/common';
+import { ValidationError } from '@error/validation/validation-error';
 import {
   GetBrokerLogListClientResponse,
   ViewLogClientResponse,
   GetDatabaseLogListClientResponse,
   LoadAccessLogClientResponse,
   GetAdminLogInfoClientResponse,
+  EngineLogList,
+  classifyEngineLogFiles,
+  isEngineLogPath,
+  ENGINE_LOG_MAX_VIEW_LINES,
 } from '@api-interfaces';
 import {
   GetLogFileInfoCmsResponse as LogFileInfoCmsResponse,
@@ -69,6 +74,36 @@ export class LogService extends BaseService {
     return response;
   }
 
+  /**
+   * The engine's logs of a host (copylogdb, applylogdb, cub_master, DDL audit,
+   * utilities and clients): the file names in $CUBRID/log and
+   * $CUBRID/log/ddl_audit (CMS list_dir), with $CUBRID from getenv. A host
+   * without the DDL audit folder (ddl_audit_log never on) has none of those.
+   */
+  @HandleCmsErrors()
+  async getEngineLogList(userId: string, hostUid: string): Promise<EngineLogList> {
+    const env = await this.executeCmsRequest<BaseCmsRequest, BaseCmsRequest & { CUBRID?: string }>(
+      userId, hostUid, { task: 'getenv' }
+    );
+    const logFiles = await this.listDirFiles(userId, hostUid, 'log');
+    let ddlAuditFiles: string[] = [];
+    try {
+      ddlAuditFiles = await this.listDirFiles(userId, hostUid, 'log/ddl_audit');
+    } catch {
+      // list_dir fails when the folder does not exist
+    }
+    return classifyEngineLogFiles(env.CUBRID ?? '', logFiles, ddlAuditFiles);
+  }
+
+  /** The file names list_dir gives for $CUBRID/<path> (its "file" group). */
+  private async listDirFiles(userId: string, hostUid: string, path: string): Promise<string[]> {
+    const response = await this.executeCmsRequest<
+      BaseCmsRequest & { path: string },
+      BaseCmsRequest & { file?: { group?: string | string[] }[] }
+    >(userId, hostUid, { task: 'list_dir', path });
+    return (response.file ?? []).flatMap((entry) => (Array.isArray(entry.group) ? entry.group : entry.group ? [entry.group] : []));
+  }
+
   @HandleCmsErrors()
   async getCMSLogList(userId: string, hostUid: string): Promise<LoadAccessLogClientResponse> {
     const cmsRequest: BaseCmsRequest = {
@@ -108,6 +143,19 @@ export class LogService extends BaseService {
     start: string,
     end: string
   ): Promise<ViewLogClientResponse> {
+    // An engine log is read in pages only: viewlog keeps its whole answer in
+    // cub_manager's memory, and these logs can grow large.
+    if (isEngineLogPath(path)) {
+      const from = Number(start);
+      const to = Number(end);
+      if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 1 || to < from || to - from + 1 > ENGINE_LOG_MAX_VIEW_LINES) {
+        throw ValidationError.InvalidFieldFormat('end', `start..start+${ENGINE_LOG_MAX_VIEW_LINES - 1}`, {
+          reason: 'LOG_RANGE_TOO_LARGE',
+          maxLines: ENGINE_LOG_MAX_VIEW_LINES,
+          message: `An engine log is read at most ${ENGINE_LOG_MAX_VIEW_LINES} lines at a time (start ${start}, end ${end}).`,
+        });
+      }
+    }
     const cmsRequest: BaseCmsRequest & { path: string; start: string; end: string } = {
       task: 'viewlog',
       path: path,
