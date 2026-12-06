@@ -142,6 +142,15 @@ describe('confDiagnostics', () => {
     expect(confDiagnostics(KO, doc('hadb\t/d/hadb\ta:b\t/d/hadb\tfile:/d/hadb/lob\nnot = a key'), 'databases', schemas)).toEqual([]);
   });
 
+  it('ends each sentence of the Korean HA list messages, also with the replica and user notes', () => {
+    const say = (code, params) => KO.confProblems[code](params);
+    expect(say('HA_NODE_LIST_FORMAT', {})).toMatch(/실패합니다\.$/);
+    expect(say('HA_NODE_LIST_FORMAT', { dependsOnUser: true })).toMatch(/실패합니다\. cubrid heartbeat을 실행하는 계정에 따라 다를 수 있습니다\.$/);
+    expect(say('HA_COPY_SYNC_MODE_TOO_FEW', { nodes: 3, modes: 2 })).toMatch(/실패합니다\.$/);
+    expect(say('HA_COPY_SYNC_MODE_WORD', { value: 'x', mayBeReplica: true, dependsOnUser: true }))
+      .toMatch(/읽지 않음\)\. cubrid heartbeat을 실행하는 계정에 따라 다를 수 있습니다\.$/);
+  });
+
   it('marks nothing before the host schema is read', () => {
     expect(confDiagnostics(KO, doc('[common]\nno_such=1'), 'cubridconf', undefined)).toEqual([]);
   });
