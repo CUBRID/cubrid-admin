@@ -37,6 +37,8 @@ const MAX_SAMPLE_PATH = 200;
 const NO_ROUTE = '(no route)';
 // A user id or target comes from the request (a sign-in's id, a name in the body).
 const MAX_FIELD = 128;
+// A sign-in's or sign-up's id as stored: anyone can send it, but a real account's id is kept whole.
+const MAX_ACCOUNT_IN_BODY = 1024;
 
 /**
  * Text from the request, made safe for one log line: control characters
@@ -134,8 +136,9 @@ export function requestLogMiddleware(apiLog: ApiLogService, apiPrefix: string | 
         (req as Request & { user?: { sub?: string } }).user?.sub ??
         ((req as unknown as Record<symbol, unknown>)[REQUEST_SUBJECT] as string | undefined);
       const accountInBody = action && ACCOUNT_FROM_BODY.has(action) && typeof bodyId === 'string' ? bodyId : undefined;
-      const rawUser = signedIn ?? accountInBody;
-      const user = rawUser === undefined ? undefined : oneLine(rawUser);
+      // Stored whole (JSON keeps it on one line), so a search by the full id and
+      // the host name lookup find it; cut short only on the console line.
+      const user = signedIn ?? accountInBody?.slice(0, MAX_ACCOUNT_IN_BODY);
       // Anyone can send these, as often as they like: counted per client,
       // route and status a minute. Sign-ins and sign-ups keep a line each
       // (the rate limit bounds them), except those it refused.
@@ -145,7 +148,7 @@ export function requestLogMiddleware(apiLog: ApiLogService, apiPrefix: string | 
       const target = rawTarget === undefined ? undefined : oneLine(rawTarget);
 
       const line = [
-        user ?? '-',
+        user === undefined ? '-' : oneLine(user),
         req.method,
         oneLine(path, 512),
         status,

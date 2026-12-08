@@ -64,6 +64,7 @@ export class ApiLogService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ApiLogService.name);
   private queue: Promise<void> = Promise.resolve();
   private lastDay?: string;
+  private prunedDay?: string;
   private readonly hostNames = new Map<string, { at: number; name?: string }>();
   private groups = new Map<string, Group>();
   private groupWindow?: number;
@@ -87,7 +88,7 @@ export class ApiLogService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit(): Promise<void> {
     if (!this.enabled) return;
-    await this.prune();
+    await this.pruneDaily();
     this.groupTimer = setInterval(() => this.flushGroups(), GROUP_FLUSH_EVERY_MS);
     this.groupTimer.unref?.();
   }
@@ -162,6 +163,8 @@ export class ApiLogService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async write(entry: ApiLogEntry): Promise<void> {
+    // Before the space check: old files deleted may be the room it needs.
+    await this.pruneDaily();
     if (!(await this.hasRoom())) {
       if (!this.gap) {
         this.gap = { at: entry.at, count: 0 };
@@ -203,11 +206,12 @@ export class ApiLogService implements OnModuleInit, OnModuleDestroy {
     if (entry.hostUid && entry.user && !entry.host) {
       entry.host = await this.hostName(entry.user, entry.hostUid);
     }
-    const day = dayOf(Date.parse(entry.at));
+    // A gap goes in the file of the day it ended, where it was written, so a
+    // range that holds its end finds it, also when it began days before.
+    const day = dayOf(Date.parse(entry.kind === 'gap' && entry.until ? entry.until : entry.at));
     const dir = ApiLogService.dir();
     if (day !== this.lastDay) {
       await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-      if (this.lastDay) await this.prune();
       this.lastDay = day;
     }
     await fs.appendFile(path.join(dir, `${day}.jsonl`), JSON.stringify(entry) + '\n', { mode: 0o600 });
@@ -244,6 +248,20 @@ export class ApiLogService implements OnModuleInit, OnModuleDestroy {
     }
     this.hostNames.set(key, { at: Date.now(), name });
     return name;
+  }
+
+  /** prune() once a day, whether or not there is room to write. */
+  private async pruneDaily(now = Date.now()): Promise<void> {
+    const today = dayOf(now);
+    if (today === this.prunedDay) return;
+    this.prunedDay = today;
+    try {
+      await this.prune(now);
+    } catch (err: unknown) {
+      this.logger.warn(`Could not delete old API log files: ${String(err)}`);
+    }
+    // What was deleted may be room again.
+    this.space.checkedAt = -Infinity;
   }
 
   /** Deletes day files older than the retention period. */
@@ -333,9 +351,10 @@ function matcher(q: ApiLogQuery, from: number, to: number): (entry: ApiLogEntry)
   const target = q.target?.trim().toLowerCase();
   return (entry) => {
     const at = Date.parse(entry.at);
+    // A gap is missing from every filtered view, so it shows in all but one for a
+    // user: in every range it overlaps, also one it began before.
+    if (entry.kind === 'gap') return !user && at <= to && Date.parse(entry.until ?? entry.at) >= from;
     if (!(at >= from && at <= to)) return false;
-    // A gap is missing from every filtered view, so it shows in all but one for a user.
-    if (entry.kind === 'gap') return !user;
     if (user && !(entry.user ?? '').toLowerCase().includes(user)) return false;
     if (q.category && entry.category !== q.category) return false;
     if (q.result === 'ok' && !entry.ok) return false;

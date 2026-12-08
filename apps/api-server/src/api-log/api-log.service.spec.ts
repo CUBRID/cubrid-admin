@@ -229,6 +229,42 @@ describe('ApiLogService', () => {
       expect(page.summary?.actions).toBe(1);
     });
 
+    it('shows a gap in a range it overlaps, also one it began before', async () => {
+      process.env.API_LOG_MIN_FREE_MB = '1048576';
+      const log = make();
+      log.record(entry({ at: new Date(NOW - 25 * HOUR).toISOString() }));
+      await log.flush();
+      process.env.API_LOG_MIN_FREE_MB = '0';
+      log.record(entry({ requestId: 'kept' }));
+      await log.flush();
+
+      // Written in the file of the day it ended.
+      await expect(fs.readdir(ApiLogService.dir())).resolves.toEqual(['2026-11-26.jsonl']);
+      expect((await log.query({}, NOW)).entries.map((e) => e.kind ?? e.requestId)).toEqual(['kept', 'gap']);
+      const before = await log.query({ from: new Date(NOW - 30 * HOUR).toISOString(), to: new Date(NOW - 26 * HOUR).toISOString() }, NOW);
+      expect(before.entries).toEqual([]);
+    });
+
+    it('still deletes old files when a new day starts', async () => {
+      process.env.API_LOG_MIN_FREE_MB = '1048576';
+      process.env.API_LOG_RETENTION_DAYS = '7';
+      const now = jest.spyOn(Date, 'now').mockReturnValue(NOW);
+      try {
+        const log = make();
+        log.record(entry());
+        await log.flush();
+        const old = path.join(ApiLogService.dir(), '2026-11-19.jsonl');
+        await fs.writeFile(old, '');
+
+        now.mockReturnValue(NOW + DAY);
+        log.record(entry({ at: new Date(NOW + DAY).toISOString() }));
+        await log.flush();
+        await expect(fs.readdir(ApiLogService.dir())).resolves.toEqual([]);
+      } finally {
+        now.mockRestore();
+      }
+    });
+
     it.each([[undefined, 512], ['0', 0], ['2048', 2048], ['-1', 512], ['abc', 512]])('reads API_LOG_MIN_FREE_MB=%s as %d MiB', (value, mb) => {
       if (value === undefined) delete process.env.API_LOG_MIN_FREE_MB;
       else process.env.API_LOG_MIN_FREE_MB = value;

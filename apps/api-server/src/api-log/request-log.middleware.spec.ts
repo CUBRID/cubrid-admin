@@ -64,7 +64,7 @@ describe('request log', () => {
     expect(JSON.stringify(recorded)).not.toContain('"x"');
   });
 
-  it('keeps a sign-in id with a line break on one line, escaped and cut short', () => {
+  it('keeps a sign-in id with a line break on one line in the console, escaped and cut short', () => {
     const forged = `bob\n2026-11-27 12:00:00 LOG alice  POST  /api/admin/accounts  200${'x'.repeat(300)}`;
     const { apiLog, logger } = run(
       { method: 'POST', originalUrl: '/api/auth/login', body: { id: forged, password: 'x' } },
@@ -73,7 +73,23 @@ describe('request log', () => {
     const line = logger.warn.mock.calls[0][0] as string;
     expect(line).not.toMatch(/[\n\r]/);
     expect(line.startsWith('bob\\n2026-11-27')).toBe(true);
-    expect(apiLog.record.mock.calls[0][0].user.length).toBeLessThanOrEqual(129);
+    // Stored whole: JSON keeps it on one line.
+    expect(apiLog.record.mock.calls[0][0].user).toBe(forged);
+  });
+
+  it('stores a long account id whole and cuts it only on the console line', () => {
+    const id = 'a'.repeat(200);
+    const { apiLog, logger } = run({ method: 'POST', originalUrl: '/api/h1/database/start/demodb', user: { sub: id } });
+    expect(apiLog.record.mock.calls[0][0].user).toBe(id);
+    expect(logger.log.mock.calls[0][0]).toContain(`${'a'.repeat(128)}…`);
+  });
+
+  it('cuts a sign-in id from the body at 1024 characters', () => {
+    const { apiLog } = run(
+      { method: 'POST', originalUrl: '/api/auth/login', body: { id: 'b'.repeat(5000), password: 'x' } },
+      { status: 401, tag: tag('auth.sign_in') }
+    );
+    expect(apiLog.record.mock.calls[0][0].user).toBe('b'.repeat(1024));
   });
 
   it('escapes control characters and leaves plain text alone', () => {
