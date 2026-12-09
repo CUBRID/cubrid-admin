@@ -189,6 +189,12 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
     isError: isSidebarActionError,
     error: sidebarActionError
   } = useActionState();
+  // Which action failed and on what, so the error dialog can say so.
+  const [failedAction, setFailedAction] = useState(null);
+  const failAction = (label, target, err) => {
+    setFailedAction({ label, target });
+    endError(err);
+  };
 
   const [loadingText, setLoadingText] = useState(CM.processing);
   const [stopServiceConfirm, setStopServiceConfirm] = useState({
@@ -305,7 +311,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           });
           dispatch(showStatusModal(report || { type: 'success', title: label, message: CM.multiBrokerDoneMsg(action, result.succeeded.length) }));
         } catch (err) {
-          endError(err);
+          failAction(label, null, err);
         }
       },
     });
@@ -348,7 +354,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           dispatch(showStatusModal(report || { type: 'success', title: label, message: CM.multiDbDoneMsg(action, result.succeeded.length) }));
         } catch (err) {
           dispatch(fetchDatabaseStartInfo(hostUid));
-          endError(err);
+          failAction(label, null, err);
         }
       },
     });
@@ -482,7 +488,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
         }));
       }
     } catch (err) {
-      endError(err);
+      failAction(action === 'start' ? CM.startService : CM.stopService, null, err);
     }
   };
 
@@ -1617,7 +1623,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                       // CMS stopdb may time out even when DB has actually stopped.
                       // Always re-sync so the tree reflects the real state.
                       dispatch(fetchDatabaseStartInfo(selectedHostUid));
-                      endError(err);
+                      failAction(CM.stopDatabase, dbName, err);
                     }
                   },
                 });
@@ -1645,7 +1651,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                       dispatch(fetchDatabaseStartInfo(selectedHostUid));
                       resetAction();
                     } catch (err) {
-                      endError(err);
+                      failAction(CM.startDatabase, dbName, err);
                     }
                   },
                 });
@@ -1695,7 +1701,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                         message: CM.connectionSuccessful,
                       }));
                     })
-                    .catch((err) => endError(err));
+                    .catch((err) => failAction(CM.loginDatabase, dbname, err));
                 } else {
                   dispatch(setSelectedDatabase(dbname));
                   dispatch(openLoginDatabaseModal(dbname));
@@ -1727,7 +1733,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                         message: CM.logoutDatabaseSuccessMsg(dbname),
                       }));
                     } catch (err) {
-                      endError(err);
+                      failAction(CM.logoutDatabase, dbname, err);
                     }
                   },
                 });
@@ -1763,7 +1769,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                         await dispatch(deleteDatabaseProfile({ hostUid: selectedHostUid, dbname })).unwrap();
                         resetAction();
                       } catch (err) {
-                        endError(err);
+                        failAction(CM.forgetDatabaseCredentials, dbname, err);
                       }
                     },
                   });
@@ -2023,7 +2029,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                     });
                     if (report) dispatch(showStatusModal(report));
                   } catch (err) {
-                    endError(err);
+                    failAction(CM.startAllDatabases, null, err);
                   }
                 },
               });
@@ -2051,7 +2057,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                     });
                     if (report) dispatch(showStatusModal(report));
                   } catch (err) {
-                    endError(err);
+                    failAction(CM.stopAllDatabases, null, err);
                   }
                 },
               });
@@ -2081,7 +2087,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                     if (report) dispatch(showStatusModal(report));
                   } catch (err) {
                     dispatch(fetchDatabaseStartInfo(selectedHostUid));
-                    endError(err);
+                    failAction(CM.restartAllDatabases, null, err);
                   }
                 },
               });
@@ -2177,7 +2183,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                     await dispatch(startAllBrokersAndRefresh(selectedHostUid));
                     resetAction();
                   } catch (err) {
-                    endError(err);
+                    failAction(CM.startAllBrokers, null, err);
                   }
                 },
               });
@@ -2200,7 +2206,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                     await dispatch(stopAllBrokersAndRefresh(selectedHostUid));
                     resetAction();
                   } catch (err) {
-                    endError(err);
+                    failAction(CM.stopAllBrokers, null, err);
                   }
                 },
               });
@@ -2223,7 +2229,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                     await dispatch(restartAllBrokersAndRefresh(selectedHostUid));
                     resetAction();
                   } catch (err) {
-                    endError(err);
+                    failAction(CM.restartAllBrokers, null, err);
                   }
                 },
               });
@@ -2298,7 +2304,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                       await dispatch(stopBrokerAndRefresh({ hostUid: selectedHostUid, brokerName: bName }));
                       resetAction();
                     } catch (err) {
-                      endError(err);
+                      failAction(CM.stopBroker, bName, err);
                     }
                   },
                 });
@@ -2335,7 +2341,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                       await dispatch(startBrokerAndRefresh({ hostUid: selectedHostUid, brokerName: bName }));
                       resetAction();
                     } catch (err) {
-                      endError(err);
+                      failAction(CM.startBroker, bName, err);
                     }
                   },
                 });
@@ -2895,8 +2901,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
       {isSidebarActionError && (
         <Modal isOpen title={CM.actionFailed} icon="error" iconVariant="danger" onClose={resetAction} maxWidth="400px">
           <ModalStatusError
-            title={CM.updateInterrupted}
-            error={sidebarActionError}
+            title={failedAction ? CM.actionFailedTitle(failedAction.label, failedAction.target) : CM.actionFailed}
+            message={sidebarActionError}
             onCancel={resetAction}
           />
         </Modal>

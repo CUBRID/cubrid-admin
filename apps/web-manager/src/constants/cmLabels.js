@@ -366,6 +366,7 @@ export const CM = {
   databaseAction: 'Database Action',
   brokerAction: 'Broker Action',
   actionFailed: 'Action Failed',
+  actionFailedTitle: (action, target) => (target ? `${action} failed — ${target}` : `${action} failed`),
   updateInterrupted: 'Update Interrupted',
   startingService: 'Starting Service',
   stoppingService: 'Stopping Service',

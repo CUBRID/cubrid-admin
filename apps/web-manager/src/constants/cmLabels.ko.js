@@ -396,6 +396,7 @@ export const CM_KO = {
   databaseAction: '데이터베이스 작업',
   brokerAction: '브로커 작업',
   actionFailed: '작업 실패',
+  actionFailedTitle: (action, target) => (target ? `${action} failed — ${target}` : `${action} failed`),
   updateInterrupted: '업데이트 중단',
   startingService: '서비스 시작 중',
   stoppingService: '서비스 중지 중',
