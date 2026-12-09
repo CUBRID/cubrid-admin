@@ -8,6 +8,7 @@ import { computeStatdumpRates } from './statdumpRates';
 import { requestErrorText } from '../../infrastructure/errors/serverErrorText';
 import { getCM, getStoredLocale } from '../../constants/useCM';
 import { isDatabaseStopped } from './dbStopped';
+import { fetchDatabaseStartInfo } from './databaseCoreSlice';
 
 // Module-level so the previous-sample baseline survives across polls.
 const casRateTracker = createRateTracker();
@@ -58,11 +59,22 @@ export const fetchDatabaseSpaceInfo = createAsyncThunk(
   }
 );
 
+// Whether a poll should skip a database's files. The running list is only
+// kept fresh while a db: tab is in front (MonitoringProvider), so a database
+// it names as stopped is checked again with start-info, which reads no
+// database files: a database started from outside (the CLI, another user)
+// is polled again from the next tick.
+async function stillStopped(dispatch, getState, hostUid, dbname) {
+  if (!isDatabaseStopped(getState(), hostUid, dbname)) return false;
+  await dispatch(fetchDatabaseStartInfo({ hostUid, isBackground: true }));
+  return isDatabaseStopped(getState(), hostUid, dbname);
+}
+
 // For a screen's poll: a poll (isBackground) of a stopped database reads
-// nothing (isDatabaseStopped); opening or refreshing the screen still reads.
-export const pollDatabaseSpaceInfo = ({ hostUid, dbname, isBackground }) => (dispatch, getState) => {
-  if (isBackground && isDatabaseStopped(getState(), hostUid, dbname)) return undefined;
-  return dispatch(fetchDatabaseSpaceInfo({ hostUid, dbname }));
+// nothing (stillStopped); opening or refreshing the screen still reads.
+export const pollDatabaseSpaceInfo = ({ hostUid, dbname, isBackground }) => async (dispatch, getState) => {
+  if (isBackground && await stillStopped(dispatch, getState, hostUid, dbname)) return undefined;
+  return dispatch(fetchDatabaseSpaceInfo({ hostUid, dbname })).unwrap();
 };
 
 export const fetchDashboardLocks = createAsyncThunk(
@@ -150,12 +162,12 @@ export const fetchDashboardData = createAsyncThunk(
   // `collapsed`: the sections the user collapsed (useRefreshWhenShown); their
   // data is not read, and a section reads its own when expanded again.
   // A poll (isBackground) of a stopped database skips the reads of its files
-  // and keeps the last rows (isDatabaseStopped); opening or refreshing the
+  // and keeps the last rows (stillStopped); opening or refreshing the
   // dashboard still reads them once.
   async ({ hostUid, dbname, isBackground, collapsed = {} }, { rejectWithValue, dispatch, getState }) => {
     if (!hostUid || !dbname) return rejectWithValue('Missing hostUid or dbname');
 
-    const skipFiles = Boolean(isBackground) && isDatabaseStopped(getState(), hostUid, dbname);
+    const skipFiles = Boolean(isBackground) && await stillStopped(dispatch, getState, hostUid, dbname);
     const skipped = Promise.resolve({ skipped: true });
     const settled = await Promise.allSettled([
       // The volume and file sections show the same read.
