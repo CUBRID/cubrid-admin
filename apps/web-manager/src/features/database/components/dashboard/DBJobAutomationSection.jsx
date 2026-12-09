@@ -30,7 +30,7 @@ export default function DBJobAutomationSection({ pollingProps }) {
   const CM = useCM();
   const dispatch = useDispatch();
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const { hostUid, dbname, isTabActive, autoRefresh, refreshInterval } = pollingProps;
+  const { hostUid, dbname, isTabActive } = pollingProps;
 
   const { backupSchedules, backupSchedulesLoading, backupSchedulesError, queryPlans, queryPlansLoading, queryPlansError } = useSelector(
     (state) => {
@@ -61,14 +61,6 @@ export default function DBJobAutomationSection({ pollingProps }) {
     }
     wasActiveAndExpanded.current = currentActiveAndExpanded;
   }, [isTabActive, isCollapsed, hostUid, dbname, refresh]);
-
-  useEffect(() => {
-    let interval;
-    if (isTabActive && !isCollapsed && autoRefresh && hostUid && dbname) {
-      interval = setInterval(refresh, refreshInterval * 1000);
-    }
-    return () => clearInterval(interval);
-  }, [isTabActive, isCollapsed, autoRefresh, refreshInterval, hostUid, dbname, refresh]);
 
   const openBackupDetail = useCallback((row) => {
     dispatch(setSelectedDatabase(dbname));

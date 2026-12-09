@@ -35,7 +35,7 @@ export default function DBLockTransactionSection({ locks, locksStatus, pollingPr
   const dispatch = useDispatch();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [rowMenu, setRowMenu] = useState(null);
-  const { hostUid, dbname, isTabActive, autoRefresh, refreshInterval } = pollingProps;
+  const { hostUid, dbname, isTabActive, refreshInterval } = pollingProps;
   // Each row groups the locks one transaction holds in one mode on one kind
   // of object, so the badge adds up the rows' lock counts.
   const lockTotal = (locks || []).reduce((sum, row) => sum + (Number(row?.count) || 0), 0);
@@ -57,14 +57,6 @@ export default function DBLockTransactionSection({ locks, locksStatus, pollingPr
   }, [transactionKillSignal, hostUid, dbname, isLoggedIn, refresh]);
 
   useRefreshWhenShown({ hostUid, dbname, isTabActive, isCollapsed, refreshInterval, collapsedSectionsRef: pollingProps.collapsedSections, section: 'locks' }, refresh);
-
-  useEffect(() => {
-    let interval;
-    if (isTabActive && !isCollapsed && autoRefresh && hostUid && dbname) {
-      interval = setInterval(refresh, refreshInterval * 1000);
-    }
-    return () => clearInterval(interval);
-  }, [isTabActive, isCollapsed, autoRefresh, refreshInterval, hostUid, dbname, refresh]);
 
   useEffect(() => {
     if (!rowMenu) return;

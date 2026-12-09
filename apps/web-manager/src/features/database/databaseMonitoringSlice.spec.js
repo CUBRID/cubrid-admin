@@ -27,6 +27,7 @@ import reducer, {
   fetchDashboardPerformance,
   fetchDatabaseSpaceInfo,
   fetchDatabaseVolumes,
+  pollDatabaseSpaceInfo,
 } from './databaseMonitoringSlice';
 
 const HOST = 'host1';
@@ -383,5 +384,57 @@ describe('dashboard refresh of collapsed sections', () => {
     })).unwrap();
     expect(databaseApi.getVolumeInfo).toHaveBeenCalledTimes(1);
     expect(databaseApi.getLockInfo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('polls of a stopped database', () => {
+  // `running`: the host's running-database list, as databaseCoreSlice keeps it.
+  const storeWithRunning = (running) => configureStore({
+    reducer: {
+      databaseMonitoring: reducer,
+      database: (s = { activeDatabasesByHost: running === undefined ? {} : { [HOST]: running } }) => s,
+    },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    databaseApi.getVolumeInfo.mockResolvedValue({ spaceinfo: [], dbinfo: [], fileinfo: [] });
+    databaseApi.getLockInfo.mockResolvedValue({});
+    databaseApi.getStatDump.mockResolvedValue({});
+    brokerApi.getBrokerList.mockResolvedValue([{ broker: [] }]);
+  });
+
+  it('a dashboard poll skips the reads of the database files but still reads the brokers', async () => {
+    const store = storeWithRunning([]);
+    await store.dispatch(fetchDashboardData({ hostUid: HOST, dbname: DB, isBackground: true })).unwrap();
+
+    expect(databaseApi.getVolumeInfo).not.toHaveBeenCalled();
+    expect(databaseApi.getLockInfo).not.toHaveBeenCalled();
+    expect(databaseApi.getStatDump).not.toHaveBeenCalled();
+    expect(brokerApi.getBrokerList).toHaveBeenCalled();
+  });
+
+  it('opening or refreshing the dashboard still reads a stopped database once', async () => {
+    const store = storeWithRunning([]);
+    await store.dispatch(fetchDashboardData({ hostUid: HOST, dbname: DB })).unwrap();
+
+    expect(databaseApi.getVolumeInfo).toHaveBeenCalledTimes(1);
+    expect(databaseApi.getLockInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it('a poll reads a running database, and one whose state is not known yet', async () => {
+    await storeWithRunning([DB]).dispatch(fetchDashboardData({ hostUid: HOST, dbname: DB, isBackground: true })).unwrap();
+    await storeWithRunning(undefined).dispatch(fetchDashboardData({ hostUid: HOST, dbname: DB, isBackground: true })).unwrap();
+
+    expect(databaseApi.getVolumeInfo).toHaveBeenCalledTimes(2);
+  });
+
+  it('pollDatabaseSpaceInfo skips a poll of a stopped database but not an explicit read', async () => {
+    const store = storeWithRunning([]);
+    expect(store.dispatch(pollDatabaseSpaceInfo({ hostUid: HOST, dbname: DB, isBackground: true }))).toBeUndefined();
+    expect(databaseApi.getVolumeInfo).not.toHaveBeenCalled();
+
+    await store.dispatch(pollDatabaseSpaceInfo({ hostUid: HOST, dbname: DB, isBackground: false })).unwrap();
+    expect(databaseApi.getVolumeInfo).toHaveBeenCalledTimes(1);
   });
 });
