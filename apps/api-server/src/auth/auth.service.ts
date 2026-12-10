@@ -10,6 +10,7 @@ import { User, UserDTO } from '@type/index';
 import { UserRepositoryService } from '@repository';
 import { AuthError } from '@error/auth/auth-error';
 import { UserError } from '@error/user/user-error';
+import { UserErrorCode } from '@error/user/user-error-code';
 import { HandleAuthErrors } from '@common';
 import { passwordValidityChecker } from '@util';
 import { RegisterResponse } from '@api-interfaces';
@@ -43,7 +44,16 @@ export class AuthService {
     // UserError.UserNotFound) so the client message doesn't leak whether the
     // username or the password was wrong ("User not found" reads as if the
     // username itself doesn't exist, which is misleading for a wrong-password case).
-    const user: User | null = await this.usersRepo.loadUserById(dto.id);
+    // loadUserById throws UserNotFound for an unknown id rather than returning null.
+    let user: User;
+    try {
+      user = await this.usersRepo.loadUserById(dto.id);
+    } catch (err: unknown) {
+      if (err instanceof UserError && err.code === UserErrorCode.USER_NOT_FOUND) {
+        throw AuthError.InvalidCredentials({ userId: dto.id });
+      }
+      throw err;
+    }
     if (!user) {
       throw AuthError.InvalidCredentials({ userId: dto.id });
     }
