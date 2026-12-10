@@ -4,6 +4,7 @@ import { ConfigService } from '@config/config.service';
 import { PasswordService } from '@security';
 import { UserRepositoryService } from '@repository';
 import { AuthError } from '@error/auth/auth-error';
+import { UserError } from '@error/user/user-error';
 import { RefreshTokenService } from '@token/refresh-token.service';
 import { TokenBlacklistService } from '@token/token-blacklist.service';
 import { AccountAccessService, AccountAccess } from '@account/account-access.service';
@@ -220,6 +221,12 @@ describe('AuthService', () => {
     it('still logs in when the login time cannot be recorded', async () => {
       usersRepo.atomicUpdateUser.mockRejectedValue(new Error('disk full'));
       await expect(service.login({ id: 'user1', password: 'pw' })).resolves.toMatchObject({ token: 'access-token' });
+    });
+
+    it('answers an unknown username the same as a wrong password', async () => {
+      usersRepo.loadUserById.mockRejectedValue(UserError.UserNotFound({ userId: 'nobody' }));
+      await expect(service.login({ id: 'nobody', password: 'pw' })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+      expect(jwt.signAsync).not.toHaveBeenCalled();
     });
 
     it('refuses a disabled account only after the password matched', async () => {
