@@ -17,7 +17,7 @@ export {
 } from './databaseCoreSlice';
 
 export {
-  fetchDatabaseVolumes, fetchDatabaseSpaceInfo, fetchDashboardLocks,
+  fetchDatabaseVolumes, fetchDatabaseSpaceInfo, pollDatabaseSpaceInfo, fetchDashboardLocks,
   fetchDashboardPerformance, fetchDashboardCAS, fetchDashboardData, clearMonitoringError, volumesChanged
 } from './databaseMonitoringSlice';
 

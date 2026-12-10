@@ -1,7 +1,7 @@
 import { usePollingRefresh } from '../../../infrastructure/hooks/usePollingRefresh';
 import React, { useMemo, memo } from 'react';
 import { useSelector, shallowEqual } from 'react-redux';
-import { fetchDatabaseSpaceInfo } from '../databaseSlice';
+import { pollDatabaseSpaceInfo } from '../databaseSlice';
 import MonitoringSettingsPopover from '../../user/components/MonitoringSettingsPopover';
 import { formatPagesToSize } from '../../../infrastructure/utils/format';
 
@@ -211,7 +211,7 @@ const Component = function VolumeCategoryMonitor({ hostUid, dbname, category }) 
     dbname,
     tabId,
     pollingIntervalSeconds: preferences?.dashboardInterval || 0,
-    onFetch: () => (dispatch) => dispatch(fetchDatabaseSpaceInfo({ hostUid, dbname }))
+    onFetch: (silent) => pollDatabaseSpaceInfo({ hostUid, dbname, isBackground: silent })
   });
 
   const dbSpace = spaceInfo[`${hostUid}:${dbname}`];

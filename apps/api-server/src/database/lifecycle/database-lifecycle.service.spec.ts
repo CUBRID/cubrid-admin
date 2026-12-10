@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { DatabaseLifecycleService, HA_NODE_STEP } from './database-lifecycle.service';
+import { DatabaseLifecycleService, HA_NODE_STEP, STANDALONE_RETRY_DELAY_MS } from './database-lifecycle.service';
 import { busyDatabase } from './database-action-lock';
 import { HostService } from '@host';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
@@ -317,6 +317,50 @@ describe('DatabaseLifecycleService', () => {
         }),
         expect.objectContaining({ timeoutMs: expect.any(Number) })
       );
+    });
+
+    describe('when CMS refuses the start in standalone mode', () => {
+      const standaloneResponse = {
+        __EXEC_TIME: '5 ms',
+        note: `Database(${mockDbname}) is running in standalone mode`,
+        status: 'failure',
+        task: 'startdb',
+      };
+      const startdbCalls = () =>
+        cmsClient.postAuthenticated.mock.calls.filter(([, body]) => body.task === 'startdb');
+
+      beforeEach(() => jest.useFakeTimers());
+      afterEach(() => jest.useRealTimers());
+
+      it('retries and starts once the standalone hold is gone', async () => {
+        cmsClient.postAuthenticated
+          .mockResolvedValueOnce(standaloneResponse)
+          .mockResolvedValue(mockBaseResponse);
+
+        const started = service.startDatabase(mockUserId, mockHostUid, mockDbname);
+        await jest.advanceTimersByTimeAsync(STANDALONE_RETRY_DELAY_MS);
+
+        await expect(started).resolves.toEqual(mockStartInfoResponse);
+        expect(startdbCalls()).toHaveLength(2);
+      });
+
+      it('fails when every retry is refused', async () => {
+        cmsClient.postAuthenticated.mockResolvedValue(standaloneResponse);
+
+        const started = service.startDatabase(mockUserId, mockHostUid, mockDbname);
+        const outcome = expect(started).rejects.toThrow(CmsError);
+        await jest.advanceTimersByTimeAsync(STANDALONE_RETRY_DELAY_MS * 2);
+
+        await outcome;
+        expect(startdbCalls()).toHaveLength(3);
+      });
+
+      it('does not retry any other failure', async () => {
+        cmsClient.postAuthenticated.mockResolvedValue({ ...standaloneResponse, note: 'Database is in use' });
+
+        await expect(service.startDatabase(mockUserId, mockHostUid, mockDbname)).rejects.toThrow(CmsError);
+        expect(startdbCalls()).toHaveLength(1);
+      });
     });
 
     it('starts it while a job runs on another database of the host', async () => {
