@@ -37,16 +37,28 @@ describe('cm.conf rules (CM_PARAM_SCHEMA)', () => {
   it('accepts CMS aliases, case-insensitively', () => {
     expect(blocking('MonitorInterval=10\nallow_usermulticon=yes\nHttpTimeout=30\nTOKENACTIVETIME=7200')).toEqual([]);
   });
-  it('rejects unknown keys and a known key with no value', () => {
-    expect(blocking('cm_prot=8001\ncm_port')).toEqual([
-      expect.objectContaining({ lineNo: 1, key: 'cm_prot' }),
-      expect.objectContaining({ lineNo: 2, key: 'cm_port' }),
-    ]);
+  it('rejects a known key with no value; an unknown key is only a warning (CMS ignores it)', () => {
+    expect(blocking('cm_prot=8001\ncm_port')).toEqual([expect.objectContaining({ lineNo: 2, key: 'cm_port' })]);
+    expect(check('cm_prot=8001')).toEqual([expect.objectContaining({ lineNo: 1, key: 'cm_prot', code: 'CM_UNKNOWN_KEY', severity: 'warning' })]);
   });
   it('template-only keys and develop-only async keys are warnings, never blocking', () => {
     const problems = check('server_long_query_time=10\nasync_job_ttl_sec=3600\nmax_num_async_task=13');
     expect(problems.filter(isBlockingConfTextProblem)).toEqual([]);
     expect(problems.map(p => p.key)).toEqual(['server_long_query_time', 'max_num_async_task']);
+  });
+  it('the CMS develop keys are known: off/log/enforce and yes/no checked as warnings, the long values not cut at 127', () => {
+    const dirs = Array.from({ length: 12 }, (_, i) => `/data/cubrid/databases-${i}`).join(';');
+    const problems = check(`session_ip_check=enforce\nssl_cert_auto_generate=NO\nallowed_db_dirs=$CUBRID_DATABASES;${dirs}\nssl_cert_san=${'a.example.com,'.repeat(12)}\nsmtp_server=mail.example.com:25\nsession_ip_check=yes\nssl_cert_auto_generate=maybe`);
+    expect(problems.filter(isBlockingConfTextProblem)).toEqual([]);
+    expect(problems.map(p => [p.lineNo, p.key, p.code])).toEqual([[6, 'session_ip_check', 'NOT_ONE_OF'], [7, 'ssl_cert_auto_generate', 'NOT_ONE_OF']]);
+  });
+  it('a line CMS ignores whole (over 1023 bytes) and an smtp_server over 299 bytes block', () => {
+    const line = `allowed_db_dirs=${'/d'.repeat(504)}`;
+    expect(line).toHaveLength(1024);
+    expect(blocking(`${line}\nallowed_db_dirs=${'/d'.repeat(503)}\nsmtp_server=${'m'.repeat(300)}\nsmtp_server=${'m'.repeat(299)}`).map(p => [p.lineNo, p.code, p.params]))
+      .toEqual([[1, 'CM_LINE_TOO_LONG', { max: 1023 }], [3, 'CM_TOO_LONG', { max: 299 }]]);
+    // Bytes, as CMS counts them: 341 three-byte characters.
+    expect(blocking(`ssl_cert_san=${'가'.repeat(341)}`).map(p => p.code)).toEqual(['CM_LINE_TOO_LONG']);
   });
   it('the async keys stay out of the released schema', () => {
     for (const { key } of CM_PENDING_PARAM_SCHEMA) expect(CM_PARAM_SCHEMA.some(e => e.key === key)).toBe(false);
@@ -58,6 +70,12 @@ describe('cm.conf version gating', () => {
     expect(cm1145.some(e => e.key === 'support_web_manager')).toBe(true);
     const cm1146 = resolveParamSchema(CM_PARAM_SCHEMA, '11.4.6');
     expect(cm1146.some(e => e.key === 'support_web_manager')).toBe(false);
-    expect(blocking('support_web_manager=yes', cm1146)).toEqual([expect.objectContaining({ key: 'support_web_manager' })]);
+    expect(check('support_web_manager=yes', cm1146)).toEqual([expect.objectContaining({ key: 'support_web_manager', code: 'CM_UNKNOWN_KEY', severity: 'warning' })]);
+  });
+  it('max_sessions_per_user is checked from engine 11.5.0 (develop CMS does not start with a bad one) and only warned of before', () => {
+    const cm115 = resolveParamSchema(CM_PARAM_SCHEMA, 'CUBRID 11.5.0 (11.5.0.0384-6ec6ac9)');
+    expect(blocking('max_sessions_per_user=1\nmax_sessions_per_user=64', cm115)).toEqual([]);
+    expect(blocking('max_sessions_per_user=0\nmax_sessions_per_user=65\nmax_sessions_per_user=8x', cm115).map(p => p.code)).toEqual(['MIN', 'MAX', 'NOT_INT32']);
+    expect(check('max_sessions_per_user=0')).toEqual([expect.objectContaining({ code: 'CM_UNKNOWN_KEY', severity: 'warning' })]);
   });
 });

@@ -2851,6 +2851,7 @@ export const CM_KO = {
     CM_NOT_READ: 'CMS가 읽지 않는 키입니다. 이 줄은 효과가 없습니다.',
     CM_UNKNOWN_KEY: 'cm.conf 파라미터가 아닙니다. CMS는 모르는 키를 무시하므로 이 설정은 효과가 없습니다. 철자를 확인하세요.',
     CM_TOO_LONG: (p) => `${p.max}자보다 깁니다. CMS가 잘라 냅니다.`,
+    CM_LINE_TOO_LONG: (p) => `줄이 ${p.max}자보다 깁니다. CMS는 이 줄 전체를 무시합니다.`,
   },
   confPendingCmsNote: ' (develop/feature-webmanager 브랜치로 빌드한 CMS만 읽고, 그 CMS는 기본값을 씁니다)',
 };

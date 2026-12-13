@@ -42,16 +42,24 @@ export interface CmConfSchemas {
   pending?: ParamSchemaEntry[];
   /** Template-only keys no CMS code reads (CM_TEMPLATE_ONLY_KEYS). */
   templateOnly?: string[];
+  /** Keys whose value is not cut at 127 characters, with the most CMS keeps (CM_LONG_VALUE_LIMITS). */
+  longValues?: Record<string, { max: number; line?: boolean }>;
 }
+
+// Bytes, as CMS's fgets and buffers count them.
+const byteLength = (text: string) => new TextEncoder().encode(text).length;
 
 /**
  * Validates cm.conf text against the resolved cm schema. Values outside a
- * key's rules and keys CMS does not know are errors (CMS would silently
- * ignore or replace them, so the edit would not do what it says); keys
- * from the pending (develop-only) list and template-only keys are warnings.
+ * key's rules are errors (CMS would silently ignore or replace them, so the
+ * edit would not do what it says). Keys CMS does not know are warnings: CMS
+ * ignores them, so they harm nothing, and a CMS newer than these lists may
+ * read them. Keys from the pending (develop-only) list and template-only
+ * keys are warnings too.
  */
-export function validateCmConfText(input: string | string[], { schema, pending = [], templateOnly = [] }: CmConfSchemas): ConfTextProblem[] {
-  const { entries, skipped } = parseCmConfText(input);
+export function validateCmConfText(input: string | string[], { schema, pending = [], templateOnly = [], longValues = {} }: CmConfSchemas): ConfTextProblem[] {
+  const lines = Array.isArray(input) ? input : input.split('\n');
+  const { entries, skipped } = parseCmConfText(lines);
   const lookup = (list: ParamSchemaEntry[], key: string) => {
     const lower = key.toLowerCase();
     return list.find((e) => e.key.toLowerCase() === lower || (e.aliases ?? []).some((a) => a.toLowerCase() === lower));
@@ -74,13 +82,22 @@ export function validateCmConfText(input: string | string[], { schema, pending =
         problems.push({ lineNo, key, severity: 'warning', code: 'CM_NOT_READ', message: `${key} — not read by CMS; this line has no effect.` });
       } else {
         problems.push({
-          lineNo, key, code: 'CM_UNKNOWN_KEY',
+          lineNo, key, severity: 'warning', code: 'CM_UNKNOWN_KEY',
           message: `${key} — not a cm.conf parameter; CMS ignores unknown keys, so this setting would have no effect. Check the spelling.`,
         });
       }
       continue;
     }
-    if (key.length > CMS_MAX_TOKEN || value.length > CMS_MAX_TOKEN) {
+    const long = longValues[key.toLowerCase()];
+    if (long?.line && byteLength(lines[lineNo - 1]) > long.max) {
+      problems.push({ lineNo, key, code: 'CM_LINE_TOO_LONG', params: { max: long.max }, message: `${key} — the line is longer than ${long.max} characters; CMS ignores the whole line.` });
+      continue;
+    }
+    if (long && !long.line && byteLength(value) > long.max) {
+      problems.push({ lineNo, key, code: 'CM_TOO_LONG', params: { max: long.max }, message: `${key} — longer than ${long.max} characters; CMS truncates it.` });
+      continue;
+    }
+    if (key.length > CMS_MAX_TOKEN || (!long && value.length > CMS_MAX_TOKEN)) {
       problems.push({ lineNo, key, code: 'CM_TOO_LONG', params: { max: CMS_MAX_TOKEN }, message: `${key} — longer than ${CMS_MAX_TOKEN} characters; CMS truncates it.` });
       continue;
     }

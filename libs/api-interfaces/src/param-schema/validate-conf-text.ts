@@ -4,7 +4,7 @@ import { checkEffectiveParams } from './validate-effective-params';
 import { EngineKnownKeys } from './engine-known-keys';
 import { DEPRECATED_PARAM_REPLACEMENTS } from './deprecated-param-replacements';
 import { validateCmConfText } from './validate-cm-conf-text';
-import { CM_PENDING_PARAM_SCHEMA, CM_TEMPLATE_ONLY_KEYS } from './cm-unreleased-keys';
+import { CM_LONG_VALUE_LIMITS, CM_PENDING_PARAM_SCHEMA, CM_TEMPLATE_ONLY_KEYS } from './cm-unreleased-keys';
 import { parseGuardInt } from './validate-param-value';
 import { resolveBrokerKeyGuards } from './broker-key-guards';
 
@@ -24,7 +24,7 @@ export interface ConfTextProblem {
    * UNKNOWN_KEY_UNCATALOGUED, DUPLICATE_KEY {laterLineNo},
    * MISSING_COMMON_SECTION, BROKER_PORT_DUPLICATE {port, otherSection},
    * SHM_ID_DUPLICATE {otherSection}, SHM_ID_SAME_AS_MASTER, and cm.conf's
-   * CM_NO_VALUE, CM_NOT_READ, CM_UNKNOWN_KEY, CM_TOO_LONG {max}.
+   * CM_NO_VALUE, CM_NOT_READ, CM_UNKNOWN_KEY, CM_TOO_LONG {max}, CM_LINE_TOO_LONG {max}.
    */
   code?: string;
   /** The values `message` is built from, for `code`. */
@@ -58,7 +58,7 @@ export function validateConfText(
   // cm.conf is read by CMS with its own line reader, not the engine's INI
   // parser, and has no sections (see validate-cm-conf-text.ts).
   if (kind === 'cmconf') {
-    return validateCmConfText(input, { schema, pending: CM_PENDING_PARAM_SCHEMA, templateOnly: CM_TEMPLATE_ONLY_KEYS });
+    return validateCmConfText(input, { schema, pending: CM_PENDING_PARAM_SCHEMA, templateOnly: CM_TEMPLATE_ONLY_KEYS, longValues: CM_LONG_VALUE_LIMITS });
   }
   const { sections, syntaxErrors } = parseConfText(input);
   const problems: ConfTextProblem[] = syntaxErrors.map(({ lineNo, message, code, params }) => ({ lineNo, message, code, ...(params ? { params } : {}) }));

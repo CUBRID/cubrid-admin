@@ -47,4 +47,7 @@ export const CM_PARAM_SCHEMA: VersionedParamSchemaEntry[] = [
   // Read by CMS release/11.0-11.3 and the v11.4.5 pin (15d1ad9e); gone in
   // the release/11.4 (8222274b, 11.4.6) and develop pins.
   { key: 'support_web_manager', category: 'general', guard: { kind: 'enum', options: ['yes', 'no'] }, default: 'no', maxVersion: '11.4.5' },
+  // CMS develop only (CBRD-27691, 4953fe4), pinned by the engine's develop (11.5.0). check_max_sessions_per_user:
+  // anything but a whole number from 1 to 64 stops CMS from starting, so it is checked here, not only warned of.
+  { key: 'max_sessions_per_user', category: 'general', guard: { kind: 'int', min: 1, max: 64 }, default: '16', minVersion: '11.5.0' },
 ];
