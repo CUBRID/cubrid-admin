@@ -2849,6 +2849,7 @@ export const CM_KO = {
     SHM_ID_SAME_AS_MASTER: 'MASTER_SHM_ID와 같습니다. 브로커가 시작하지 않습니다.',
     CM_NO_VALUE: '값이 없습니다. CMS는 이 줄을 건너뜁니다.',
     CM_NOT_READ: 'CMS가 읽지 않는 키입니다. 이 줄은 효과가 없습니다.',
+    CM_NOT_READ_BY_VERSION: '이 호스트 버전의 CMS는 읽지 않는 키입니다. 이 줄은 효과가 없습니다.',
     CM_UNKNOWN_KEY: 'cm.conf 파라미터가 아닙니다. CMS는 모르는 키를 무시하므로 이 설정은 효과가 없습니다. 철자를 확인하세요.',
     CM_TOO_LONG: (p) => `${p.max}자보다 깁니다. CMS가 잘라 냅니다.`,
     CM_LINE_TOO_LONG: (p) => `줄이 ${p.max}자보다 깁니다. CMS는 이 줄 전체를 무시합니다.`,

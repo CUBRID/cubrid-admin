@@ -5,6 +5,7 @@ import { CM_PARAM_SCHEMA } from '@api-interfaces/param-schema/cm-param-schema';
 import { CM_PENDING_PARAM_SCHEMA } from '@api-interfaces/param-schema/cm-unreleased-keys';
 
 const cm1145 = resolveParamSchema(CM_PARAM_SCHEMA, 'CUBRID 11.4.5 (11.4.5.1907-7077e91)');
+const cm115 = resolveParamSchema(CM_PARAM_SCHEMA, 'CUBRID 11.5.0 (11.5.0.0384-6ec6ac9)');
 const check = (text, schema = cm1145) => validateConfText(schema, text, 'cmconf');
 const blocking = (text, schema) => check(text, schema).filter(isBlockingConfTextProblem);
 
@@ -46,19 +47,27 @@ describe('cm.conf rules (CM_PARAM_SCHEMA)', () => {
     expect(problems.filter(isBlockingConfTextProblem)).toEqual([]);
     expect(problems.map(p => p.key)).toEqual(['server_long_query_time', 'max_num_async_task']);
   });
-  it('the CMS develop keys are known: off/log/enforce and yes/no checked as warnings, the long values not cut at 127', () => {
+  it('the CMS develop keys from engine 11.5.0: off/log/enforce and yes/no checked, the long values not cut at 127', () => {
     const dirs = Array.from({ length: 12 }, (_, i) => `/data/cubrid/databases-${i}`).join(';');
-    const problems = check(`session_ip_check=enforce\nssl_cert_auto_generate=NO\nallowed_db_dirs=$CUBRID_DATABASES;${dirs}\nssl_cert_san=${'a.example.com,'.repeat(12)}\nsmtp_server=mail.example.com:25\nsession_ip_check=yes\nssl_cert_auto_generate=maybe`);
-    expect(problems.filter(isBlockingConfTextProblem)).toEqual([]);
-    expect(problems.map(p => [p.lineNo, p.key, p.code])).toEqual([[6, 'session_ip_check', 'NOT_ONE_OF'], [7, 'ssl_cert_auto_generate', 'NOT_ONE_OF']]);
+    const problems = check(`session_ip_check=enforce\nssl_cert_auto_generate=NO\nallowed_db_dirs=$CUBRID_DATABASES;${dirs}\nssl_cert_san=${'a.example.com,'.repeat(12)}\nsmtp_server=mail.example.com:25\nsession_ip_check=yes\nssl_cert_auto_generate=maybe`, cm115);
+    expect(problems.map(p => [p.lineNo, p.key, p.code, p.severity])).toEqual([[6, 'session_ip_check', 'NOT_ONE_OF', undefined], [7, 'ssl_cert_auto_generate', 'NOT_ONE_OF', undefined]]);
   });
   it('a line CMS ignores whole (over 1023 bytes) and an smtp_server over 299 bytes block', () => {
     const line = `allowed_db_dirs=${'/d'.repeat(504)}`;
     expect(line).toHaveLength(1024);
-    expect(blocking(`${line}\nallowed_db_dirs=${'/d'.repeat(503)}\nsmtp_server=${'m'.repeat(300)}\nsmtp_server=${'m'.repeat(299)}`).map(p => [p.lineNo, p.code, p.params]))
+    expect(blocking(`${line}\nallowed_db_dirs=${'/d'.repeat(503)}\nsmtp_server=${'m'.repeat(300)}\nsmtp_server=${'m'.repeat(299)}`, cm115).map(p => [p.lineNo, p.code, p.params]))
       .toEqual([[1, 'CM_LINE_TOO_LONG', { max: 1023 }], [3, 'CM_TOO_LONG', { max: 299 }]]);
     // Bytes, as CMS counts them: 341 three-byte characters.
-    expect(blocking(`ssl_cert_san=${'가'.repeat(341)}`).map(p => p.code)).toEqual(['CM_LINE_TOO_LONG']);
+    expect(blocking(`ssl_cert_san=${'가'.repeat(341)}`, cm115).map(p => p.code)).toEqual(['CM_LINE_TOO_LONG']);
+  });
+  it('a key only another CMS version reads saves, with a warning that it has no effect on this host', () => {
+    const develop = 'allowed_db_dirs=/data\nsession_ip_check=enforce\nssl_cert_auto_generate=no\nssl_cert_san=a\nsmtp_server=m\nmax_sessions_per_user=16';
+    expect(check(develop).map(p => [p.key, p.code, p.severity])).toEqual(
+      ['allowed_db_dirs', 'session_ip_check', 'ssl_cert_auto_generate', 'ssl_cert_san', 'smtp_server', 'max_sessions_per_user'].map(k => [k, 'CM_NOT_READ_BY_VERSION', 'warning']),
+    );
+    expect(check('allow_user_multi_connection=yes\nAllow_UserMultiCon=yes', cm115).map(p => [p.key, p.code, p.severity]))
+      .toEqual([['allow_user_multi_connection', 'CM_NOT_READ_BY_VERSION', 'warning'], ['Allow_UserMultiCon', 'CM_NOT_READ_BY_VERSION', 'warning']]);
+    expect(check('allow_user_multi_connection=yes', resolveParamSchema(CM_PARAM_SCHEMA, 'CUBRID 11.4.7 (11.4.7.2001)'))).toEqual([]);
   });
   it('the async keys stay out of the released schema', () => {
     for (const { key } of CM_PENDING_PARAM_SCHEMA) expect(CM_PARAM_SCHEMA.some(e => e.key === key)).toBe(false);
@@ -66,16 +75,15 @@ describe('cm.conf rules (CM_PARAM_SCHEMA)', () => {
 });
 
 describe('cm.conf version gating', () => {
-  it('support_web_manager resolves up to the 11.4.5 CMS pin and is an unknown key after it', () => {
+  it('support_web_manager resolves up to the 11.4.5 CMS pin and has no effect after it', () => {
     expect(cm1145.some(e => e.key === 'support_web_manager')).toBe(true);
     const cm1146 = resolveParamSchema(CM_PARAM_SCHEMA, '11.4.6');
     expect(cm1146.some(e => e.key === 'support_web_manager')).toBe(false);
-    expect(check('support_web_manager=yes', cm1146)).toEqual([expect.objectContaining({ key: 'support_web_manager', code: 'CM_UNKNOWN_KEY', severity: 'warning' })]);
+    expect(check('support_web_manager=yes', cm1146)).toEqual([expect.objectContaining({ key: 'support_web_manager', code: 'CM_NOT_READ_BY_VERSION', severity: 'warning' })]);
   });
   it('max_sessions_per_user is checked from engine 11.5.0 (develop CMS does not start with a bad one) and only warned of before', () => {
-    const cm115 = resolveParamSchema(CM_PARAM_SCHEMA, 'CUBRID 11.5.0 (11.5.0.0384-6ec6ac9)');
     expect(blocking('max_sessions_per_user=1\nmax_sessions_per_user=64', cm115)).toEqual([]);
     expect(blocking('max_sessions_per_user=0\nmax_sessions_per_user=65\nmax_sessions_per_user=8x', cm115).map(p => p.code)).toEqual(['MIN', 'MAX', 'NOT_INT32']);
-    expect(check('max_sessions_per_user=0')).toEqual([expect.objectContaining({ code: 'CM_UNKNOWN_KEY', severity: 'warning' })]);
+    expect(check('max_sessions_per_user=0')).toEqual([expect.objectContaining({ code: 'CM_NOT_READ_BY_VERSION', severity: 'warning' })]);
   });
 });

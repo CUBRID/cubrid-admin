@@ -26,7 +26,9 @@ export const CM_PARAM_SCHEMA: VersionedParamSchemaEntry[] = [
   // atoi(); anything below DEFAULT_MONITOR_INTERVAL (5) is raised to 5.
   { key: 'cm_process_monitor_interval', aliases: ['MonitorInterval'], category: 'general', guard: { kind: 'int', min: 5 }, default: '5' },
   // strcasecmp(value, "yes") — any other value means no.
-  { key: 'allow_user_multi_connection', aliases: ['Allow_UserMultiCon'], category: 'general', guard: { kind: 'enum', options: ['yes', 'no'] }, default: 'no' },
+  // Not read by CMS develop since CBRD-27691 (4953fe4; max_sessions_per_user instead), pinned by the engine's
+  // develop (11.5.0); every 11.4 release pins 8222274b, which reads it.
+  { key: 'allow_user_multi_connection', aliases: ['Allow_UserMultiCon'], category: 'general', guard: { kind: 'enum', options: ['yes', 'no'] }, default: 'no', maxVersion: '11.4.999' },
   // atoi(); below MIN_AUTOJOB_TIMEOUT (60) falls back to 43200.
   { key: 'auto_job_timeout', category: 'general', guard: { kind: 'int', min: 60 }, default: '43200' },
   // One trailing M stripped, atoi() > 0 kept, then * 1024 * 1024 into an
@@ -47,7 +49,18 @@ export const CM_PARAM_SCHEMA: VersionedParamSchemaEntry[] = [
   // Read by CMS release/11.0-11.3 and the v11.4.5 pin (15d1ad9e); gone in
   // the release/11.4 (8222274b, 11.4.6) and develop pins.
   { key: 'support_web_manager', category: 'general', guard: { kind: 'enum', options: ['yes', 'no'] }, default: 'no', maxVersion: '11.4.5' },
-  // CMS develop only (CBRD-27691, 4953fe4), pinned by the engine's develop (11.5.0). check_max_sessions_per_user:
-  // anything but a whole number from 1 to 64 stops CMS from starting, so it is checked here, not only warned of.
+  // Read only by CMS develop (80491d2), pinned by the engine's develop (11.5.0) as 6473dd0; no release pins them
+  // yet (11.4.6, 11.4.7 and release/11.4 pin 8222274b). On an older host they are said to have no effect there.
+  // check_max_sessions_per_user: anything but a whole number from 1 to 64 stops CMS from starting (CBRD-27691, 4953fe4).
   { key: 'max_sessions_per_user', category: 'general', guard: { kind: 'int', min: 1, max: 64 }, default: '16', minVersion: '11.5.0' },
+  // off, log or enforce in any case; anything else logs and uses log (CBRD-27861, 7e20321).
+  { key: 'session_ip_check', category: 'general', guard: { kind: 'enum', options: ['off', 'log', 'enforce'] }, default: 'log', minVersion: '11.5.0' },
+  // YES or NO in any case; anything else logs and uses YES (CBRD-27829, 382b3cf).
+  { key: 'ssl_cert_auto_generate', category: 'general', guard: { kind: 'enum', options: ['yes', 'no'] }, default: 'yes', minVersion: '11.5.0' },
+  // The rest of the line, not cut at 127 characters (CM_LONG_VALUE_LIMITS).
+  { key: 'ssl_cert_san', category: 'general', guard: { kind: 'string' }, default: '', minVersion: '11.5.0' },
+  // CBRD-27830 (6473dd0).
+  { key: 'smtp_server', category: 'general', guard: { kind: 'string' }, default: '', minVersion: '11.5.0' },
+  // Directories separated by ';', checked by CMS at start (CBRD-27832, c22401e).
+  { key: 'allowed_db_dirs', category: 'general', guard: { kind: 'string' }, default: '$CUBRID_DATABASES', minVersion: '11.5.0' },
 ];

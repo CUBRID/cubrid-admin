@@ -42,6 +42,8 @@ export interface CmConfSchemas {
   pending?: ParamSchemaEntry[];
   /** Template-only keys no CMS code reads (CM_TEMPLATE_ONLY_KEYS). */
   templateOnly?: string[];
+  /** Every key (and alias) of CM_PARAM_SCHEMA in any version: one outside `schema` is not read by this host's CMS. */
+  allVersions?: string[];
   /** Keys whose value is not cut at 127 characters, with the most CMS keeps (CM_LONG_VALUE_LIMITS). */
   longValues?: Record<string, { max: number; line?: boolean }>;
 }
@@ -54,10 +56,10 @@ const byteLength = (text: string) => new TextEncoder().encode(text).length;
  * key's rules are errors (CMS would silently ignore or replace them, so the
  * edit would not do what it says). Keys CMS does not know are warnings: CMS
  * ignores them, so they harm nothing, and a CMS newer than these lists may
- * read them. Keys from the pending (develop-only) list and template-only
- * keys are warnings too.
+ * read them. Keys of another CMS version (`allVersions`), keys from the
+ * pending (develop-only) list and template-only keys are warnings too.
  */
-export function validateCmConfText(input: string | string[], { schema, pending = [], templateOnly = [], longValues = {} }: CmConfSchemas): ConfTextProblem[] {
+export function validateCmConfText(input: string | string[], { schema, pending = [], templateOnly = [], allVersions = [], longValues = {} }: CmConfSchemas): ConfTextProblem[] {
   const lines = Array.isArray(input) ? input : input.split('\n');
   const { entries, skipped } = parseCmConfText(lines);
   const lookup = (list: ParamSchemaEntry[], key: string) => {
@@ -80,6 +82,8 @@ export function validateCmConfText(input: string | string[], { schema, pending =
     if (!entry && !pendingEntry) {
       if (templateOnly.some((k) => k.toLowerCase() === key.toLowerCase())) {
         problems.push({ lineNo, key, severity: 'warning', code: 'CM_NOT_READ', message: `${key} — not read by CMS; this line has no effect.` });
+      } else if (allVersions.some((k) => k.toLowerCase() === key.toLowerCase())) {
+        problems.push({ lineNo, key, severity: 'warning', code: 'CM_NOT_READ_BY_VERSION', message: `${key} — not read by the CMS of this host's version; this line has no effect.` });
       } else {
         problems.push({
           lineNo, key, severity: 'warning', code: 'CM_UNKNOWN_KEY',

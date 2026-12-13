@@ -19,16 +19,6 @@ export const CM_PENDING_PARAM_SCHEMA: ParamSchemaEntry[] = [
   { key: 'max_num_async_task', category: 'general', guard: { kind: 'int', min: 1, max: 12 }, default: '8' },
   // MIN/MAX_ASYNC_LONG_JOB_SEC 60..604800, default 86400.
   { key: 'async_long_job_sec', category: 'general', guard: { kind: 'int', min: 60, max: 604800 }, default: '86400' },
-  // CMS develop only (80491d2, pinned by the engine's develop as 6473dd0), server/src/cm_config.cpp:
-  // session_ip_check: off, log or enforce in any case; anything else logs and uses log (CBRD-27861, 7e20321).
-  { key: 'session_ip_check', category: 'general', guard: { kind: 'enum', options: ['off', 'log', 'enforce'] }, default: 'log' },
-  // YES or NO in any case; anything else logs and uses YES (CBRD-27829, 382b3cf).
-  { key: 'ssl_cert_auto_generate', category: 'general', guard: { kind: 'enum', options: ['yes', 'no'] }, default: 'yes' },
-  // The rest of the line, not cut at 127 characters (CM_LONG_VALUE_LIMITS).
-  { key: 'ssl_cert_san', category: 'general', guard: { kind: 'string' }, default: '' },
-  { key: 'smtp_server', category: 'general', guard: { kind: 'string' }, default: '' },
-  // Directories separated by ';', checked by CMS at start (CBRD-27832, c22401e).
-  { key: 'allowed_db_dirs', category: 'general', guard: { kind: 'string' }, default: '$CUBRID_DATABASES' },
 ];
 
 /**
