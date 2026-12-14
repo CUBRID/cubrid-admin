@@ -69,17 +69,15 @@ export const NO_LEFTOVERS = { lockNodes: [], markNodes: [], backups: [], listene
  * the group stopped ("host:state ...": self_started, also on a job that ended well), who does not see whom in the
  * heartbeat status ("; ": nodes_not_seen) and the HA ports that did not get through ("; ": port_blocked).
  */
-const levelsOf = (text) => new Map(itemList(text, ',').map((x) => x.split(/\s+/)).filter((p) => p.length === 2));
 /**
- * A settings apply run held to its plan (plan_uuid) that CMS refused as plan_changed: its judgment per node then and
- * now ("plan: <host> <level>,...; now: ..."; levels 0 none, 2 node restart, 4 full restart), one row per node.
+ * A settings apply run held to its plan (plan_uuid) that CMS refused as plan_changed: the changed files and keys that
+ * need a restart, then and now ("plan: <host> <file> <key>,...; now: ..."), each as "<host> · <file> · <key>".
  */
-export const planChangedRows = (job) => {
+export const planChangedLists = (job) => {
   const m = typeof job?.plan_changed === 'string' ? /^plan:\s*(.*?);\s*now:\s*(.*)$/.exec(job.plan_changed) : null;
-  if (!m) return [];
-  const plan = levelsOf(m[1]);
-  const now = levelsOf(m[2]);
-  return [...new Set([...plan.keys(), ...now.keys()])].map((host) => ({ host, plan: plan.get(host) ?? '', now: now.get(host) ?? '' }));
+  if (!m) return null;
+  const items = (text) => itemList(text, ',').map((x) => x.split(/\s+/).join(' · '));
+  return { plan: items(m[1]), now: items(m[2]) };
 };
 /**
  * The rest of CMS's notes on a job: a run with nothing to restart that only kept the copies (apply_none), a cancel

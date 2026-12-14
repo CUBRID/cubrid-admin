@@ -5,7 +5,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedRows, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -310,7 +310,7 @@ export default function HaJobProgress({
   const leftovers = live ? NO_LEFTOVERS : endLeftovers(job);
   const findings = nodeFindings(job);
   const notes = jobNotes(job);
-  const planChanged = planChangedRows(job);
+  const planChanged = planChangedLists(job);
   const box = 'flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13';
   return (
     <div className="flex flex-col gap-3">
@@ -376,27 +376,17 @@ export default function HaJobProgress({
           {warnings.map((w) => <span key={w} className="break-words">{w}</span>)}
         </div>
       )}
-      {planChanged.length > 0 && (
+      {planChanged && (
         <div className={box} data-testid="ha-job-plan-changed">
           <Typography variant="label">{L.planChangedTitle}</Typography>
-          <table className="w-fit border-collapse">
-            <thead>
-              <tr className="text-slate-500">
-                <th className="text-left font-normal pr-6">{L.planChangedCols.node}</th>
-                <th className="text-left font-normal pr-6">{L.planChangedCols.plan}</th>
-                <th className="text-left font-normal pr-6">{L.planChangedCols.now}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {planChanged.map((r) => (
-                <tr key={r.host} className={r.plan === r.now ? '' : 'font-medium'} data-testid={`ha-job-plan-changed-${r.host}`}>
-                  <td className="pr-6 font-mono">{r.host}</td>
-                  <td className="pr-6">{L.applyLevels[r.plan] ?? r.plan}</td>
-                  <td className="pr-6">{L.applyLevels[r.now] ?? r.now}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {[['plan', L.planChangedPlan], ['now', L.planChangedNow]].map(([k, title]) => (
+            <div key={k} className="flex flex-col gap-0.5" data-testid={`ha-job-plan-changed-${k}`}>
+              <span className="font-medium">{title}</span>
+              {planChanged[k].length > 0
+                ? planChanged[k].map((x) => <span key={x} className="font-mono break-all">{x}</span>)
+                : <span className="text-slate-500">-</span>}
+            </div>
+          ))}
         </div>
       )}
       {notes.applyNone && <span className="text-13" data-testid="ha-job-apply-none">{L.applyNone}</span>}
