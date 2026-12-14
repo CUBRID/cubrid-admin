@@ -344,6 +344,15 @@ describe('HaService HA node add POC', () => {
     });
     expect(await service.rollbackAddNodes('user', 'h1', { uuid: 'c1', newNodes: [], existingNodes: [], abandonNodes: ['ns1'] }))
       .toEqual({ refused: true, error: 'abandon_node_alive', message: 'ns1 answers on the network', error_action: 'Give its account' });
+    // A node whose name does not resolve on the CMS host: refused until the user checked it elsewhere.
+    cmsClient.postAuthenticated.mockResolvedValue({
+      status: 'failure', note: 'x', task: 'ha_add_nodes', error: 'abandon_node_unchecked', message: 'ns1 does not resolve on this server', error_action: 'Check it',
+    });
+    expect(await service.rollbackAddNodes('user', 'h1', { uuid: 'c1', newNodes: [], existingNodes: [], abandonNodes: ['ns1'] }))
+      .toEqual({ refused: true, error: 'abandon_node_unchecked', message: 'ns1 does not resolve on this server', error_action: 'Check it' });
+    // A force unlock of a job that holds no lock.
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'x', task: 'ha_add_nodes', error: 'not_held', message: 'job c1 holds no HA lock on this host' });
+    expect(await service.forceUnlock('user', 'h1', { uuid: 'c1' }, 'add-nodes')).toMatchObject({ refused: true, error: 'not_held' });
     expect(registry.markGone).not.toHaveBeenCalled();
     // The same for a settings apply job.
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such running job: a1', task: 'ha_apply_config', error: 'job_not_running' });
@@ -517,12 +526,16 @@ describe('HaService HA node add POC', () => {
     expect(guard.forget).not.toHaveBeenCalled();
   });
 
-  it('sends overwrite_changed with an undo only when agreed for it', async () => {
+  it('sends overwrite_changed and confirm_abandon_unchecked with an undo only when agreed for it', async () => {
     await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], overwriteChanged: true });
     expect(sent()).toMatchObject({ action: 'rollback', overwrite_changed: 'yes' });
     cmsClient.postAuthenticated.mockClear();
     await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [] });
     expect(sent()).not.toHaveProperty('overwrite_changed');
+    expect(sent()).not.toHaveProperty('confirm_abandon_unchecked');
+    cmsClient.postAuthenticated.mockClear();
+    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], abandonNodes: ['ns1'], confirmAbandonUnchecked: true });
+    expect(sent()).toMatchObject({ action: 'rollback', abandon_nodes: ['ns1'], confirm_abandon_unchecked: 'yes' });
   });
 
   // U14: an HA start, stop or reload (and startdb, stopdb, a conf save) is not sent while an HA job holds the node.

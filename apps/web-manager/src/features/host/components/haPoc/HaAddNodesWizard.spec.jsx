@@ -447,6 +447,7 @@ it('lists the failed plan checks by node, path and reason when CMS gives them', 
         { node: 'ns1', path: '/d/ha_add_nodes_backup', reason: 'no_room', detail: '10 bytes free, about 99 needed' },
         { node: 'ns1', path: 'ports', reason: 'port_blocked', detail: 'hamaster -> ns1 UDP 59901 (nothing arrived); ns1 -> hamaster TCP 1523 (refused)' },
       ],
+      sa_utilities: 'ns1: hadb (pid 42: loaddb -S hadb)',
     });
     await click(button('Get the plan'));
     await poll();
@@ -459,6 +460,9 @@ it('lists the failed plan checks by node, path and reason when CMS gives them', 
     // The blocked ports one per line.
     const ports = container.querySelectorAll('[data-testid="ha-plan-preflight-ns1"]')[2].querySelectorAll('td')[3].querySelectorAll('span');
     expect([...ports].map((x) => x.textContent)).toEqual(['hamaster -> ns1 UDP 59901 (nothing arrived)', 'ns1 -> hamaster TCP 1523 (refused)']);
+    // The stand-alone utilities that refused it, one per line.
+    expect([...container.querySelectorAll('[data-testid="ha-plan-sa-utilities"] span')].map((x) => x.textContent))
+      .toEqual(['Utilities running in stand-alone mode', 'ns1: hadb (pid 42: loaddb -S hadb)']);
     expect(container.querySelector('[data-testid="ha-plan-failed-ns1"]')).toBeNull();
   } finally {
     vi.useRealTimers();
@@ -995,7 +999,10 @@ it('sends the service heartbeat choice, plans again for a full restart left for 
     };
     const autoInfo = (group) => ({
       supported: true, requested: false, rollback_restarts_group: group, rollback_effect: group ? 'stops every node and starts it again' : 'stops the new nodes',
-      not_undone: [{ code: 'master_start_stalled', why: 'the old master did not become active' }, { code: 'rollback_blocked', why: 'a command may still run' }],
+      not_undone: [
+        { code: 'master_start_stalled', why: 'the old master did not become active' }, { code: 'rollback_blocked', why: 'a command may still run' },
+        { code: 'state_write_failed', why: 'the job folder cannot be written' }, { code: 'changed_after_job', why: 'a file was changed again' },
+      ],
     });
     const planOf = (fr, confirm) => ({ local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null,
       confirm_required: confirm, changes: [], steps: [], full_restart: fr, auto_rollback: autoInfo(fr.chosen) });
@@ -1018,6 +1025,10 @@ it('sends the service heartbeat choice, plans again for a full restart left for 
     expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-master_start_stalled"]').textContent)
       .toBe('The old master does not become active in the full restart: the run stops therethe old master did not become active');
     expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-rollback_blocked"]')).not.toBeNull();
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-state_write_failed"]').textContent)
+      .toBe('The job folder on this host cannot be written: nothing is undone until there is room againthe job folder cannot be written');
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-changed_after_job"]').textContent)
+      .toBe('Files the job changed were changed again after it: undone only when you agree to undo over thema file was changed again');
 
     // Later: the plan is asked again with it, and the run goes without the restart.
     mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });

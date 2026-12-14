@@ -12,7 +12,7 @@ import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 import SshTargetCard from './SshTargetCard';
-import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, causeOnlyText, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
+import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, causeOnlyText, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, jobNotes, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -342,6 +342,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     : [];
   // CMS's own list of the plan checks that failed, by node and path; older answers only have the text.
   const preflight = planJob && !planReady && Array.isArray(planJob.preflight_failures) ? planJob.preflight_failures : [];
+  // Stand-alone utilities on a database the job stops or starts, that refused it (sa_utility_running).
+  const saUtilities = planJob && !planReady ? jobNotes(planJob).saUtilities : [];
   // CMS's result per node of its connection checks (code, message, action); older answers only fail a step.
   // Nodes whose account or paths differ from this server: one table (the plan's env_mismatch) instead of a line per node.
   const envMismatch = planJob && !planReady && Array.isArray(planJob.plan?.env_mismatch) ? planJob.plan.env_mismatch : [];
@@ -729,6 +731,12 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                     ))}
                   </tbody>
                 </table>
+              )}
+              {saUtilities.length > 0 && (
+                <div className="flex flex-col gap-0.5" data-testid="ha-plan-sa-utilities">
+                  <span className="font-medium">{L.saUtilitiesTitle}</span>
+                  {saUtilities.map((x) => <span key={x} className="font-mono break-all">{x}</span>)}
+                </div>
               )}
               {nodeChecks.map((c) => (
                 <SshProblem

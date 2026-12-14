@@ -69,6 +69,38 @@ export const NO_LEFTOVERS = { lockNodes: [], markNodes: [], backups: [], listene
  * the group stopped ("host:state ...": self_started, also on a job that ended well), who does not see whom in the
  * heartbeat status ("; ": nodes_not_seen) and the HA ports that did not get through ("; ": port_blocked).
  */
+const levelsOf = (text) => new Map(itemList(text, ',').map((x) => x.split(/\s+/)).filter((p) => p.length === 2));
+/**
+ * A settings apply run held to its plan (plan_uuid) that CMS refused as plan_changed: its judgment per node then and
+ * now ("plan: <host> <level>,...; now: ..."; levels 0 none, 2 node restart, 4 full restart), one row per node.
+ */
+export const planChangedRows = (job) => {
+  const m = typeof job?.plan_changed === 'string' ? /^plan:\s*(.*?);\s*now:\s*(.*)$/.exec(job.plan_changed) : null;
+  if (!m) return [];
+  const plan = levelsOf(m[1]);
+  const now = levelsOf(m[2]);
+  return [...new Set([...plan.keys(), ...now.keys()])].map((host) => ({ host, plan: plan.get(host) ?? '', now: now.get(host) ?? '' }));
+};
+/**
+ * The rest of CMS's notes on a job: a run with nothing to restart that only kept the copies (apply_none), a cancel
+ * not taken with only the tidying steps left (cancel_ignored), the nodes whose processes besides HA changed after the
+ * plan (fr_changed), the stand-alone utilities that refused the job ("; ": sa_utilities), a stalled full start (the
+ * node that took over "<host> <state> <date> <time>", the nodes stopped again and those whose stop failed), and the
+ * job files CMS could not read (plan_error, log_error).
+ */
+export const jobNotes = (job) => {
+  const takeover = nodeList(job?.stalled_takeover);
+  return {
+    applyNone: job?.apply_none === 'yes',
+    cancelIgnored: job?.cancel_ignored === 'yes',
+    frChanged: nodeList(job?.fr_changed),
+    saUtilities: itemList(job?.sa_utilities, ';'),
+    stalledTakeover: takeover.length >= 2 ? { host: takeover[0], state: takeover[1], at: takeover.slice(2).join(' ') } : null,
+    stalledStopped: nodeList(job?.stalled_stopped_nodes),
+    stalledUnstopped: nodeList(job?.stalled_unstopped),
+    fileErrors: [job?.plan_error, job?.log_error].filter((e) => typeof e === 'string' && e),
+  };
+};
 export const nodeFindings = (job) => ({
   selfStarted: nodeList(job?.self_started).map((x) => {
     const at = x.indexOf(':');
