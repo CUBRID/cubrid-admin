@@ -1,4 +1,4 @@
-// POC (HA node add): while a run goes on, the app may read but not change
+// POC (HA node add, HA settings apply): while a run goes on, the app may read but not change
 // anything on any host (the run restarts servers and rewrites HA settings on
 // nodes the app cannot map to its hosts). apiClient refuses the requests that
 // change something; reads go through. Most reads are GET; the few POST reads
@@ -8,7 +8,10 @@
 import { CM as CM_EN } from '../constants/cmLabels';
 import { CM_KO } from '../constants/cmLabels.ko';
 
-let lock = null; // { hostUid, uuid } or null
+// The running job of each kind (addNodes, applyConfig): { hostUid, uuid } or none. Both restart servers, so
+// either one locks; each window sets and clears only its own.
+const locks = {};
+const active = () => Object.values(locks).filter(Boolean);
 
 /** The problem type of a request refused here (apiClient sets it on the error). */
 export const HA_RUN_LOCKED_TYPE = '/errors/ha/job_running';
@@ -27,11 +30,12 @@ export const isHaRunLockedError = (error) => {
     || LOCKED_TEXTS.has(error.message);
 };
 
-export const setHaRunLock = (running) => {
-  lock = running ? { hostUid: running.hostUid, uuid: running.uuid } : null;
+export const setHaRunLock = (running, kind = 'addNodes') => {
+  locks[kind] = running ? { hostUid: running.hostUid, uuid: running.uuid } : null;
 };
 
-export const haRunLock = () => lock;
+/** A run that goes on (the first one when both kinds do), or null. */
+export const haRunLock = () => active()[0] ?? null;
 
 const HOST = '[^/]+';
 const ALLOWED_WHILE_RUNNING = [
@@ -54,10 +58,11 @@ const ALLOWED_WHILE_RUNNING = [
   new RegExp(`^${HOST}/cms-config/stat-dump/${HOST}/watcher/(start|stop)$`),
   // Reading runs (not a second start).
   new RegExp(`^${HOST}/ha/add-nodes/(check-connection|jobs|held|status)$`),
+  new RegExp(`^${HOST}/ha/apply-config/(jobs|status)$`),
 ];
 
 // What the run itself may do to its own job (on its host, with its uuid): stop it, undo it, clean up after it, let go of its lock.
-const RUN_OWN = /^([^/]+)\/ha\/add-nodes\/(cancel|rollback|cleanup|force-unlock)$/;
+const RUN_OWN = /^([^/]+)\/ha\/(?:add-nodes|apply-config)\/(cancel|rollback|cleanup|force-unlock)$/;
 
 const pathOf = (url) => (url || '')
   .replace(/^https?:\/\/[^/]+/i, '')
@@ -75,14 +80,17 @@ const uuidOf = (data) => {
 };
 
 /**
- * Whether this request may go out while `running` ({ hostUid, uuid }) goes on: reads, the listed POSTs,
- * and the run's own cancel, undo and cleanup.
+ * Whether this request may go out while `running` ({ hostUid, uuid }; by default each run that goes on)
+ * goes on: reads, the listed POSTs, and the run's own cancel, undo and cleanup.
  */
-export const allowedWhileRunning = (method, url, data, running = lock) => {
+export const allowedWhileRunning = (method, url, data, running) => {
   const m = (method || 'get').toLowerCase();
   if (m === 'get' || m === 'head' || m === 'options') return true;
   const path = pathOf(url);
   const own = RUN_OWN.exec(path);
-  if (own) return Boolean(running) && decodeURIComponent(own[1]) === running.hostUid && uuidOf(data) === running.uuid;
+  if (own) {
+    const runs = running === undefined ? active() : [running].filter(Boolean);
+    return runs.some((r) => decodeURIComponent(own[1]) === r.hostUid && uuidOf(data) === r.uuid);
+  }
   return ALLOWED_WHILE_RUNNING.some((re) => re.test(path));
 };

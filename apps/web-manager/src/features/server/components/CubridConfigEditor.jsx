@@ -7,6 +7,9 @@ import { Icon } from '../../../components/ds/foundation/Icon';
 import { Spinner } from '../../../components/ds/foundation/Spinner';
 import { StatusBadge } from '../../../components/ds/foundation/StatusBadge';
 import { PageToolbar } from '../../../components/ds/layout/PageToolbar';
+import { openHaApplyConfig } from '../../host/haApplyConfigSlice';
+import { monitoringApi } from '../monitoringApi';
+import { extractHaHeartbeatNodes } from '../../host/haPeerUtils';
 import { useCM } from '../../../constants/useCM';
 import { createSingleFlight } from '../../../infrastructure/utils/singleFlight';
 import { confSaveProblems, confSaveWarnings, isConfChangedSinceLoaded, isConfSaveAdminRequired } from '../confSaveProblems';
@@ -17,12 +20,28 @@ import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 
 // The editor (CodeMirror) is loaded only when a conf file is opened.
 const ConfEditor = lazy(() => import('../confEditor/ConfEditor'));
+// POC (HA settings apply): after these files are saved the change can be applied to the running HA group
+// (HaApplyConfigModal, over the app).
+const APPLY_FILES = new Set(['haconf', 'databases']);
+// Whether the host runs HA with other nodes (its heartbeat list, nodes only): only then is a save offered
+// to apply. A list that cannot be read counts as no.
+const inRunningHaGroup = async (hostUid) => {
+  try {
+    const res = await monitoringApi.getHaHeartbeatList(hostUid, { nodesOnly: true });
+    const self = (res?.currentnode || '').trim();
+    return Boolean(self) && extractHaHeartbeatNodes(res).some((node) => {
+      const name = (node.hostname || node.ip || '').trim();
+      return name && name !== self;
+    });
+  } catch {
+    return false;
+  }
+};
 
-// When a saved file takes effect, said before the save. cubrid_ha.conf: `cubrid
-// heartbeat reload` makes cub_master read the parameters again and rebuild its
-// node, replica and ping host lists (master_heartbeat.c hb_reload_config);
-// processes already running keep their values. databases.txt is read by each
-// client and utility when it looks a database up.
+// When a saved file takes effect, said before the save. cubrid_ha.conf: the apply
+// (CMS ha_apply_config, opened after the save) restarts the changed nodes one at a
+// time, or the whole group when the master or a key every node shares changed.
+// databases.txt is read by each client and utility when it looks a database up.
 const SAVE_CONFIRM_DESC = {
   cmconf: (CM) => CM.cmConfSaveConfirmDesc,
   haconf: (CM) => CM.haConfSaveConfirmDesc,
@@ -141,10 +160,15 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       const payload = { confname, confdata: content.split('\n'), loaded: originalContentRef.current.split('\n') };
       const result = await hostApi.setHostConfig(hostUid, payload);
       const warnings = confSaveWarnings(result);
+      const before = originalContentRef.current;
       originalContentRef.current = content;
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));
-      dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confFileName(confname)), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
+      // HA settings on a host of a running HA group: the apply window says it was saved (with the warnings)
+      // and offers to apply it. Elsewhere the usual saved message.
+      if (APPLY_FILES.has(confname) && await inRunningHaGroup(hostUid)) {
+        dispatch(openHaApplyConfig({ hostUid, file: confFileName(confname), saved: true, before, after: content, warnings }));
+      } else dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confFileName(confname)), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
     } catch (err) {
       if (isConfChangedSinceLoaded(err)) {
         setSaving(false);
@@ -237,6 +261,19 @@ export default function CubridConfigEditor({ hostUid, confname }) {
             {saving ? <Spinner size="xs" className="text-white dark:text-slate-900" /> : <Icon name="save" size="sm" />}
             <span className="page-toolbar-primary-label">{CM.saveChanges}</span>
           </button>
+          {APPLY_FILES.has(confname) && (
+            <button
+              type="button"
+              data-testid="cubrid-config-apply-btn"
+              onClick={() => dispatch(openHaApplyConfig({ hostUid, file: confFileName(confname) }))}
+              disabled={hasChanges || saving || loading || !loaded}
+              title={CM.haApplyConfig.apply}
+              className="h-8 flex items-center gap-1.5 px-3 rounded-lg border text-13 font-medium bg-slate-50 dark:bg-white/[0.03] border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-amber-500/50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+            >
+              <Icon name="published_with_changes" size="sm" />
+              <span>{CM.haApplyConfig.apply}</span>
+            </button>
+          )}
           </>
         )}
       />

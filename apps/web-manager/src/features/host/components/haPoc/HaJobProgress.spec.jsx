@@ -599,6 +599,22 @@ it('lists the other nodes keeping the job\'s lock line in the force unlock windo
   expect(CM_KO.haSlavePoc.lineUnregistered).toBe('보내지 못함: NCA에 등록되지 않은 호스트');
 });
 
+it('removes the lines of a settings apply job through its own calls', async () => {
+  const api = { status: vi.fn(), cancel: vi.fn(), rollback: vi.fn(), forceUnlock: vi.fn().mockResolvedValue({ uuid: 'a5', job_status: 'force_unlocked', lock_removed: true }), forceUnlockLine: vi.fn().mockResolvedValue({ job_status: 'group_lock_line_removed', group_lock_removed: true }) };
+  let job = { uuid: 'a5', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', lock_held: true, nodes: [{ host: 'hamaster', local: true }, { host: 'hasl1' }] };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  mocks.held.mockReset().mockResolvedValue({ jobs: [], group_lock: { uuid: 'a5' } });
+  mocks.forceUnlockLine.mockReset();
+  await act(async () => root.render(await withStore(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} api={api} />, [{ uid: 'h2', address: 'hasl1' }])));
+  await act(async () => container.querySelector('[data-testid="ha-job-force-unlock"]').click());
+  await act(async () => document.querySelector('[data-testid="ha-force-unlock-modal"] input[type="checkbox"]').click());
+  await act(async () => document.querySelector('[data-testid="ha-force-unlock-go"]').click());
+  expect(api.forceUnlock).toHaveBeenCalledWith('h1', 'a5');
+  expect(api.forceUnlockLine).toHaveBeenCalledWith('h2', 'a5');
+  expect(mocks.forceUnlockLine).not.toHaveBeenCalled();
+  expect(job.forceUnlockLines).toEqual([{ node: 'hasl1', result: 'removed' }]);
+});
+
 it('lists the files changed after the job when the undo refused them, and undoes over them only when agreed', async () => {
   mocks.rollback.mockReset().mockResolvedValue({ uuid: 'u6', job_status: 'running' });
   const nodes = { newNodes: [], existingNodes: [] };

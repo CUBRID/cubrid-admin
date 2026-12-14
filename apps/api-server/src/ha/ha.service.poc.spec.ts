@@ -217,6 +217,8 @@ describe('HaService HA node add POC', () => {
     expect(rb).toMatchObject({ refused: true, error: 'job_dir_no_room' });
     const cl = await service.cleanupAddNodes('user', 'h1', { uuid: 'u1', newNodes: [{ ...node('ns1'), role: 'slave' }] });
     expect(cl).toMatchObject({ refused: true, error: 'job_dir_no_room' });
+    const ar = await service.rollbackApplyConfig('user', 'h1', { uuid: 'a1', existingNodes: [node('hasl1')] });
+    expect(ar).toMatchObject({ refused: true, error: 'job_dir_no_room' });
     // With the node logins' results it is a failed login, as before.
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'x', task: 'ha_add_nodes', error: 'script_unsafe', message: 'x', node_checks: [] });
     expect(await service.addNodes('user', 'h1', req)).toMatchObject({ login_failed: true, error: 'script_unsafe' });
@@ -248,12 +250,32 @@ describe('HaService HA node add POC', () => {
     expect(await service.addNodes('user', 'h1', req)).toMatchObject({ busy: true, message: 'held by u0', lock_owner: owner });
   });
 
+  it('refuses an HA settings apply while another job holds the group, and tells the guard of its run', async () => {
+    const owner = { hostUid: 'h2', uuid: 'o1', task: 'ha_add_nodes', status: 'running' };
+    guard.check.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held', lock_owner: owner });
+    expect(await service.applyConfig('user', 'h1', { action: 'plan', existingNodes: [node('hasl1')] })).toMatchObject({ busy: true, lock_owner: owner });
+    expect(guard.check).toHaveBeenCalledWith('user', 'h1', ['hasl1'], expect.any(Function));
+    expect(cmsClient.postAuthenticated).not.toHaveBeenCalled();
+    await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')] });
+    expect(guard.started).toHaveBeenCalledWith('user', 'h1', 'apply-config', 'u1', ['hasl1']);
+    const statusOf = guard.check.mock.calls[0][3];
+    cmsClient.postAuthenticated.mockClear();
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_apply_config', job_status: 'running' });
+    await statusOf('user', 'h1', 'a1', 'apply-config');
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'status', uuid: 'a1' }));
+  });
+
   it('undoes without the nodes gone for good when asked, and sends none otherwise', async () => {
     await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [node('hasl1')], abandonNodes: ['ns1'] });
     expect(sent()).toEqual(expect.objectContaining({ action: 'rollback', uuid: 'u1', abandon_nodes: ['ns1'] }));
     cmsClient.postAuthenticated.mockClear();
     await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], abandonNodes: [] });
     expect(sent()).not.toHaveProperty('abandon_nodes');
+  });
+
+  it('undoes an apply without the nodes gone for good', async () => {
+    await service.rollbackApplyConfig('user', 'h1', { uuid: 'a1', existingNodes: [node('hasl1')], abandonNodes: ['hasl2'] });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'rollback', uuid: 'a1', abandon_nodes: ['hasl2'] }));
   });
 
   it('names the NCA host of the job that holds the lock: CMS\'s own lock is the host asked, a group lock\'s job by its uuid', async () => {
@@ -280,7 +302,7 @@ describe('HaService HA node add POC', () => {
     expect(await service.addNodesStatus('user', 'h1', { uuid: 'u9', offset: 0 })).toEqual({
       uuid: 'u9', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: u9',
     });
-    expect(registry.markGone).toHaveBeenCalledWith('user', 'h1', 'u9');
+    expect(registry.markGone).toHaveBeenCalledWith('user', 'h1', 'u9', 'add-nodes');
     expect(guard.forget).toHaveBeenCalledWith('u9');
     // The guard's own look at a job gets the same answer (not counted, not asked again).
     guard.check.mockClear();
@@ -289,7 +311,11 @@ describe('HaService HA node add POC', () => {
     const statusOf = guard.check.mock.calls[0][3];
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: u8', task: 'ha_add_nodes_status' });
     expect(await statusOf('user', 'h1', 'u8', 'add-nodes')).toMatchObject({ job_status: 'gone' });
-    expect(registry.markGone).toHaveBeenCalledWith('user', 'h1', 'u8');
+    expect(registry.markGone).toHaveBeenCalledWith('user', 'h1', 'u8', 'add-nodes');
+    // A settings apply run: its own records.
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: a7', task: 'ha_apply_config' });
+    expect(await service.applyConfigStatus('user', 'h1', { uuid: 'a7', offset: 0 })).toMatchObject({ uuid: 'a7', job_status: 'gone', error: 'no_such_job' });
+    expect(registry.markGone).toHaveBeenCalledWith('user', 'h1', 'a7', 'apply-config');
     // Any other failure stays an error.
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'invalid uuid or offset', task: 'ha_add_nodes_status' });
     await expect(service.addNodesStatus('user', 'h1', { uuid: 'bad', offset: 0 })).rejects.toBeTruthy();
@@ -319,6 +345,14 @@ describe('HaService HA node add POC', () => {
     expect(await service.rollbackAddNodes('user', 'h1', { uuid: 'c1', newNodes: [], existingNodes: [], abandonNodes: ['ns1'] }))
       .toEqual({ refused: true, error: 'abandon_node_alive', message: 'ns1 answers on the network', error_action: 'Give its account' });
     expect(registry.markGone).not.toHaveBeenCalled();
+    // The same for a settings apply job.
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such running job: a1', task: 'ha_apply_config', error: 'job_not_running' });
+    expect(await service.cancelApplyConfig('user', 'h1', { uuid: 'a1' })).toMatchObject({ refused: true, error: 'job_not_running' });
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'the cancel could not be sent to the job: Operation not permitted', task: 'ha_apply_config', error: 'cancel_failed' });
+    expect(await service.cancelApplyConfig('user', 'h1', { uuid: 'a1' })).toMatchObject({ refused: true, error: 'cancel_failed' });
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: a2', task: 'ha_apply_config', error: 'no_such_job' });
+    expect(await service.rollbackApplyConfig('user', 'h1', { uuid: 'a2', existingNodes: [] })).toMatchObject({ job_status: 'gone' });
+    expect(registry.markGone).toHaveBeenCalledWith('user', 'h1', 'a2', 'apply-config');
   });
 
   it('lets go of a stopped job\'s lock with confirm=yes, by its kind\'s task, and forgets it; refused while it runs', async () => {
@@ -350,6 +384,26 @@ describe('HaService HA node add POC', () => {
     cmsClient.postAuthenticated.mockClear();
     await service.addNodes('user', 'h1', { ...base, action: 'run', clearStaleLocks: true });
     expect(sent()).toEqual(expect.objectContaining({ clear_stale_locks: 'yes' }));
+  });
+
+  it('takes over stale group locks with an apply run when agreed, and names the host of a busy apply\'s lock owner', async () => {
+    await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')], clearStaleLocks: true });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', clear_stale_locks: 'yes' }));
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'busy', task: 'ha_apply_config', error: 'busy', lock_owner: { host: 'nodeA', uuid: 'j1', task: 'ha_add_nodes', status: 'running' } });
+    expect(await service.applyConfig('user', 'h1', { action: 'plan', existingNodes: [node('hasl1')] })).toMatchObject({ busy: true, lock_owner: { hostUid: 'h1' } });
+  });
+
+  it('takes over a lost host\'s group lock with an apply run when agreed, and with its rollback only when agreed for it', async () => {
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_apply_config', uuid: 'a9' });
+    await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')], takeOverLostOwner: true });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', take_over_lost_owner: 'yes' }));
+    cmsClient.postAuthenticated.mockClear();
+    registry.list.mockResolvedValue([{ uuid: 'a9', takeOverLostOwner: true }]);
+    await service.rollbackApplyConfig('user', 'h1', { uuid: 'a9', existingNodes: [node('hasl1')] });
+    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('take_over_lost_owner');
+    cmsClient.postAuthenticated.mockClear();
+    await service.rollbackApplyConfig('user', 'h1', { uuid: 'a9', existingNodes: [], takeOverLostOwner: true });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'rollback', take_over_lost_owner: 'yes' }));
   });
 
   it('takes over a lost host\'s group lock only with run and only when agreed', async () => {
@@ -398,6 +452,57 @@ describe('HaService HA node add POC', () => {
     cmsClient.postAuthenticated.mockClear();
     await service.cleanupAddNodes('user', 'h1', { uuid: 'u1', newNodes: [{ ...node('nx1'), role: 'slave' }] });
     expect(sent()).toEqual(expect.objectContaining({ task: 'ha_add_nodes', action: 'cleanup', uuid: 'u1', new_nodes: [{ role: 'slave', ...cmsNode('nx1') }] }));
+  });
+
+  it('plans an HA settings apply with the other nodes, the keys changed and later, and confirms the restarts only with run', async () => {
+    await service.applyConfig('user', 'h1', {
+      action: 'plan',
+      existingNodes: [node('hasl1')],
+      changedKeys: [{ host: 'm', file: 'cubrid_ha.conf', key: 'ha_apply_max_mem_size' }],
+      confirmNodeRestart: true,
+      restartLater: true,
+      masterActiveIdleSec: 90,
+    });
+    const plan = JSON.parse(JSON.stringify(sent()));
+    expect(plan).toEqual({
+      task: 'ha_apply_config',
+      action: 'plan',
+      existing_nodes: [cmsNode('hasl1')],
+      changed_keys: [{ host: 'm', file: 'cubrid_ha.conf', key: 'ha_apply_max_mem_size' }],
+      master_active_idle_sec: '90',
+      restart_later: 'yes',
+      auto_rollback: 'no',
+      token: 't',
+    });
+    cmsClient.postAuthenticated.mockClear();
+    await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')], confirmNodeRestart: true, confirmFullRestart: true });
+    expect(sent()).toEqual(expect.objectContaining({ action: 'run', confirm_node_restart: 'yes', confirm_full_restart: 'yes', auto_rollback: 'no' }));
+    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('restart_later');
+    // The run is kept apart from node add runs, without passwords.
+    expect(registry.add).toHaveBeenCalledWith('user', 'h1', expect.objectContaining({
+      uuid: 'u1', action: 'run', newNodes: [], existingNodes: [{ host: 'hasl1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:hasl1' }],
+    }), 'apply-config');
+    expect(JSON.stringify(registry.add.mock.calls[0][2])).not.toContain('pw');
+    await service.applyConfigJobs('user', 'h1');
+    expect(registry.list).toHaveBeenCalledWith('user', 'h1', 'apply-config');
+    cmsClient.postAuthenticated.mockClear();
+    await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')], autoRollback: true });
+    expect(sent()).toEqual(expect.objectContaining({ action: 'run', auto_rollback: 'yes' }));
+  });
+
+  it('reads, cancels and rolls back an apply job through ha_apply_config actions', async () => {
+    await service.applyConfigStatus('user', 'h1', { uuid: 'a1', offset: 5 });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'status', uuid: 'a1', offset: '5' }));
+    cmsClient.postAuthenticated.mockClear();
+    await service.cancelApplyConfig('user', 'h1', { uuid: 'a1' });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'cancel', uuid: 'a1' }));
+    cmsClient.postAuthenticated.mockClear();
+    await service.rollbackApplyConfig('user', 'h1', { uuid: 'a1', existingNodes: [node('hasl1')] });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'rollback', uuid: 'a1', existing_nodes: [cmsNode('hasl1')] }));
+    expect(sent()).not.toHaveProperty('overwrite_changed');
+    cmsClient.postAuthenticated.mockClear();
+    await service.rollbackApplyConfig('user', 'h1', { uuid: 'a1', existingNodes: [node('hasl1')], overwriteChanged: true });
+    expect(sent()).toMatchObject({ task: 'ha_apply_config', action: 'rollback', overwrite_changed: 'yes' });
   });
 
   it('removes a job\'s group lock line from another node with confirm yes, a refusal as data', async () => {

@@ -27,12 +27,12 @@ const render = (locale, props) => act(async () => {
 });
 
 it('says at once that a change was refused while an HA node add runs, whatever form the error has', async () => {
-  await render('ko', { error: 'HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.' });
-  expect(container.textContent).toContain('HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.');
+  await render('ko', { error: 'HA 작업(노드 추가 또는 설정 적용)이 실행 중이라 끝날 때까지 변경할 수 없습니다.' });
+  expect(container.textContent).toContain('HA 작업(노드 추가 또는 설정 적용)이 실행 중이라 끝날 때까지 변경할 수 없습니다.');
   expect(container.textContent).not.toContain('작업을 완료할 수 없습니다');
 
   await render('en', { error: { message: 'x', response: { data: { type: '/errors/ha/job_running' } } }, message: 'Could not stop' });
-  expect(container.textContent).toContain('An HA node add is running. Changes are blocked until it ends.');
+  expect(container.textContent).toContain('An HA job (node add or settings apply) is running. Changes are blocked until it ends.');
   expect(container.textContent).not.toContain('Could not stop');
 });
 

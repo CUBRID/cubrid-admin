@@ -27,6 +27,14 @@ describe('HaJobRegistry', () => {
     expect(await reg.list('v', 'h')).toEqual([]);
   });
 
+  it('keeps the HA settings apply runs apart from the node add runs', async () => {
+    const reg = new HaJobRegistry();
+    await reg.add('u', 'h', record('add1'));
+    await reg.add('u', 'h', record('apply1'), 'apply-config');
+    expect((await reg.list('u', 'h')).map((r) => r.uuid)).toEqual(['add1']);
+    expect((await reg.list('u', 'h', 'apply-config')).map((r) => r.uuid)).toEqual(['apply1']);
+  });
+
   it('marks a run CMS no longer has, keeps it listed, and leaves it out of the recent runs', async () => {
     const reg = new HaJobRegistry();
     const now = new Date().toISOString();
@@ -36,6 +44,11 @@ describe('HaJobRegistry', () => {
     expect(await reg.markGone('u', 'h', 'j1')).toBe(false);
     expect(await reg.markGone('u', 'h', 'none')).toBe(false);
     expect((await reg.list('u', 'h')).find((r) => r.uuid === 'j1')?.gone).toEqual(expect.any(String));
+    expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j2']);
+    // A settings apply run in its own records.
+    await reg.add('u', 'h', { ...record('a1'), startedAt: now }, 'apply-config');
+    expect(await reg.markGone('u', 'h', 'a1')).toBe(false);
+    expect(await reg.markGone('u', 'h', 'a1', 'apply-config')).toBe(true);
     expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j2']);
   });
 });

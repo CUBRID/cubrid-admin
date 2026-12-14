@@ -27,6 +27,9 @@ export interface HaJobRecord {
 
 const KEEP = 20;
 
+/** Which job a record is of: node add runs (the default) and HA settings apply runs are kept apart. */
+export type HaJobKind = 'add-nodes' | 'apply-config';
+
 /**
  * POC (HA node add): the runs started on each host, so that a run can be
  * found again after the browser closed (to watch it, or to undo an
@@ -37,14 +40,15 @@ const KEEP = 20;
  */
 @Injectable()
 export class HaJobRegistry {
-  private file(userId: string, hostUid: string): string {
+  private file(userId: string, hostUid: string, kind: HaJobKind): string {
     const user = createHash('sha256').update(userId).digest('hex');
-    return path.join(getStoragePath(), 'ha-poc-jobs', user, `${encodeURIComponent(hostUid)}.json`);
+    const suffix = kind === 'add-nodes' ? '' : `.${kind}`;
+    return path.join(getStoragePath(), 'ha-poc-jobs', user, `${encodeURIComponent(hostUid)}${suffix}.json`);
   }
 
-  async list(userId: string, hostUid: string): Promise<HaJobRecord[]> {
+  async list(userId: string, hostUid: string, kind: HaJobKind = 'add-nodes'): Promise<HaJobRecord[]> {
     try {
-      const raw = await fs.readFile(this.file(userId, hostUid), 'utf8');
+      const raw = await fs.readFile(this.file(userId, hostUid, kind), 'utf8');
       const records = JSON.parse(raw);
       return Array.isArray(records) ? records : [];
     } catch (err) {
@@ -57,8 +61,8 @@ export class HaJobRegistry {
    * This user's runs on every host started since `sinceMs` (epoch ms), with the host and the kind of job
    * (a file named <host>.apply-config.json holds settings apply runs); not the runs CMS no longer has.
    */
-  async recent(userId: string, sinceMs: number): Promise<{ hostUid: string; kind: 'add-nodes' | 'apply-config'; record: HaJobRecord }[]> {
-    const dir = path.dirname(this.file(userId, 'x'));
+  async recent(userId: string, sinceMs: number): Promise<{ hostUid: string; kind: HaJobKind; record: HaJobRecord }[]> {
+    const dir = path.dirname(this.file(userId, 'x', 'add-nodes'));
     let names: string[];
     try {
       names = await fs.readdir(dir);
@@ -66,7 +70,7 @@ export class HaJobRegistry {
       if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return [];
       throw err;
     }
-    const found: { hostUid: string; kind: 'add-nodes' | 'apply-config'; record: HaJobRecord }[] = [];
+    const found: { hostUid: string; kind: HaJobKind; record: HaJobRecord }[] = [];
     for (const name of names.filter((n) => n.endsWith('.json'))) {
       const apply = name.endsWith('.apply-config.json');
       const hostUid = decodeURIComponent(name.slice(0, -(apply ? '.apply-config.json' : '.json').length));
@@ -86,20 +90,20 @@ export class HaJobRegistry {
     return found;
   }
 
-  async add(userId: string, hostUid: string, record: HaJobRecord): Promise<void> {
-    const file = this.file(userId, hostUid);
-    const records = [record, ...(await this.list(userId, hostUid)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);
+  async add(userId: string, hostUid: string, record: HaJobRecord, kind: HaJobKind = 'add-nodes'): Promise<void> {
+    const file = this.file(userId, hostUid, kind);
+    const records = [record, ...(await this.list(userId, hostUid, kind)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);
     await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     await fs.writeFile(file, JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
   }
 
   /** Marks a run CMS no longer has (no such job): kept in the list as such, no longer asked about. */
-  async markGone(userId: string, hostUid: string, uuid: string): Promise<boolean> {
-    const records = await this.list(userId, hostUid);
+  async markGone(userId: string, hostUid: string, uuid: string, kind: HaJobKind = 'add-nodes'): Promise<boolean> {
+    const records = await this.list(userId, hostUid, kind);
     const record = records.find((r) => r.uuid === uuid);
     if (!record || record.gone) return false;
     record.gone = new Date().toISOString();
-    await fs.writeFile(this.file(userId, hostUid), JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+    await fs.writeFile(this.file(userId, hostUid, kind), JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
     return true;
   }
 }

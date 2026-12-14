@@ -8,7 +8,8 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 // rejected save comes back as 400 with per-line `problems`, shown through
 // the status modal. These cover that path for cubrid.conf/cm.conf
 // (CubridConfigEditor) and broker.conf (BrokerConfigEditor).
-const { confirmMock } = vi.hoisted(() => ({ confirmMock: vi.fn() }));
+const { confirmMock, heartbeatMock } = vi.hoisted(() => ({ confirmMock: vi.fn(), heartbeatMock: vi.fn() }));
+vi.mock('../monitoringApi', () => ({ monitoringApi: { getHaHeartbeatList: heartbeatMock } }));
 // CodeMirror needs layout jsdom lacks; these tests are about loading and
 // saving, so the editor is a plain textarea with the same test id.
 vi.mock('../confEditor/ConfEditor', () => ({
@@ -50,7 +51,12 @@ beforeEach(() => {
       layout: { refreshCounter: 0, refreshTabId: null },
       user: { preferences: { uiLocale: 'en' } },
       lastStatus: null,
-    }, action) => (action.type === 'status' ? { ...current, lastStatus: action.payload } : current),
+      lastApply: null,
+    }, action) => {
+      if (action.type === 'status') return { ...current, lastStatus: action.payload };
+      if (action.type === 'haApplyConfig/openHaApplyConfig') return { ...current, lastApply: action.payload };
+      return current;
+    },
   });
 });
 afterEach(async () => {
@@ -213,4 +219,27 @@ it('names cm.conf, not its confname, when CMS refuses it for a non-admin account
   await act(async () => q('cubrid-config-save-btn').click());
 
   expect(store.getState().lastStatus).toMatchObject({ message: CM.confSaveNeedsCmsAdminMsg('cm.conf') });
+});
+
+it('offers to apply a saved cubrid_ha.conf only on a host of a running HA group, and says saved elsewhere', async () => {
+  const saveHaConf = async () => {
+    hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on'));
+    hostApi.setHostConfig.mockResolvedValue({ success: true });
+    await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+    await settle();
+    await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_sync_mode=sync');
+    await act(async () => q('cubrid-config-save-btn').click());
+  };
+  // Not HA (no other node), or the list cannot be read: the usual saved message.
+  heartbeatMock.mockResolvedValue({ currentnode: 'nodeA', hanodelist: [{ node: [{ hostname: 'nodeA', state: 'master' }] }] });
+  await saveHaConf();
+  expect(heartbeatMock).toHaveBeenCalledWith('host', { nodesOnly: true });
+  expect(store.getState().lastApply).toBeNull();
+  expect(store.getState().lastStatus).toMatchObject({ type: 'success' });
+
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  heartbeatMock.mockResolvedValue({ currentnode: 'nodeA', hanodelist: [{ node: [{ hostname: 'nodeA', state: 'master' }, { hostname: 'nodeB', state: 'slave' }] }] });
+  await saveHaConf();
+  expect(store.getState().lastApply).toMatchObject({ hostUid: 'host', file: 'cubrid_ha.conf', saved: true });
 });

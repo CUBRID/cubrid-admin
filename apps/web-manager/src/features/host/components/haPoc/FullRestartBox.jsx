@@ -12,8 +12,10 @@ const list = (names, none = '-') => (Array.isArray(names) && names.length ? name
  * in a running group: why, the stop and start order, what restarts on each node, and the choice between
  * restarting now (the job does it, after the user agrees) and later by hand (restart_later; the plan is
  * asked again so its steps match). `later`: the plan was made with restart_later. `onChoose(later)`.
+ * `chooser` false: the choice is made elsewhere (the HA settings apply); only what happens and the agreement.
+ * `note`, `startNote(master)`: why it restarts and the start order in words, when not for new host names.
  */
-export default function FullRestartBox({ fullRestart, masterHost, W, L, later, onChoose, agreed, onAgree, planning = false }) {
+export default function FullRestartBox({ fullRestart, masterHost, W, L, later, onChoose, agreed, onAgree, planning = false, chooser = true, note, startNote }) {
   if (!fullRestart?.needed) return null;
   const master = masterHost || '-';
   const nodes = rowsOf(fullRestart.nodes);
@@ -21,7 +23,7 @@ export default function FullRestartBox({ fullRestart, masterHost, W, L, later, o
   return (
     <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-plan-full-restart">
       <Typography variant="h4">{W.fullRestartTitle}</Typography>
-      <span className="text-amber-700 dark:text-amber-300">{W.fullRestartNote}</span>
+      <span className="text-amber-700 dark:text-amber-300">{note ?? W.fullRestartNote}</span>
       {reasons.length > 0 && (
         <div className="flex flex-col gap-0.5" data-testid="ha-plan-full-restart-reasons">
           <span className="font-medium">{W.fullRestartReasons}</span>
@@ -32,14 +34,14 @@ export default function FullRestartBox({ fullRestart, masterHost, W, L, later, o
           ))}
         </div>
       )}
-      <div className="flex items-center gap-2">
+      {chooser && <div className="flex items-center gap-2">
         <Button size="sm" variant={later ? 'secondary' : 'primary'} disabled={planning} onClick={() => later && onChoose(false)} data-testid="ha-full-restart-now">
           {W.fullRestartNow}
         </Button>
         <Button size="sm" variant={later ? 'primary' : 'secondary'} disabled={planning} onClick={() => !later && onChoose(true)} data-testid="ha-full-restart-later">
           {W.fullRestartLater}
         </Button>
-      </div>
+      </div>}
       {planning && <span className="text-slate-500" data-testid="ha-full-restart-planning">{W.fullRestartPlanning}</span>}
       {!planning && later && <span data-testid="ha-full-restart-later-note">{W.fullRestartLaterNote(master)}</span>}
       {!planning && !later && (
@@ -47,7 +49,7 @@ export default function FullRestartBox({ fullRestart, masterHost, W, L, later, o
           <span data-testid="ha-full-restart-stop">{W.fullRestartStopOrder(list(fullRestart.stop_order))}</span>
           <span className="text-slate-500">{W.fullRestartStopEach}</span>
           <span data-testid="ha-full-restart-start">{W.fullRestartStartOrder(list(fullRestart.start_order))}</span>
-          <span className="text-slate-500">{W.fullRestartStartNote(master)}</span>
+          <span className="text-slate-500">{(startNote ?? W.fullRestartStartNote)(master)}</span>
           {nodes.length > 0 && (
             <table className="w-fit border-collapse" data-testid="ha-full-restart-nodes">
               <thead>

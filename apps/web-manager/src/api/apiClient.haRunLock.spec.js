@@ -27,7 +27,7 @@ beforeEach(async () => {
 it('refuses a change before sending it while an HA node add runs, and lets reads through', async () => {
   setHaRunLock({ hostUid: 'h1', uuid: 'r1' });
   const err = await apiClient.post('/h2/database/stop/demodb', {}).catch((e) => e);
-  expect(err.message).toBe('An HA node add is running. Changes are blocked until it ends.');
+  expect(err.message).toBe('An HA job (node add or settings apply) is running. Changes are blocked until it ends.');
   expect(err.response.data.message).toBe(err.message);
   expect(sent).toBe(0);
   expect(bridge.dispatched).toEqual([]);

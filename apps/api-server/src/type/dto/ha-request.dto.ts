@@ -317,3 +317,122 @@ export class HaAddNodesCleanupDto {
   @Type(() => HaNewNodeDto)
   newNodes: HaNewNodeDto[];
 }
+
+/** POC (HA settings apply): a key the editor changed, on a node, in a file. */
+export class HaChangedKeyDto {
+  @IsString()
+  @IsNotEmpty()
+  host: string;
+
+  @IsString()
+  @IsNotEmpty()
+  file: string;
+
+  @IsString()
+  @IsNotEmpty()
+  key: string;
+}
+
+/**
+ * POC (HA settings apply, CMS ha_apply_config): applies the HA settings saved on a running group. `plan`
+ * reads every node and says, key by key, whether a reload, a node restart or a full restart is needed (or
+ * refuses); `run` does it. With restartLater (with the plan too) the run does only the reloads, which stop
+ * nothing, and records the restarts for the user (restart_pending); the next plan finds them again.
+ */
+export class HaApplyConfigDto {
+  @IsIn(['plan', 'run'])
+  action: 'plan' | 'run';
+
+  /** Every other node of the group. */
+  @IsArray()
+  @ArrayMaxSize(64)
+  @ValidateNested({ each: true })
+  @Type(() => HaSshNodeDto)
+  existingNodes: HaSshNodeDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  dbNames?: string[];
+
+  /** The keys the editor changed this time; CMS also finds the ones the running processes differ in. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(512)
+  @ValidateNested({ each: true })
+  @Type(() => HaChangedKeyDto)
+  changedKeys?: HaChangedKeyDto[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(10)
+  @Max(99999)
+  masterActiveIdleSec?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(99999)
+  replVerifySec?: number;
+
+  /** run only: the restarts the plan asked to agree to (confirm_required). */
+  @IsOptional()
+  @IsBoolean()
+  confirmNodeRestart?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  confirmFullRestart?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  restartLater?: boolean;
+
+  /** On a failure or cancel the run undoes what it changed (off: it stops there and reports); the plan says what that does. */
+  @IsOptional()
+  @IsBoolean()
+  autoRollback?: boolean;
+
+  /** run only: take over the HA group lock that ended jobs left on nodes (the plan's stale_locks, agreed). */
+  @IsOptional()
+  @IsBoolean()
+  clearStaleLocks?: boolean;
+
+  /** run only: take over the HA group lock of a job whose host no longer answers (stale_locks owner_unreachable, agreed). */
+  @IsOptional()
+  @IsBoolean()
+  takeOverLostOwner?: boolean;
+}
+
+/** POC (HA settings apply): undoes what a stopped apply changed; needs the other nodes' logins again. */
+export class HaApplyConfigRollbackDto {
+  @IsString()
+  @IsNotEmpty()
+  uuid: string;
+
+  @IsArray()
+  @ArrayMaxSize(64)
+  @ValidateNested({ each: true })
+  @Type(() => HaSshNodeDto)
+  existingNodes: HaSshNodeDto[];
+
+  /** Nodes of the job gone for good (the user confirmed): CMS does not log in to them and leaves their undo lines. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  abandonNodes?: string[];
+
+  /** Take over a lost host's HA group lock, agreed again for this undo (CMS does not keep the run's agreement for it). */
+  @IsOptional()
+  @IsBoolean()
+  takeOverLostOwner?: boolean;
+
+  /** Undo also over the files changed again after the job (CMS changed_after_job), for this undo only. */
+  @IsOptional()
+  @IsBoolean()
+  overwriteChanged?: boolean;
+}

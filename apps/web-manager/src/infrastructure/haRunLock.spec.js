@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { allowedWhileRunning, isHaRunLockedError } from './haRunLock';
+import { allowedWhileRunning, haRunLock, isHaRunLockedError, setHaRunLock } from './haRunLock';
 
 const H = 'host-1-aaaaaaaaaaaaaaaa';
 
@@ -31,10 +31,13 @@ const cases = [
   ['post', `/${H}/ha/add-nodes/status`, true],
   ['post', `/${H}/ha/add-nodes/jobs`, true],
   ['post', `/${H}/ha/add-nodes/check-connection`, true],
+  ['post', `/${H}/ha/apply-config/status`, true],
+  ['post', `/${H}/ha/apply-config/jobs`, true],
   ['get', `/${H}/database/start-info`, true],
   [undefined, `/${H}/broker/list`, true],
   // changes: refused
   ['post', `/${H}/ha/add-nodes/start`, false],
+  ['post', `/${H}/ha/apply-config/start`, false],
   ['post', `/${H}/ha/reload`, false],
   ['post', `/${H}/database/start/demodb`, false],
   ['post', `/${H}/database/stop/demodb`, false],
@@ -113,11 +116,11 @@ it('lets the run stop, undo and clean up only its own job', () => {
 });
 
 it('tells a refused change from other errors, in either language and in any form a screen keeps', () => {
-  expect(isHaRunLockedError('An HA node add is running. Changes are blocked until it ends.')).toBe(true);
-  expect(isHaRunLockedError('HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.')).toBe(true);
+  expect(isHaRunLockedError('An HA job (node add or settings apply) is running. Changes are blocked until it ends.')).toBe(true);
+  expect(isHaRunLockedError('HA 작업(노드 추가 또는 설정 적용)이 실행 중이라 끝날 때까지 변경할 수 없습니다.')).toBe(true);
   expect(isHaRunLockedError({ __haRunLock: true })).toBe(true);
   expect(isHaRunLockedError({ response: { data: { type: '/errors/ha/job_running' } } })).toBe(true);
-  expect(isHaRunLockedError({ message: 'HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.' })).toBe(true);
+  expect(isHaRunLockedError({ message: 'HA 작업(노드 추가 또는 설정 적용)이 실행 중이라 끝날 때까지 변경할 수 없습니다.' })).toBe(true);
   expect(isHaRunLockedError('Database not found')).toBe(false);
   expect(isHaRunLockedError({ message: 'timeout' })).toBe(false);
   expect(isHaRunLockedError(null)).toBe(false);
@@ -126,4 +129,18 @@ it('tells a refused change from other errors, in either language and in any form
 it('reads the path the same with a base URL, a query or /api in front', () => {
   expect(allowedWhileRunning('post', `https://127.0.0.1:8080/api/${H}/ha/add-nodes/status?x=1`)).toBe(true);
   expect(allowedWhileRunning('post', `api/${H}/database/start/demodb`)).toBe(false);
+});
+
+it('locks while either a node add or a settings apply runs, and lets each run handle only its own job', () => {
+  expect(haRunLock()).toBeNull();
+  setHaRunLock({ hostUid: H, uuid: 'a1' }, 'applyConfig');
+  expect(haRunLock()).toEqual({ hostUid: H, uuid: 'a1' });
+  setHaRunLock({ hostUid: 'h2', uuid: 'n1' });
+  expect(allowedWhileRunning('post', `/${H}/ha/apply-config/rollback`, { uuid: 'a1' })).toBe(true);
+  expect(allowedWhileRunning('post', '/h2/ha/add-nodes/cancel', { uuid: 'n1' })).toBe(true);
+  expect(allowedWhileRunning('post', `/${H}/ha/apply-config/cancel`, { uuid: 'n1' })).toBe(false);
+  setHaRunLock(null);
+  expect(haRunLock()).toEqual({ hostUid: H, uuid: 'a1' });
+  setHaRunLock(null, 'applyConfig');
+  expect(haRunLock()).toBeNull();
 });

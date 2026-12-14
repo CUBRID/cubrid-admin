@@ -18,6 +18,16 @@ export const hostApi = {
   haAddNodesCleanup: (hostUid, uuid, newNodes) => apiClient.post(`/${hostUid}/ha/add-nodes/cleanup`, { uuid, newNodes }),
   // The HA lock of a stopped job let go by force, after HA was brought back by hand (nothing undone).
   haAddNodesForceUnlock: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/force-unlock`, { uuid }),
+  haApplyConfigStart: (hostUid, body) => apiClient.post(`/${hostUid}/ha/apply-config/start`, body),
+  haApplyConfigJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/apply-config/jobs`, {}),
+  haApplyConfigStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/apply-config/status`, { uuid, offset }),
+  haApplyConfigCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/apply-config/cancel`, { uuid }),
+  haApplyConfigRollback: (hostUid, uuid, nodes, abandonNodes = [], { takeOverLostOwner = false, overwriteChanged = false } = {}) => apiClient.post(`/${hostUid}/ha/apply-config/rollback`, {
+    uuid, existingNodes: nodes.existingNodes, ...(abandonNodes.length ? { abandonNodes } : {}), ...(takeOverLostOwner ? { takeOverLostOwner: true } : {}),
+    ...(overwriteChanged ? { overwriteChanged: true } : {}),
+  }),
+  haApplyConfigForceUnlock: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/apply-config/force-unlock`, { uuid }),
+  haApplyConfigForceUnlockLine: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/apply-config/force-unlock-line`, { uuid }),
   // That job's HA group lock line left on another node of it (its host is this one in NCA), removed after it.
   haAddNodesForceUnlockLine: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/force-unlock-line`, { uuid }),
   getHosts: () => {

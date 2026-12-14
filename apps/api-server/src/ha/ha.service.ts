@@ -7,7 +7,7 @@ import { LockError } from '@error/lock/lock-error';
 import { HaJobNode, HaJobRegistry } from './ha-job-registry';
 import { HaGroupGuard, HaJobKind, holdsLock, kindOfTask } from './ha-group-guard';
 import { Injectable } from '@nestjs/common';
-import { HaAddNodesCleanupDto, HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
+import { HaAddNodesCleanupDto, HaAddNodesDto, HaApplyConfigDto, HaApplyConfigRollbackDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
 import {
   HaReloadCmsRequest,
   HaStartDatabaseCmsRequest,
@@ -35,6 +35,7 @@ const HA_NODES_TASKS = {
   addNodes: 'ha_add_nodes',
   status: 'ha_add_nodes_status',
   cancel: 'ha_add_nodes_cancel',
+  applyConfig: 'ha_apply_config',
 } as const;
 // ha_check_ssh: a key scan, the login methods and the login, about 50 s at most (v5); under the
 // browser's 60 s.
@@ -313,7 +314,7 @@ export class HaService extends BaseService {
   private jobState(userId: string, hostUid: string, uuid: string, kind: HaJobKind) {
     const fields = { uuid, offset: String(Number.MAX_SAFE_INTEGER) };
     const request = kind === 'apply-config'
-      ? this.pocRequest('ha_apply_config', { action: 'status', ...fields })
+      ? this.pocRequest(HA_NODES_TASKS.applyConfig, { action: 'status', ...fields })
       : this.pocRequest(HA_NODES_TASKS.status, fields);
     return this.withJobGone(userId, hostUid, uuid, kind, () => this.pocCall(userId, hostUid, request)) as Promise<{ job_status?: unknown; nodes?: unknown }>;
   }
@@ -351,7 +352,7 @@ export class HaService extends BaseService {
 
   /** Marks a run's record as gone (the records of its kind). */
   private markGone(userId: string, hostUid: string, uuid: string, kind: HaJobKind) {
-    return kind === 'add-nodes' ? this.jobRegistry.markGone(userId, hostUid, uuid) : Promise.resolve(false);
+    return this.jobRegistry.markGone(userId, hostUid, uuid, kind);
   }
 
   private async pocCall(userId: string, hostUid: string, request: CmsPocRequest, timeoutMs?: number) {
@@ -625,5 +626,90 @@ export class HaService extends BaseService {
       uuid: request.uuid,
       new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
     }))));
+  }
+
+  /**
+   * POC: applies the HA settings saved on a running group (CMS ha_apply_config, the same job form as
+   * ha_add_nodes): `plan` says what each changed key needs, `run` does it. The restart confirmations go only
+   * with run; restart_later (apply nothing, leave the restarts) too.
+   */
+  @HandleCmsErrors()
+  async applyConfig(userId: string, hostUid: string, request: HaApplyConfigDto) {
+    const run = request.action === 'run';
+    const yes = (on?: boolean) => (run && on ? 'yes' : undefined);
+    const num = (n?: number) => (n === undefined ? undefined : String(n));
+    // Another job on this group (this host, or one of these nodes) first: refused as data, with that job.
+    const nodeNames = request.existingNodes.map((n) => n.host);
+    const busy = await this.groupGuard.check(userId, hostUid, nodeNames, (u, h, id, kind) => this.jobState(u, h, id, kind));
+    if (busy) return busy;
+    const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
+      action: request.action,
+      existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
+      db_names: request.dbNames?.length ? request.dbNames.join(',') : undefined,
+      changed_keys: request.changedKeys?.length ? request.changedKeys.map((k) => ({ host: k.host, file: k.file, key: k.key })) : undefined,
+      master_active_idle_sec: num(request.masterActiveIdleSec),
+      repl_verify_sec: num(request.replVerifySec),
+      confirm_node_restart: yes(request.confirmNodeRestart),
+      confirm_full_restart: yes(request.confirmFullRestart),
+      // Later goes with the plan too, so that its order is the run's (nothing restarts, the restarts are recorded).
+      restart_later: request.restartLater ? 'yes' : undefined,
+      clear_stale_locks: yes(request.clearStaleLocks),
+      take_over_lost_owner: yes(request.takeOverLostOwner),
+      auto_rollback: request.autoRollback ? 'yes' : 'no',
+    })));
+    if ((res as { busy?: unknown })?.busy) return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, true);
+    // A run is kept (without passwords) so it can be found again after the browser closed, apart from node add runs.
+    const uuid = (res as { uuid?: unknown })?.uuid;
+    if (run && typeof uuid === 'string' && uuid) {
+      await this.jobRegistry.add(userId, hostUid, {
+        uuid,
+        action: 'run',
+        startedAt: new Date().toISOString(),
+        newNodes: [],
+        existingNodes: request.existingNodes.map((n) => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint, ...(n.ip ? { ip: n.ip } : {}) })),
+      }, 'apply-config');
+      this.groupGuard.started(userId, hostUid, 'apply-config', uuid, nodeNames);
+    }
+    return res;
+  }
+
+  /** POC: the HA settings apply runs started on this host (newest first), with the nodes' logins but no password. */
+  async applyConfigJobs(userId: string, hostUid: string) {
+    return this.jobRegistry.list(userId, hostUid, 'apply-config');
+  }
+
+  /** POC: an apply job's state, its steps, the plan and the log after `offset` (ha_apply_config, action status). */
+  @HandleCmsErrors()
+  async applyConfigStatus(userId: string, hostUid: string, request: HaAddNodesJobDto) {
+    const res = await this.withJobGone(userId, hostUid, request.uuid, 'apply-config', () => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
+      action: 'status',
+      uuid: request.uuid,
+      offset: String(request.offset ?? 0),
+    })));
+    return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, false);
+  }
+
+  /** POC: cancels the running apply job (ha_apply_config, action cancel). */
+  @HandleCmsErrors()
+  async cancelApplyConfig(userId: string, hostUid: string, request: HaAddNodesJobDto) {
+    return this.withJobGone(userId, hostUid, request.uuid, 'apply-config', () => this.withRefusal(['job_not_running', 'cancel_failed'], () => (
+      this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, { action: 'cancel', uuid: request.uuid }))
+    )));
+  }
+
+  /** POC: undoes what a stopped apply job changed (ha_apply_config, action rollback, same uuid). */
+  @HandleCmsErrors()
+  async rollbackApplyConfig(userId: string, hostUid: string, request: HaApplyConfigRollbackDto) {
+    return this.withJobGone(userId, hostUid, request.uuid, 'apply-config', () => this.withRefusal(['abandon_node_alive'], () => (
+      this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
+        action: 'rollback',
+        uuid: request.uuid,
+        existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
+        abandon_nodes: request.abandonNodes?.length ? request.abandonNodes : undefined,
+        // Agreed again for each undo: CMS does not keep the run's agreement for it.
+        take_over_lost_owner: request.takeOverLostOwner ? 'yes' : undefined,
+        overwrite_changed: request.overwriteChanged ? 'yes' : undefined,
+      })))
+    )));
   }
 }

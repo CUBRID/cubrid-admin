@@ -9,8 +9,9 @@ const POLL_MS = 1000;
  * after `offset` while it is live. `job` is the caller's state: { uuid,
  * job_status, phase, steps, log, offset, ... }; each answer is merged into it.
  * A failed poll is counted (pollFailures, pollError) until one succeeds again.
+ * `fetchStatus(hostUid, uuid, offset)`: the job's task (node add by default).
  */
-export function useHaJobPolling(hostUid, job, setJob) {
+export function useHaJobPolling(hostUid, job, setJob, fetchStatus = hostApi.haAddNodesStatus) {
   const live = isJobLive(job);
   const uuid = job?.uuid;
   useEffect(() => {
@@ -19,7 +20,7 @@ export function useHaJobPolling(hostUid, job, setJob) {
     let offset = 0;
     const timer = setInterval(async () => {
       try {
-        const res = await hostApi.haAddNodesStatus(hostUid, uuid, offset);
+        const res = await fetchStatus(hostUid, uuid, offset);
         if (stopped || !res) return;
         const chunk = typeof res.output === 'string' ? res.output : '';
         const next = Number(res.next_offset);
@@ -47,5 +48,5 @@ export function useHaJobPolling(hostUid, job, setJob) {
       stopped = true;
       clearInterval(timer);
     };
-  }, [live, uuid, hostUid, setJob]);
+  }, [live, uuid, hostUid, setJob, fetchStatus]);
 }

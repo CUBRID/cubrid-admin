@@ -17,6 +17,8 @@ import OldRecords, { OldRecordsRemoved } from './OldRecords';
 import BusyOwner from './BusyOwner';
 import ReplicationChecks from './ReplicationChecks';
 
+// The job's task: node add by default; the HA settings apply passes its own.
+const ADD_NODES_API = { status: hostApi.haAddNodesStatus, cancel: hostApi.haAddNodesCancel, rollback: hostApi.haAddNodesRollback, forceUnlock: hostApi.haAddNodesForceUnlock, forceUnlockLine: hostApi.haAddNodesForceUnlockLine };
 // The job stopped over what an earlier node of the same name left (its list is shown with the failure).
 const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_needed', 'dba_login_failed', 'old_records_in_use', 'old_records_failed', 'no_pty_tool']);
 
@@ -25,11 +27,13 @@ const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_
  * a finished run, the cleanup of the old database folders it moved aside on
  * the new nodes (`cleanupNodes`: their logins, which that request needs
  * again). `promoting`: a single server's promotion is part of the run.
- * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY).
+ * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY). `api`: { status, cancel, rollback, forceUnlock }
+ * of the job's task. `stalledNote`: what the undo of a stalled full restart does, when not the node add's.
+ * `pendingTitle`, `pendingNote`: the box of the restarts left (restart_pending), when not the node add's.
  */
 export default function HaJobProgress({
   hostUid, job, setJob, L, W, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
-  recovery = POC_RECOVERY,
+  recovery = POC_RECOVERY, api = ADD_NODES_API, stalledNote, pendingTitle, pendingNote,
 }) {
   const [cleanup, setCleanup] = useState(null);
   const [relogOpen, setRelogOpen] = useState(false);
@@ -62,7 +66,7 @@ export default function HaJobProgress({
   // An undo whose answer came late: the job's state before it, looked at again until the undo shows.
   const [undoLate, setUndoLate] = useState(null);
   const logRef = useRef(null);
-  useHaJobPolling(hostUid, job, setJob);
+  useHaJobPolling(hostUid, job, setJob, api.status);
 
   // Keeps the newest log line in view.
   useEffect(() => {
@@ -85,7 +89,7 @@ export default function HaJobProgress({
   };
   const cancel = async () => {
     try {
-      const res = await hostApi.haAddNodesCancel(hostUid, job.uuid);
+      const res = await api.cancel(hostUid, job.uuid);
       if (tookAnswer(res)) return;
       setJob((prev) => ({ ...prev, phase: res?.phase ?? prev.phase }));
     } catch (err) {
@@ -115,12 +119,12 @@ export default function HaJobProgress({
     setForcing(true);
     const lines = lockLines ?? [];
     try {
-      const res = await hostApi.haAddNodesForceUnlock(hostUid, job.uuid);
+      const res = await api.forceUnlock(hostUid, job.uuid);
       if (tookAnswer(res)) return;
       const lineResults = await Promise.all(lines.map(async ({ node, hostUid: uid }) => {
         if (!uid) return { node, result: 'unregistered' };
         try {
-          const r = await hostApi.haAddNodesForceUnlockLine(uid, job.uuid);
+          const r = await api.forceUnlockLine(uid, job.uuid);
           if (r?.refused) return { node, result: 'not_removed', detail: r.message || r.error };
           return r?.group_lock_removed === true ? { node, result: 'removed' } : { node, result: 'not_removed', detail: `group_lock_removed=${String(r?.group_lock_removed)}` };
         } catch (err) {
@@ -219,7 +223,7 @@ export default function HaJobProgress({
       setTakeOverAgreed(false);
       setOverwriteAgreed(false);
       const extra = Object.keys(opts).length > 0 ? [opts] : [];
-      const res = await hostApi.haAddNodesRollback(hostUid, job.uuid, { newNodes: kept(nodes?.newNodes), existingNodes: kept(nodes?.existingNodes) }, abandon, ...extra);
+      const res = await api.rollback(hostUid, job.uuid, { newNodes: kept(nodes?.newNodes), existingNodes: kept(nodes?.existingNodes) }, abandon, ...extra);
       if (res?.login_failed) {
         setUndoLoginFailure(res);
         const failed = (Array.isArray(res.node_checks) ? res.node_checks : []).filter((c) => c.code && c.code !== 'ok').map((c) => c.node);
@@ -257,7 +261,7 @@ export default function HaJobProgress({
     let timer;
     const end = Date.now() + LATE_LOOKUP_MS;
     const look = async () => {
-      const res = await hostApi.haAddNodesStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER).catch(() => null);
+      const res = await api.status(hostUid, uuid, Number.MAX_SAFE_INTEGER).catch(() => null);
       if (stopped) return;
       if (res && (isJobLive({ ...res, uuid }) || (res.job_status && res.job_status !== undoLate.status))) {
         setUndoLate(null);
@@ -274,7 +278,7 @@ export default function HaJobProgress({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [undoLate, uuid, hostUid, setJob, L]);
+  }, [undoLate, uuid, hostUid, setJob, L, api]);
 
   // Nodes with undo left that may be gone for good: offered to leave out of the undo (abandon_nodes), after an
   // undo that stopped or failed. The old master left out means the group is not started by the undo.
@@ -462,7 +466,7 @@ export default function HaJobProgress({
       {stalled && (
         <div className="flex flex-col gap-2 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-job-stalled">
           <Typography variant="h4">{L.stalledTitle}</Typography>
-          <span>{L.stalledNote}</span>
+          <span>{stalledNote ?? L.stalledNote}</span>
           {rollbackNodes && (
             <>
               <Checkbox label={L.stalledConfirm} checked={stallUndoAgreed} onChange={(e) => setStallUndoAgreed(e.target.checked)} />
@@ -569,8 +573,8 @@ export default function HaJobProgress({
       )}
       {restartPending.length > 0 && (
         <div className="flex flex-col gap-1 text-13 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-job-restart-pending">
-          <Typography variant="label">{L.restartPendingTitle}</Typography>
-          <span className="text-amber-700 dark:text-amber-300">{L.restartPendingNote}</span>
+          <Typography variant="label">{pendingTitle ?? L.restartPendingTitle}</Typography>
+          <span className="text-amber-700 dark:text-amber-300">{pendingNote ?? L.restartPendingNote}</span>
           {restartPending.map((r) => (
             <span key={r.host} data-testid={`ha-job-restart-pending-${r.host}`}>
               <b className="font-mono">{r.host}</b>: {(Array.isArray(r.reasons) ? r.reasons : []).map((code) => L.restartReason[code] ?? code).join(', ')}
