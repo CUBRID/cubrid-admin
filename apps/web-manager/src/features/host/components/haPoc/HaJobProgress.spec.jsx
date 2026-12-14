@@ -568,12 +568,13 @@ it('shows CMS\'s notes on a job: the plan that changed, nothing to restart, a ca
   const q = (id) => container.querySelector(`[data-testid="${id}"]`);
   const changed = {
     uuid: 'a1', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'plan_changed',
-    plan_changed: 'plan: hamaster 0,haslave 2; now: hamaster 4,haslave 2',
+    plan_changed: 'plan: ; now: hamaster cubrid_ha.conf ha_apply_max_mem_size,haslave cubrid_ha.conf ha_copy_sync_mode',
   };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={changed} setJob={() => {}} L={CM.haSlavePoc} />));
-  expect(q('ha-job-plan-changed').textContent).toContain('The nodes to restart changed since the plan');
-  expect(q('ha-job-plan-changed-hamaster').textContent).toBe('hamasterNo restartFull restart');
-  expect(q('ha-job-plan-changed-haslave').textContent).toBe('haslaveNode restartNode restart');
+  expect(q('ha-job-plan-changed').textContent).toContain('The changed settings that need a restart differ since the plan');
+  expect([...q('ha-job-plan-changed-plan').querySelectorAll('span')].map((x) => x.textContent)).toEqual(['In the plan', '-']);
+  expect([...q('ha-job-plan-changed-now').querySelectorAll('span')].map((x) => x.textContent))
+    .toEqual(['Now', 'hamaster · cubrid_ha.conf · ha_apply_max_mem_size', 'haslave · cubrid_ha.conf · ha_copy_sync_mode']);
   const ended = {
     uuid: 'a2', action: 'run', job_status: 'success', phase: 'done', steps: [], log: '', plan_changed: '',
     apply_none: 'yes', cancel_ignored: 'yes', fr_changed: 'haslave harep', plan_error: '', log_error: 'the log cannot be read: Permission denied',

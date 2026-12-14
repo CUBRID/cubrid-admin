@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { causeOnlyText, jobNotes, planChangedRows, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
+import { causeOnlyText, jobNotes, planChangedLists, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
 
 it('splits a plan check failure by path, and leaves other texts alone', () => {
   expect(pathProblems('haslave cannot write: /d/ha_add_nodes_backup (/d is not writable) /d/hadb (/d is not writable) ')).toEqual([
@@ -97,11 +97,12 @@ it('gives CMS\'s text alone for a line that already says what failed, and the re
   expect(causeOnlyText(new Error('Network Error'))).toBe('Network Error');
 });
 
-it('reads a plan_changed judgment per node, then and now', () => {
-  expect(planChangedRows({ plan_changed: 'plan: hamaster 0,haslave 2; now: hamaster 4,haslave 2,harep 2' }))
-    .toEqual([{ host: 'hamaster', plan: '0', now: '4' }, { host: 'haslave', plan: '2', now: '2' }, { host: 'harep', plan: '', now: '2' }]);
-  expect(planChangedRows({ plan_changed: '' })).toEqual([]);
-  expect(planChangedRows({})).toEqual([]);
+it('reads a plan_changed list of the changed files and keys, then and now', () => {
+  expect(planChangedLists({ plan_changed: 'plan: hamaster cubrid_ha.conf ha_apply_max_mem_size; now: hamaster cubrid_ha.conf ha_apply_max_mem_size,haslave databases.txt *' }))
+    .toEqual({ plan: ['hamaster · cubrid_ha.conf · ha_apply_max_mem_size'], now: ['hamaster · cubrid_ha.conf · ha_apply_max_mem_size', 'haslave · databases.txt · *'] });
+  expect(planChangedLists({ plan_changed: 'plan: ; now: hamaster cubrid_ha.conf ha_mode' })).toEqual({ plan: [], now: ['hamaster · cubrid_ha.conf · ha_mode'] });
+  expect(planChangedLists({ plan_changed: '' })).toBeNull();
+  expect(planChangedLists({})).toBeNull();
 });
 
 it('reads CMS\'s notes on a job, empty fields as none', () => {
