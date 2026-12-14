@@ -1759,6 +1759,8 @@ export const CM = {
     autoRollbackNotUndoneCode: {
       master_start_stalled: 'The old master does not become active in the full restart: the run stops there',
       rollback_blocked: 'A command may still run on a node: the undo waits until it has ended there',
+      state_write_failed: 'The job folder on this host cannot be written: nothing is undone until there is room again',
+      changed_after_job: 'Files the job changed were changed again after it: undone only when you agree to undo over them',
     },
     fullRestartNow: 'Full restart now',
     fullRestartLater: 'Restart later by hand',
