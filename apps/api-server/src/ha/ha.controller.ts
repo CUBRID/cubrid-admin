@@ -170,6 +170,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/apply-config/start
    */
+  @LogAction('ha.apply_config')
   @Post('apply-config/start')
   async applyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaApplyConfigDto) {
     this.logger.log(`HA settings apply POC: ${body.action} on host ${hostUid}`);
@@ -181,6 +182,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/apply-config/jobs
    */
+  @SkipActionLog()
   @Post('apply-config/jobs')
   async applyConfigJobs(@Request() req, @Param('hostUid') hostUid: string) {
     return await this.haService.applyConfigJobs(req.user.sub, hostUid);
@@ -191,6 +193,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/apply-config/status
    */
+  @SkipActionLog()
   @Post('apply-config/status')
   async applyConfigStatus(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     return await this.haService.applyConfigStatus(req.user.sub, hostUid, body);
@@ -202,6 +205,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/apply-config/force-unlock
    */
+  @LogAction('ha.force_unlock')
   @Post('apply-config/force-unlock')
   async forceUnlockApplyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     this.logger.log(`HA settings apply POC: force unlock on host ${hostUid}`);
@@ -214,6 +218,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/apply-config/force-unlock-line
    */
+  @LogAction('ha.force_unlock_line')
   @Post('apply-config/force-unlock-line')
   async forceUnlockLineApplyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     this.logger.log(`HA settings apply POC: force unlock line on host ${hostUid}`);
@@ -225,6 +230,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/apply-config/cancel
    */
+  @LogAction('ha.cancel_apply_config')
   @Post('apply-config/cancel')
   async cancelApplyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     this.logger.log(`HA settings apply POC: cancel on host ${hostUid}`);
@@ -236,6 +242,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/apply-config/rollback
    */
+  @LogAction('ha.rollback_apply_config')
   @Post('apply-config/rollback')
   async rollbackApplyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaApplyConfigRollbackDto) {
     this.logger.log(`HA settings apply POC: rollback on host ${hostUid}`);
