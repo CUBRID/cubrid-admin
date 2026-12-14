@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsIP, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsIP, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 /**
  * Validated request body for HaController's heartbeat-list endpoint.
@@ -412,6 +412,15 @@ export class HaApplyConfigDto {
   @IsOptional()
   @IsBoolean()
   takeOverLostOwner?: boolean;
+
+  /**
+   * run only: the plan the user saw (its uuid); CMS refuses the run (plan_changed) when the nodes to restart now
+   * differ from that plan's.
+   */
+  @IsOptional()
+  @IsString()
+  @Matches(/^[0-9a-f]{1,64}$/)
+  planUuid?: string;
 }
 
 /** POC (HA settings apply): undoes what a stopped apply changed; needs the other nodes' logins again. */
@@ -443,4 +452,9 @@ export class HaApplyConfigRollbackDto {
   @IsOptional()
   @IsBoolean()
   overwriteChanged?: boolean;
+
+  /** Leave out nodes whose name does not resolve on the CMS host (CMS abandon_node_unchecked): checked elsewhere, for this undo only. */
+  @IsOptional()
+  @IsBoolean()
+  confirmAbandonUnchecked?: boolean;
 }

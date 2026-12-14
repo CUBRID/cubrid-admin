@@ -22,9 +22,9 @@ export const hostApi = {
   haApplyConfigJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/apply-config/jobs`, {}),
   haApplyConfigStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/apply-config/status`, { uuid, offset }),
   haApplyConfigCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/apply-config/cancel`, { uuid }),
-  haApplyConfigRollback: (hostUid, uuid, nodes, abandonNodes = [], { takeOverLostOwner = false, overwriteChanged = false } = {}) => apiClient.post(`/${hostUid}/ha/apply-config/rollback`, {
+  haApplyConfigRollback: (hostUid, uuid, nodes, abandonNodes = [], { takeOverLostOwner = false, overwriteChanged = false, confirmAbandonUnchecked = false } = {}) => apiClient.post(`/${hostUid}/ha/apply-config/rollback`, {
     uuid, existingNodes: nodes.existingNodes, ...(abandonNodes.length ? { abandonNodes } : {}), ...(takeOverLostOwner ? { takeOverLostOwner: true } : {}),
-    ...(overwriteChanged ? { overwriteChanged: true } : {}),
+    ...(overwriteChanged ? { overwriteChanged: true } : {}), ...(confirmAbandonUnchecked && abandonNodes.length ? { confirmAbandonUnchecked: true } : {}),
   }),
   haApplyConfigForceUnlock: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/apply-config/force-unlock`, { uuid }),
   haApplyConfigForceUnlockLine: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/apply-config/force-unlock-line`, { uuid }),

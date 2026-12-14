@@ -658,6 +658,8 @@ export class HaService extends BaseService {
       clear_stale_locks: yes(request.clearStaleLocks),
       take_over_lost_owner: yes(request.takeOverLostOwner),
       auto_rollback: request.autoRollback ? 'yes' : 'no',
+      // The run held to the plan the user saw: refused (plan_changed) when the nodes to restart differ now.
+      plan_uuid: run && request.planUuid ? request.planUuid : undefined,
     })));
     if ((res as { busy?: unknown })?.busy) return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, true);
     // A run is kept (without passwords) so it can be found again after the browser closed, apart from node add runs.
@@ -702,7 +704,7 @@ export class HaService extends BaseService {
   /** POC: undoes what a stopped apply job changed (ha_apply_config, action rollback, same uuid). */
   @HandleCmsErrors()
   async rollbackApplyConfig(userId: string, hostUid: string, request: HaApplyConfigRollbackDto) {
-    return this.withJobGone(userId, hostUid, request.uuid, 'apply-config', () => this.withRefusal(['abandon_node_alive'], () => (
+    return this.withJobGone(userId, hostUid, request.uuid, 'apply-config', () => this.withRefusal(['abandon_node_alive', 'abandon_node_unchecked'], () => (
       this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
         action: 'rollback',
         uuid: request.uuid,
@@ -711,6 +713,7 @@ export class HaService extends BaseService {
         // Agreed again for each undo: CMS does not keep the run's agreement for it.
         take_over_lost_owner: request.takeOverLostOwner ? 'yes' : undefined,
         overwrite_changed: request.overwriteChanged ? 'yes' : undefined,
+        confirm_abandon_unchecked: request.confirmAbandonUnchecked ? 'yes' : undefined,
       })))
     )));
   }

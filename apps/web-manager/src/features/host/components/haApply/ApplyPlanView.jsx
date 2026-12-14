@@ -126,7 +126,7 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
       <DiffTable rows={plan.ha_param_diffs} title={W.haParamDiffsTitle} keyLabel={W.colParameter} W={W} testId="ha-apply-ha-param-diffs" />
 
       {/* The old group locks are taken over (or not) whether the restarts are now or later. */}
-      {!refused && !nothing && (
+      {!refused && (
         <StaleLocks locks={plan.stale_locks} required={required} W={W} agreed={agreed} onAgree={onAgree} />
       )}
       {!refused && !nothing && (

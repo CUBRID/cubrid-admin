@@ -131,8 +131,10 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '',
       replication_checks: [{ node: 'nodeB', db_name: 'hadb', replication_verified: true, basis: 'applied_lsa', target_lsa: '9|0', master_eof_lsa: '9|0', copied_append_lsa: '9|0', applied_final_lsa: '9|0', copy_delay_pages: '0', apply_delay_pages: '0', message: '' }] });
     await click(button('Start'));
-    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', confirmNodeRestart: true, autoRollback: true });
+    // Held to the plan shown (CMS refuses it as plan_changed when the nodes to restart differ now).
+    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', confirmNodeRestart: true, autoRollback: true, planUuid: 'p1' });
     expect(mocks.start.mock.calls[1][1]).not.toHaveProperty('restartLater');
+    expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('planUuid');
     // Only the run locks (the plan changes nothing), until it ends.
     expect(onRunChange.mock.calls.map((c) => c[0])).toEqual(['r1']);
     await poll();
@@ -140,6 +142,37 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
     expect(container.querySelector('[data-testid="ha-apply-progress"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="ha-job-repl-check-nodeB-hadb"]').textContent).toBe('nodeBhadbVerifiedThe applied position reached the target9|09|09|09|000');
     expect(mocks.status.mock.calls.at(-1)[1]).toBe('r1');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('runs a plan with nothing to restart only when some value differs from the kept copies', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.heartbeat.mockResolvedValue(beat);
+    mocks.check.mockImplementation(okCheck);
+    await render({ saved: false });
+    await confirmPeer();
+    const none = (changes) => ({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
+      plan: { overall: 'none', changes, nodes: [], order: [], confirm_required: [], full_restart: { needed: false } } });
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue(none([]));
+    await click(button('Get the plan'));
+    await poll();
+    expect(container.querySelector('[data-testid="ha-apply-nothing"]')).not.toBeNull();
+    expect(button('Start').disabled).toBe(true);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
+    mocks.status.mockResolvedValue({ ...none([{ host: 'nodeB', file: 'cubrid_ha.conf', key: 'ha_apply_max_mem_size', running_value: '500', file_value: '500', detected_by: 'copy', needed: 'none', reason: '' }]), uuid: 'p2' });
+    await click(button('Get the plan again'));
+    await poll();
+    expect(button('Start').disabled).toBe(false);
+    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '', apply_none: 'yes' });
+    await click(button('Start'));
+    expect(mocks.start.mock.calls.at(-1)[1]).toMatchObject({ action: 'run', planUuid: 'p2' });
+    await poll();
+    expect(container.querySelector('[data-testid="ha-job-apply-none"]').textContent).toBe('Nothing needed a restart: only the copies of the applied settings were kept.');
   } finally {
     vi.useRealTimers();
   }

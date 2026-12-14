@@ -12,7 +12,7 @@ import BulkSshTools from '../haPoc/BulkSshTools';
 import SshProblem, { NodeLoginFailure } from '../haPoc/SshProblem';
 import HaJobProgress from '../haPoc/HaJobProgress';
 import { useHaJobPolling } from '../haPoc/useHaJobPolling';
-import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, causeOnlyText, errorText, findRecentEnded, isAnswerLate, lateStartedJob, isJobGone, isJobLive, isSshConfirmed, isUnfinishedJob, unfinishedFromHeld, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
+import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, causeOnlyText, errorText, findRecentEnded, isAnswerLate, lateStartedJob, isJobGone, isJobLive, isSshConfirmed, isUnfinishedJob, jobNotes, unfinishedFromHeld, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
 import UnfinishedJobs from '../haPoc/UnfinishedJobs';
 import BusyOwner from '../haPoc/BusyOwner';
 import { useHaJobOpener } from '../haPoc/haJobOpener';
@@ -240,7 +240,10 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   const required = planReady && Array.isArray(plan.confirm_required) ? plan.confirm_required : [];
   // Nodes whose account or paths differ from this server (node_env_mismatch): the refusal's table.
   const envMismatch = planJob && !isJobLive(planJob) && !planReady && Array.isArray(planJob.plan?.env_mismatch) ? planJob.plan.env_mismatch : [];
-  const canRun = planReady && planJob.job_status === 'success' && !['none', 'refused'].includes(plan.overall)
+  // Nothing to restart: still a run when some value differs from the copies of the applied settings (it keeps the
+  // copies only and ends well); with no change at all there is nothing to run.
+  const runnable = planReady && (plan.overall === 'none' ? Array.isArray(plan.changes) && plan.changes.length > 0 : plan.overall !== 'refused');
+  const canRun = planReady && planJob.job_status === 'success' && runnable
     // Later needs no restart agreed, but the old group locks (of ended jobs, of a lost host's job) are taken over in either case.
     && (later ? required.filter((key) => LOCK_KEYS.includes(key)) : required).every((key) => agreed.includes(key))
     && later === plannedLater && !runJob;
@@ -269,6 +272,8 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
       // The automatic undo goes with the plan too (it says what an undo does); not with later, which restarts nothing.
       const body = { action, existingNodes, changedKeys, autoRollback: action === 'run' ? !laterNow && autoRollback : autoRollback };
       if (laterNow) body.restartLater = true;
+      // The run is held to the plan shown: CMS refuses it (plan_changed) when the nodes to restart differ now.
+      if (action === 'run' && planJob?.uuid) body.planUuid = planJob.uuid;
       if (action === 'run' && agreed.includes('clear_stale_locks')) body.clearStaleLocks = true;
       if (action === 'run' && agreed.includes('take_over_lost_owner')) body.takeOverLostOwner = true;
       if (action === 'run') {
@@ -433,6 +438,12 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
               </span>
               <DiffTable rows={envMismatch} title={W.envMismatchTitle} keyLabel={W.colItem} note={W.envMismatchNote} W={W} tone="rose" testId="ha-apply-env-mismatch" />
               {planJob.error === 'busy' && <BusyOwner busy={planJob} W={W} testId="ha-apply-plan-busy" />}
+              {jobNotes(planJob).saUtilities.length > 0 && (
+                <div className="flex flex-col gap-0.5" data-testid="ha-apply-plan-sa-utilities">
+                  <span className="font-medium">{L.saUtilitiesTitle}</span>
+                  {jobNotes(planJob).saUtilities.map((x) => <span key={x} className="font-mono break-all">{x}</span>)}
+                </div>
+              )}
             </div>
           )}
           <BusyOwner busy={busy} W={W} testId="ha-apply-busy" />

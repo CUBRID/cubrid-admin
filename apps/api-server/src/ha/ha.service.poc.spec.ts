@@ -415,6 +415,20 @@ describe('HaService HA node add POC', () => {
     expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'rollback', take_over_lost_owner: 'yes' }));
   });
 
+  it('holds an apply run to the plan the user saw (plan_uuid, run only), and leaves out an unresolved node of its undo only when agreed', async () => {
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_apply_config', uuid: 'a7' });
+    await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')], planUuid: '6b1f88d45f448e3097d2efb6' });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'run', plan_uuid: '6b1f88d45f448e3097d2efb6' }));
+    cmsClient.postAuthenticated.mockClear();
+    await service.applyConfig('user', 'h1', { action: 'plan', existingNodes: [node('hasl1')], planUuid: '6b1f88d45f448e3097d2efb6' });
+    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('plan_uuid');
+    cmsClient.postAuthenticated.mockClear();
+    await service.rollbackApplyConfig('user', 'h1', { uuid: 'a7', existingNodes: [], abandonNodes: ['hasl2'], confirmAbandonUnchecked: true });
+    expect(sent()).toEqual(expect.objectContaining({ action: 'rollback', abandon_nodes: ['hasl2'], confirm_abandon_unchecked: 'yes' }));
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'x', task: 'ha_apply_config', error: 'abandon_node_unchecked', message: 'hasl2 does not resolve' });
+    expect(await service.rollbackApplyConfig('user', 'h1', { uuid: 'a7', existingNodes: [], abandonNodes: ['hasl2'] })).toMatchObject({ refused: true, error: 'abandon_node_unchecked' });
+  });
+
   it('takes over a lost host\'s group lock only with run and only when agreed', async () => {
     const base = { newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
     await service.addNodes('user', 'h1', { ...base, action: 'plan', takeOverLostOwner: true });
