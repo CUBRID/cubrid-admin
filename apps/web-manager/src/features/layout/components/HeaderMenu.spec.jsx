@@ -36,14 +36,24 @@ afterEach(async () => {
   container.remove();
 });
 
-const render = (hostId, host = {}) => act(async () => {
+const render = (hostId, host = {}, more = {}) => act(async () => {
   const state = {
     host: { selectedHostUid: 'h1', authorizedHosts: ['h1'], hosts: [{ uid: 'h1', id: hostId }], ...host },
     user: { preferences: { uiLocale: 'ko' } },
+    ...more,
   };
   root.render(<Provider store={configureStore({ reducer: () => state })}><MemoryRouter><HeaderMenu /></MemoryRouter></Provider>);
 });
 const cmsAccounts = () => [...container.querySelectorAll('button')].find((b) => b.textContent === KO.cmsAccountManagement);
+
+it('turns User Administration off with the reason while an HA node add runs', async () => {
+  const userAdministration = () => [...container.querySelectorAll('button')].find((b) => b.textContent === KO.userAdministration);
+  await render('admin', {}, { auth: { user: { id: 'root', isAdmin: true } } });
+  expect(userAdministration().disabled).toBe(false);
+  await render('admin', {}, { auth: { user: { id: 'root', isAdmin: true } }, haAddNodes: { running: true } });
+  expect(userAdministration().disabled).toBe(true);
+  expect(userAdministration().title).toBe(KO.haAddSlave.runLocked);
+});
 
 it('turns CMS Account Management off with the reason on a host connected with another account', async () => {
   await render('operator');
