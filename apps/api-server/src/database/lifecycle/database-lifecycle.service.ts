@@ -1315,7 +1315,8 @@ export class DatabaseLifecycleService extends BaseService {
     userId: string,
     hostUid: string,
     request: CreateDatabaseClientRequest,
-    onUuid?: (uuid: string) => void | Promise<void>
+    onUuid?: (uuid: string) => void | Promise<void>,
+    gate?: HaJobGate
   ): Promise<CreateDatabaseClientResponse> {
     assertValidGeneralVolumeSize(request.numpage, request.pagesize);
     const host = await this.hostService.findHostInternal(userId, hostUid);
@@ -1401,12 +1402,13 @@ export class DatabaseLifecycleService extends BaseService {
       overwrite_config_file: request.overwrite_config_file,
     };
 
-    this.logger.log(JSON.stringify(await this.executeAsyncCmsJobRequest<CreateDatabaseCmsRequest, CreateDatabaseCmsResponse>(
+    // Refused while an HA job holds the node (CMS refuses it too).
+    this.logger.log(JSON.stringify(await this.haService.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<CreateDatabaseCmsRequest, CreateDatabaseCmsResponse>(
       userId,
       hostUid,
-      cmsRequest,
+      { ...cmsRequest, ...fields },
       { onUuid }
-    )));
+    ), gate)));
 
     return { success: true };
   }
@@ -1441,18 +1443,21 @@ export class DatabaseLifecycleService extends BaseService {
     // 1. Create database
     // IMPORTANT: if `createdb` fails, we should stop immediately and not proceed with the remaining steps.
     // We let the original domain error bubble up so the API returns a real FAIL response (HTTP error + note).
+    // One HA job check for createdb and the startdb after it.
+    const gate = await this.haService.haJobGate(userId, hostUid);
     const createDatabaseResult = await this.createDatabaseInternal(
       userId,
       hostUid,
       createDbRequest,
-      onUuid
+      onUuid,
+      gate
     );
 
     response.createDatabase = {
       success: true,
       data: createDatabaseResult,
     };
-    return this.finishCreateDatabase(userId, hostUid, request, response);
+    return this.finishCreateDatabase(userId, hostUid, request, response, gate);
   }
 
   /**
@@ -1481,7 +1486,8 @@ export class DatabaseLifecycleService extends BaseService {
     userId: string,
     hostUid: string,
     request: CreateDatabaseWithConfigRequest,
-    response: CreateDatabaseWithConfigResponse
+    response: CreateDatabaseWithConfigResponse,
+    gate?: HaJobGate
   ): Promise<CreateDatabaseWithConfigResponse> {
     const { username, updateUser, setAutoAddVol, setAutoStart, ...createDbRequest } = request;
 
@@ -1555,7 +1561,7 @@ export class DatabaseLifecycleService extends BaseService {
         await this.haService.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<
           StartDatabaseCmsRequest & { task: 'startdb' },
           BaseCmsResponse
-        >(userId, hostUid, { task: 'startdb', dbname: createDbRequest.dbname, ...fields }));
+        >(userId, hostUid, { task: 'startdb', dbname: createDbRequest.dbname, ...fields }), gate);
         const startInfo = await this.databaseInfoService.startInfo(userId, hostUid);
         response.startDatabase = {
           success: true,
@@ -1742,12 +1748,13 @@ export class DatabaseLifecycleService extends BaseService {
 
     this.logger.debug(`Deleting database: ${dbname} on host: ${hostUid}`);
 
-    return this.executeAsyncCmsJobRequest<DeleteDatabaseCmsRequest, DeleteDatabaseCmsResponse>(
+    // Refused while an HA job holds the node (CMS refuses it too).
+    return this.haService.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<DeleteDatabaseCmsRequest, DeleteDatabaseCmsResponse>(
       userId,
       hostUid,
-      cmsRequest,
+      { ...cmsRequest, ...fields },
       { skipStatusCheck: true, onUuid }
-    );
+    ));
   }
 
   /**

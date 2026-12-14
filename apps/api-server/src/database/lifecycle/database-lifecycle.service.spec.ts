@@ -1796,7 +1796,8 @@ describe('DatabaseLifecycleService', () => {
         mockUserId,
         mockHostUid,
         mockCreateDbRequest,
-        undefined
+        undefined,
+        {}
       );
       expect(result).toEqual({
         createDatabase: {
@@ -1834,7 +1835,8 @@ describe('DatabaseLifecycleService', () => {
         mockUserId,
         mockHostUid,
         mockCreateDbRequest,
-        undefined
+        undefined,
+        {}
       );
       expect(databaseUserService.updateUser).toHaveBeenCalledWith(
         mockUserId,
@@ -2322,6 +2324,22 @@ describe('DatabaseLifecycleService', () => {
       expect(result.haModeConfig).toEqual({ success: true });
     });
 
+    it('asks once whether an HA job holds the node for createdb and the start after it, and creates nothing while one does', async () => {
+      cmsConfigService.getAllSystemParam.mockResolvedValue({ conflist: [{ confdata: ['[common]', 'ha_mode=off'] }] } as never);
+      const gate = jest.spyOn((service as any).haService, 'haJobGate') as jest.SpyInstance;
+      gate.mockClear();
+      gate.mockResolvedValue({ ignoreHaJob: 'g4' });
+      await service.createDatabase(mockUserId, mockHostUid, mockRequest as any);
+      expect(gate).toHaveBeenCalledTimes(1);
+      expect(service.createDatabaseInternal).toHaveBeenCalledWith(mockUserId, mockHostUid, expect.anything(), undefined, { ignoreHaJob: 'g4' });
+
+      (service.createDatabaseInternal as jest.Mock).mockClear();
+      gate.mockRejectedValue(LockError.LockAlreadyHeld({ reason: 'HA_JOB', message: 'An HA job holds this node: ha_add_nodes j1 (running)', haJob: { uuid: 'j1' } }));
+      await expect(service.createDatabase(mockUserId, mockHostUid, mockRequest as any)).rejects.toMatchObject({ code: 'LOCK_ALREADY_HELD', additionalData: { reason: 'HA_JOB' } });
+      expect(service.createDatabaseInternal).not.toHaveBeenCalled();
+      gate.mockResolvedValue({});
+    });
+
     it('does not call ensureDbHaModeOff when the host is not HA-configured', async () => {
       cmsConfigService.getAllSystemParam.mockResolvedValue({
         conflist: [{ confdata: ['[common]', 'ha_mode=off'] }],
@@ -2419,6 +2437,17 @@ describe('DatabaseLifecycleService', () => {
         expect.objectContaining({ timeoutMs: expect.any(Number) })
       );
       expect(result).toEqual(mockSuccessResponse);
+    });
+
+    it('sends no deletedb while an HA job holds the node, and passes an ended job\'s lock line over', async () => {
+      const gate = jest.spyOn((service as any).haService, 'haJobGate') as jest.SpyInstance;
+      gate.mockRejectedValueOnce(LockError.LockAlreadyHeld({ reason: 'HA_JOB', message: 'An HA job holds this node: ha_add_nodes j1 (running)', haJob: { uuid: 'j1' } }));
+      await expect(service.deleteDatabaseCmsResponse(mockUserId, mockHostUid, mockDbname, { delbackup: 'y' })).rejects.toMatchObject({ code: 'LOCK_ALREADY_HELD', additionalData: { reason: 'HA_JOB' } });
+      expect(cmsClient.postAuthenticated.mock.calls.filter(([, b]) => b.task === 'deletedb')).toEqual([]);
+      cmsClient.postAuthenticated.mockResolvedValue(mockSuccessResponse);
+      gate.mockResolvedValueOnce({ ignoreHaJob: 'g3' });
+      await service.deleteDatabaseCmsResponse(mockUserId, mockHostUid, mockDbname, { delbackup: 'y' });
+      expect(cmsClient.postAuthenticated).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ task: 'deletedb', ignore_ha_job: 'g3' }), expect.anything());
     });
 
     it('sends delbackup "n"', async () => {
