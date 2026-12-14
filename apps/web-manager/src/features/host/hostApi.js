@@ -11,9 +11,9 @@ export const hostApi = {
   haAddNodesCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/cancel`, { uuid }),
   // abandonNodes: nodes gone for good, left out of the undo (their undo lines stay, listed as abandoned).
   // overwriteChanged: undo also over the files changed again after the job (CMS keeps each as a copy first).
-  haAddNodesRollback: (hostUid, uuid, nodes, abandonNodes = [], { takeOverLostOwner = false, overwriteChanged = false } = {}) => apiClient.post(`/${hostUid}/ha/add-nodes/rollback`, {
+  haAddNodesRollback: (hostUid, uuid, nodes, abandonNodes = [], { takeOverLostOwner = false, overwriteChanged = false, confirmAbandonUnchecked = false } = {}) => apiClient.post(`/${hostUid}/ha/add-nodes/rollback`, {
     uuid, ...nodes, ...(abandonNodes.length ? { abandonNodes } : {}), ...(takeOverLostOwner ? { takeOverLostOwner: true } : {}),
-    ...(overwriteChanged ? { overwriteChanged: true } : {}),
+    ...(overwriteChanged ? { overwriteChanged: true } : {}), ...(confirmAbandonUnchecked && abandonNodes.length ? { confirmAbandonUnchecked: true } : {}),
   }),
   haAddNodesCleanup: (hostUid, uuid, newNodes) => apiClient.post(`/${hostUid}/ha/add-nodes/cleanup`, { uuid, newNodes }),
   // The HA lock of a stopped job let go by force, after HA was brought back by hand (nothing undone).

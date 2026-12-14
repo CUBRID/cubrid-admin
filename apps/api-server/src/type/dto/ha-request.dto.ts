@@ -302,6 +302,14 @@ export class HaAddNodesRollbackDto {
   @IsOptional()
   @IsBoolean()
   overwriteChanged?: boolean;
+
+  /**
+   * Leave out nodes whose name does not resolve on the CMS host, so it could not be checked that they are gone
+   * (CMS abandon_node_unchecked): the user checked it elsewhere. For this undo only.
+   */
+  @IsOptional()
+  @IsBoolean()
+  confirmAbandonUnchecked?: boolean;
 }
 
 /** POC: deletes the old database folders a successful job moved aside on the new nodes; needs their logins again. */

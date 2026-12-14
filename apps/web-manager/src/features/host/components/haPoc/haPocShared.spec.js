@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { causeOnlyText, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
+import { causeOnlyText, jobNotes, planChangedRows, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
 
 it('splits a plan check failure by path, and leaves other texts alone', () => {
   expect(pathProblems('haslave cannot write: /d/ha_add_nodes_backup (/d is not writable) /d/hadb (/d is not writable) ')).toEqual([
@@ -95,4 +95,20 @@ it('gives CMS\'s text alone for a line that already says what failed, and the re
   expect(causeOnlyText({ response: { data: { message: `CMS 작업이 실패했습니다. (${note})`, data: { cmsNote: `${note} <end>` } } } })).toBe(note);
   expect(causeOnlyText({ response: { data: { message: 'storage unreadable' } } })).toBe('storage unreadable');
   expect(causeOnlyText(new Error('Network Error'))).toBe('Network Error');
+});
+
+it('reads a plan_changed judgment per node, then and now', () => {
+  expect(planChangedRows({ plan_changed: 'plan: hamaster 0,haslave 2; now: hamaster 4,haslave 2,harep 2' }))
+    .toEqual([{ host: 'hamaster', plan: '0', now: '4' }, { host: 'haslave', plan: '2', now: '2' }, { host: 'harep', plan: '', now: '2' }]);
+  expect(planChangedRows({ plan_changed: '' })).toEqual([]);
+  expect(planChangedRows({})).toEqual([]);
+});
+
+it('reads CMS\'s notes on a job, empty fields as none', () => {
+  expect(jobNotes({ apply_none: 'yes', cancel_ignored: '', fr_changed: 'a b', sa_utilities: 'a: db (pid 1: x); b: db (pid 2: y)', stalled_takeover: 'a master 2026-12-14 10:00:00', stalled_stopped_nodes: '', stalled_unstopped: 'b', plan_error: 'p', log_error: '' }))
+    .toEqual({
+      applyNone: true, cancelIgnored: false, frChanged: ['a', 'b'], saUtilities: ['a: db (pid 1: x)', 'b: db (pid 2: y)'],
+      stalledTakeover: { host: 'a', state: 'master', at: '2026-12-14 10:00:00' }, stalledStopped: [], stalledUnstopped: ['b'], fileErrors: ['p'],
+    });
+  expect(jobNotes(null).stalledTakeover).toBeNull();
 });

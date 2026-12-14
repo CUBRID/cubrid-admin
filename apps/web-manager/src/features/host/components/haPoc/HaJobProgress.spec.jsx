@@ -530,6 +530,76 @@ it('offers to leave a node gone for good out of an undo that stopped, asks first
   expect(container.querySelector('[data-testid="ha-job-abandon"]')).toBeNull();
 });
 
+it('leaves out a node whose name does not resolve on the CMS host only once the user agrees they checked it elsewhere', async () => {
+  let job = {
+    uuid: 'u1', action: 'rollback', job_status: 'rollback_blocked', phase: 'done', steps: [], log: '',
+    blocked_node: 'haxs1', blocked_command: 'restoreslave', lost_nodes: ['haxs1'],
+    unrestored: [{ node: 'haxs1', kind: 'dir', path: '/d/hadb' }],
+    nodes: [{ host: 'hamaster', role: 'master' }, { host: 'haxs1', role: 'slave', new: true }],
+  };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  mocks.rollback.mockReset().mockResolvedValueOnce({ refused: true, error: 'abandon_node_unchecked', message: 'haxs1 does not resolve on this server', error_action: 'Check it' })
+    .mockResolvedValueOnce({ uuid: 'u1' });
+  const nodes = { newNodes: [{ role: 'slave', host: 'haxs1', osPassword: 'a' }], existingNodes: [] };
+  const { Provider } = await import('react-redux');
+  const { configureStore } = await import('@reduxjs/toolkit');
+  const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
+  const show = () => act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} rollbackNodes={nodes} /></Provider>));
+  await show();
+  await act(async () => container.querySelector('[data-testid="ha-job-abandon-haxs1"] button').click());
+  const dialog = document.querySelector('[data-testid="ha-abandon-modal"]');
+  await act(async () => dialog.querySelector('input[type="checkbox"]').click());
+  await act(async () => dialog.querySelector('[data-testid="ha-abandon-go"]').click());
+  expect(mocks.rollback).toHaveBeenLastCalledWith('h1', 'u1', { newNodes: [], existingNodes: [] }, ['haxs1']);
+  await show();
+  expect(job.requestError).toContain('could not be checked that it is gone');
+  const ask = container.querySelector('[data-testid="ha-job-abandon-unchecked"]');
+  expect(ask.textContent).toContain('I checked from another machine that haxs1 is gone for good');
+  const go = container.querySelector('[data-testid="ha-job-abandon-unchecked-go"]');
+  expect(go.disabled).toBe(true);
+  await act(async () => container.querySelector('input[data-testid="ha-job-abandon-unchecked-confirm"]').click());
+  await act(async () => container.querySelector('[data-testid="ha-job-abandon-unchecked-go"]').click());
+  expect(mocks.rollback).toHaveBeenLastCalledWith('h1', 'u1', { newNodes: [], existingNodes: [] }, ['haxs1'], { confirmAbandonUnchecked: true });
+  await show();
+  expect(container.querySelector('[data-testid="ha-job-abandon-unchecked"]')).toBeNull();
+});
+
+it('shows CMS\'s notes on a job: the plan that changed, nothing to restart, a cancel not taken, a stalled start, the utilities that refused it, the files not read', async () => {
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const changed = {
+    uuid: 'a1', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'plan_changed',
+    plan_changed: 'plan: hamaster 0,haslave 2; now: hamaster 4,haslave 2',
+  };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={changed} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-plan-changed').textContent).toContain('The nodes to restart changed since the plan');
+  expect(q('ha-job-plan-changed-hamaster').textContent).toBe('hamasterNo restartFull restart');
+  expect(q('ha-job-plan-changed-haslave').textContent).toBe('haslaveNode restartNode restart');
+  const ended = {
+    uuid: 'a2', action: 'run', job_status: 'success', phase: 'done', steps: [], log: '', plan_changed: '',
+    apply_none: 'yes', cancel_ignored: 'yes', fr_changed: 'haslave harep', plan_error: '', log_error: 'the log cannot be read: Permission denied',
+  };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={ended} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-plan-changed')).toBeNull();
+  expect(q('ha-job-apply-none').textContent).toBe('Nothing needed a restart: only the copies of the applied settings were kept.');
+  expect(q('ha-job-cancel-ignored')).not.toBeNull();
+  expect(q('ha-job-fr-changed').textContent).toBe('What runs besides HA changed after the plan on: haslave, harep');
+  expect([...q('ha-job-file-errors').querySelectorAll('span')].map((x) => x.textContent)).toEqual(['CMS could not read the job\'s files:', 'the log cannot be read: Permission denied']);
+  const stalled = {
+    uuid: 'a3', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'master_start_stalled',
+    stalled_takeover: 'hanew master 2026-12-14 15:00:01', stalled_stopped_nodes: 'hanew', stalled_unstopped: 'haslave',
+    sa_utilities: 'harep: hadb (pid 42: loaddb -S hadb); haslave: hadb (pid 7: csql -S hadb)',
+  };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={stalled} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-stalled-takeover').textContent).toBe('hanew became master (2026-12-14 15:00:01)');
+  expect([...q('ha-job-stalled-unstopped').querySelectorAll('span')].map((x) => x.textContent)).toEqual(['haslave']);
+  expect([...q('ha-job-stalled-stopped').querySelectorAll('span')].map((x) => x.textContent)).toEqual(['hanew']);
+  expect([...q('ha-job-sa-utilities').querySelectorAll('span')].map((x) => x.textContent))
+    .toEqual(['harep: hadb (pid 42: loaddb -S hadb)', 'haslave: hadb (pid 7: csql -S hadb)']);
+  // None of it: nothing shown.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ uuid: 'a4', action: 'run', job_status: 'success', phase: 'done', steps: [], log: '', stalled_takeover: '', sa_utilities: '' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  for (const id of ['ha-job-stalled-takeover', 'ha-job-sa-utilities', 'ha-job-apply-none', 'ha-job-file-errors', 'ha-job-fr-changed']) expect(q(id)).toBeNull();
+});
+
 it('warns that the group is not started again when the old master is left out', async () => {
   const job = {
     uuid: 'u1', job_status: 'rollback_failed', phase: 'done', steps: [], log: '', error: 'rollback_incomplete',

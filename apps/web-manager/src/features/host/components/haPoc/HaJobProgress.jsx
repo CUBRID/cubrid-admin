@@ -5,7 +5,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, nodeFindings, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedRows, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -58,6 +58,10 @@ export default function HaJobProgress({
   const [lockLines, setLockLines] = useState(null);
   // Undo over the files changed again after the job (CMS changed_after_job), agreed for this undo.
   const [overwriteAgreed, setOverwriteAgreed] = useState(false);
+  // Nodes left out of the undo whose name does not resolve on the CMS host (abandon_node_unchecked): left out only
+  // once the user agrees they checked elsewhere that the nodes are gone, for that undo only.
+  const [uncheckedAsk, setUncheckedAsk] = useState(null);
+  const [uncheckedAgreed, setUncheckedAgreed] = useState(false);
   const reduxStore = useContext(ReactReduxContext)?.store;
   // An undo whose answer came late: the job's state before it, looked at again until the undo shows.
   const [undoLate, setUndoLate] = useState(null);
@@ -215,9 +219,12 @@ export default function HaJobProgress({
       const opts = {
         ...(lostOwnerUndo && takeOverAgreed ? { takeOverLostOwner: true } : {}),
         ...(changedFiles.length > 0 && overwriteAgreed ? { overwriteChanged: true } : {}),
+        ...(abandon.length > 0 && uncheckedAgreed ? { confirmAbandonUnchecked: true } : {}),
       };
       setTakeOverAgreed(false);
       setOverwriteAgreed(false);
+      setUncheckedAgreed(false);
+      setUncheckedAsk(null);
       const extra = Object.keys(opts).length > 0 ? [opts] : [];
       const res = await hostApi.haAddNodesRollback(hostUid, job.uuid, { newNodes: kept(nodes?.newNodes), existingNodes: kept(nodes?.existingNodes) }, abandon, ...extra);
       if (res?.login_failed) {
@@ -235,7 +242,8 @@ export default function HaJobProgress({
         return;
       }
       setUndoBusy(null);
-      // Refused (a node left out still answers) or the job gone: the job's state stays as it was.
+      if (res?.refused && res.error === 'abandon_node_unchecked') setUncheckedAsk(abandon);
+      // Refused (a node left out still answers, or could not be checked) or the job gone: the job's state stays as it was.
       if (tookAnswer(res)) return;
       setJob((prev) => ({ ...prev, job_status: 'running', phase: 'rollback', requestError: null }));
     } catch (err) {
@@ -297,6 +305,9 @@ export default function HaJobProgress({
   const warnings = rollbackWarnings(job);
   const leftovers = live ? NO_LEFTOVERS : endLeftovers(job);
   const findings = nodeFindings(job);
+  const notes = jobNotes(job);
+  const planChanged = planChangedRows(job);
+  const box = 'flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13';
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 text-13">
@@ -361,7 +372,44 @@ export default function HaJobProgress({
           {warnings.map((w) => <span key={w} className="break-words">{w}</span>)}
         </div>
       )}
-      {[['ha-job-nodes-not-seen', L.nodesNotSeenTitle, findings.notSeen], ['ha-job-port-blocked', L.portBlockedTitle, findings.blocked], ['ha-job-self-started', L.selfStartedTitle, findings.selfStarted]]
+      {planChanged.length > 0 && (
+        <div className={box} data-testid="ha-job-plan-changed">
+          <Typography variant="label">{L.planChangedTitle}</Typography>
+          <table className="w-fit border-collapse">
+            <thead>
+              <tr className="text-slate-500">
+                <th className="text-left font-normal pr-6">{L.planChangedCols.node}</th>
+                <th className="text-left font-normal pr-6">{L.planChangedCols.plan}</th>
+                <th className="text-left font-normal pr-6">{L.planChangedCols.now}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {planChanged.map((r) => (
+                <tr key={r.host} className={r.plan === r.now ? '' : 'font-medium'} data-testid={`ha-job-plan-changed-${r.host}`}>
+                  <td className="pr-6 font-mono">{r.host}</td>
+                  <td className="pr-6">{L.applyLevels[r.plan] ?? r.plan}</td>
+                  <td className="pr-6">{L.applyLevels[r.now] ?? r.now}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {notes.applyNone && <span className="text-13" data-testid="ha-job-apply-none">{L.applyNone}</span>}
+      {notes.cancelIgnored && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-cancel-ignored">{L.cancelIgnored}</span>}
+      {notes.frChanged.length > 0 && <span className="text-13" data-testid="ha-job-fr-changed">{L.frChanged(notes.frChanged.join(', '))}</span>}
+      {notes.stalledTakeover && (
+        <span className="text-13 text-rose-600 dark:text-rose-300" data-testid="ha-job-stalled-takeover">{L.stalledTakeover(notes.stalledTakeover.host, notes.stalledTakeover.state, notes.stalledTakeover.at)}</span>
+      )}
+      {notes.fileErrors.length > 0 && (
+        <div className="flex flex-col gap-0.5 text-13 text-rose-600 dark:text-rose-300" data-testid="ha-job-file-errors">
+          <span>{L.jobFilesUnread}</span>
+          {notes.fileErrors.map((e) => <span key={e} className="font-mono break-all">{e}</span>)}
+        </div>
+      )}
+      {[['ha-job-stalled-unstopped', L.stalledUnstopped, notes.stalledUnstopped], ['ha-job-stalled-stopped', L.stalledStopped, notes.stalledStopped],
+        ['ha-job-sa-utilities', L.saUtilitiesTitle, notes.saUtilities],
+        ['ha-job-nodes-not-seen', L.nodesNotSeenTitle, findings.notSeen], ['ha-job-port-blocked', L.portBlockedTitle, findings.blocked], ['ha-job-self-started', L.selfStartedTitle, findings.selfStarted]]
         .filter(([, , items]) => items.length > 0)
         .map(([testId, title, items]) => (
           <div key={testId} className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid={testId}>
@@ -535,6 +583,14 @@ export default function HaJobProgress({
           {job.unrestored.map((item) => (
             <span key={`${item.node}|${item.kind}|${item.path}`} className="font-mono">{item.node} · {item.kind} · {item.path}</span>
           ))}
+        </div>
+      )}
+      {uncheckedAsk && !live && (
+        <div className={box} data-testid="ha-job-abandon-unchecked">
+          <Checkbox label={L.abandonUncheckedConfirm(uncheckedAsk.join(', '))} checked={uncheckedAgreed} onChange={(e) => setUncheckedAgreed(e.target.checked)} data-testid="ha-job-abandon-unchecked-confirm" />
+          <div>
+            <Button size="sm" variant="secondary" onClick={() => startUndo(uncheckedAsk)} disabled={!uncheckedAgreed || undoing} data-testid="ha-job-abandon-unchecked-go">{L.rollback}</Button>
+          </div>
         </div>
       )}
       {abandonable.length > 0 && (

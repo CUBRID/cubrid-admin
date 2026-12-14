@@ -579,7 +579,7 @@ export class HaService extends BaseService {
   @HandleCmsErrors()
   async forceUnlock(userId: string, hostUid: string, request: HaAddNodesJobDto, kind: HaJobKind) {
     const task = kind === 'apply-config' ? 'ha_apply_config' : HA_NODES_TASKS.addNodes;
-    const res = await this.withJobGone(userId, hostUid, request.uuid, kind, () => this.withRefusal(['job_running', 'confirm_required'], () => (
+    const res = await this.withJobGone(userId, hostUid, request.uuid, kind, () => this.withRefusal(['job_running', 'confirm_required', 'not_held'], () => (
       this.pocCall(userId, hostUid, this.pocRequest(task, { action: 'force_unlock', uuid: request.uuid, confirm: 'yes' }))
     )));
     if ((res as { job_status?: unknown })?.job_status === 'force_unlocked') this.groupGuard.forget(request.uuid);
@@ -594,7 +594,7 @@ export class HaService extends BaseService {
   @HandleCmsErrors()
   async forceUnlockLine(userId: string, hostUid: string, request: HaAddNodesJobDto, kind: HaJobKind) {
     const task = kind === 'apply-config' ? 'ha_apply_config' : HA_NODES_TASKS.addNodes;
-    return this.withRefusal(['no_such_job', 'job_running', 'confirm_required'], () => (
+    return this.withRefusal(['no_such_job', 'job_running', 'confirm_required', 'not_held'], () => (
       this.pocCall(userId, hostUid, this.pocRequest(task, { action: 'force_unlock', uuid: request.uuid, confirm: 'yes' }))
     ));
   }
@@ -602,8 +602,9 @@ export class HaService extends BaseService {
   /** POC: undoes what an interrupted job changed, from its undo record (CMS ha_add_nodes, action rollback, same uuid). */
   @HandleCmsErrors()
   async rollbackAddNodes(userId: string, hostUid: string, request: HaAddNodesRollbackDto) {
-    // A node left out that still answers on the network is refused (abandon_node_alive), as data.
-    return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withRefusal(['abandon_node_alive'], () => (
+    // A node left out that still answers (abandon_node_alive), or whose name does not resolve here so it could not be
+    // checked (abandon_node_unchecked, without confirmAbandonUnchecked), is refused as data.
+    return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withRefusal(['abandon_node_alive', 'abandon_node_unchecked'], () => (
       this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
         action: 'rollback',
         uuid: request.uuid,
@@ -613,6 +614,7 @@ export class HaService extends BaseService {
         // Agreed again for each undo: CMS does not keep the run's agreement for it.
         take_over_lost_owner: request.takeOverLostOwner ? 'yes' : undefined,
         overwrite_changed: request.overwriteChanged ? 'yes' : undefined,
+        confirm_abandon_unchecked: request.confirmAbandonUnchecked ? 'yes' : undefined,
       })))
     )));
   }
