@@ -278,7 +278,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
       if (action === 'run' && agreed.includes('take_over_lost_owner')) body.takeOverLostOwner = true;
       if (action === 'run') {
         if (!laterNow) {
-          if (agreed.includes('confirm_node_restart')) body.confirmNodeRestart = true;
+          // Node restart (off for now): if (agreed.includes('confirm_node_restart')) body.confirmNodeRestart = true;
           if (agreed.includes('confirm_full_restart')) body.confirmFullRestart = true;
         }
       }

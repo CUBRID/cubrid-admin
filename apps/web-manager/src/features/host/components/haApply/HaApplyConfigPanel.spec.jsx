@@ -77,7 +77,7 @@ const confirmPeer = async () => {
 const before = '[common]\nha_mode=on\nha_apply_max_mem_size=300\n';
 const after = '[common]\nha_mode=on\nha_apply_max_mem_size=500\n';
 
-it('plans with the keys the save changed, asks to agree to the node restart, then runs and shows the replication check', async () => {
+it('plans with the keys the save changed, asks to agree that every node stops, then runs held to its plan and shows the replication check', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     mocks.heartbeat.mockResolvedValue(beat);
@@ -93,13 +93,13 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
       plan: {
-        overall: 'node_restart',
-        changes: [{ host: 'nodeA', file: 'cubrid_ha.conf', key: 'ha_apply_max_mem_size', running_value: '300', file_value: '500', detected_by: 'editor', needed: 'node_restart', reason: 'read when applylogdb starts' }],
-        nodes: [{ host: 'nodeA', role: 'slave', needed: 'node_restart', why: ['ha_apply_max_mem_size'] }, { host: 'nodeB', role: 'master', needed: 'none', why: [] }],
-        order: [{ host: 'nodeA', action: 'node_restart' }],
-        full_restart: { needed: false },
-        confirm_required: ['confirm_node_restart'],
-        auto_rollback: { supported: true, requested: false, rollback_restarts_group: false, rollback_effect: 'starts HA again only where it does not run', not_undone: [{ code: 'master_start_stalled', why: 'stalled why' }, { code: 'rollback_blocked', why: 'blocked why' }] },
+        overall: 'full_restart', master_host: 'nodeB',
+        changes: [{ host: 'nodeA', file: 'cubrid_ha.conf', key: 'ha_apply_max_mem_size', running_value: '300', file_value: '500', detected_by: 'editor', needed: 'full_restart', reason: 'read when applylogdb starts' }],
+        nodes: [{ host: 'nodeA', role: 'slave', needed: 'full_restart', why: ['ha_apply_max_mem_size'] }, { host: 'nodeB', role: 'master', needed: 'full_restart', why: [] }],
+        order: [{ host: '', action: 'full_restart' }],
+        full_restart: { needed: true, chosen: true, stop_order: ['nodeA', 'nodeB'], start_order: ['nodeB', 'nodeA'], master_active_idle_sec: 60, nodes: [] },
+        confirm_required: ['confirm_full_restart'],
+        auto_rollback: { supported: true, requested: false, rollback_restarts_group: true, rollback_effect: 'stops every node of the HA group and starts it again', not_undone: [{ code: 'master_start_stalled', why: 'stalled why' }, { code: 'rollback_blocked', why: 'blocked why' }] },
       } });
     await click(button('Get the plan'));
     expect(mocks.start.mock.calls[0][1]).toEqual({
@@ -109,30 +109,31 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
       autoRollback: false,
     });
     await poll();
-    expect(container.querySelector('[data-testid="ha-apply-overall"]').textContent).toBe('Needed: Restart of some nodes');
+    expect(container.querySelector('[data-testid="ha-apply-overall"]')).toBeNull();
     expect(container.querySelector('[data-testid="ha-apply-change-nodeA-ha_apply_max_mem_size"]').textContent)
-      .toBe('nodeAcubrid_ha.confha_apply_max_mem_size300500This saveNode restartread when applylogdb starts');
-    // Each node restart is followed by its replication check, one node at a time; the agreement says what stops.
-    expect(container.querySelector('[data-testid="ha-apply-order"] li').textContent).toBe('nodeA: Restart the node→ then check its replication from the master');
-    expect(container.querySelector('[data-testid="ha-apply-one-by-one"]').textContent).toContain('only after the replication check of the one before passes');
-    expect(container.querySelector('[data-testid="ha-apply-node-restart-note"]').textContent)
-      .toContain('its broker and gateway, and cub_master; CMS keeps running. Connections through the node\'s broker are cut');
+      .toBe('nodeAcubrid_ha.confha_apply_max_mem_size300500This saveread when applylogdb starts');
+    // Every node stops (nodeA, nodeB), then the old master nodeB starts first; no node restarts one by one.
+    expect(container.querySelector('[data-testid="ha-apply-order"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-apply-node-restart-confirm"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-full-restart-stop"]').textContent).toContain('nodeA, nodeB');
+    expect(container.querySelector('[data-testid="ha-full-restart-start"]').textContent).toContain('nodeB, nodeA');
     expect(button('Start').disabled).toBe(true);
-    await click(container.querySelector('[data-testid="ha-apply-node-restart-confirm"]'));
+    await click(container.querySelector('[data-testid="ha-apply-full-restart-confirm"]'));
     expect(button('Start').disabled).toBe(false);
-    // The automatic undo, off at first; no full restart here, so no second interruption.
+    // The automatic undo, off at first; an undo restarts the group again.
     const auto = container.querySelector('[data-testid="ha-auto-rollback"]');
     expect(auto.querySelector('input').checked).toBe(false);
     await click(auto.querySelector('input'));
-    expect(auto.querySelector('[data-testid="ha-auto-rollback-group"]')).toBeNull();
-    expect(auto.querySelector('[data-testid="ha-auto-rollback-effect"]').textContent).toBe('An undo: starts HA again only where it does not run');
+    expect(auto.querySelector('[data-testid="ha-auto-rollback-group"]')).not.toBeNull();
+    expect(auto.querySelector('[data-testid="ha-auto-rollback-effect"]').textContent).toBe('An undo: stops every node of the HA group and starts it again');
 
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '',
       replication_checks: [{ node: 'nodeB', db_name: 'hadb', replication_verified: true, basis: 'applied_lsa', target_lsa: '9|0', master_eof_lsa: '9|0', copied_append_lsa: '9|0', applied_final_lsa: '9|0', copy_delay_pages: '0', apply_delay_pages: '0', message: '' }] });
     await click(button('Start'));
     // Held to the plan shown (CMS refuses it as plan_changed when the nodes to restart differ now).
-    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', confirmNodeRestart: true, autoRollback: true, planUuid: 'p1' });
+    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', confirmFullRestart: true, autoRollback: true, planUuid: 'p1' });
+    expect(mocks.start.mock.calls[1][1]).not.toHaveProperty('confirmNodeRestart');
     expect(mocks.start.mock.calls[1][1]).not.toHaveProperty('restartLater');
     expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('planUuid');
     // Only the run locks (the plan changes nothing), until it ends.
@@ -281,7 +282,7 @@ it('shows at once a run found going on when the app opened, with its nodes from 
   expect(onRunChange).toHaveBeenCalledWith(null);
 });
 
-it('spells out a file changed after cub_master started with its key unknown, a full restart without a node, and what an undo does', async () => {
+it('spells out a file changed after cub_master started with its key unknown, the full restart to agree to, and what an undo does', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     mocks.heartbeat.mockResolvedValue(beat);
@@ -309,9 +310,19 @@ it('spells out a file changed after cub_master started with its key unknown, a f
     expect(unknown).toContain('(key not known)');
     expect(unknown).toContain('The file changed after cub_master started, but which key is not known.');
     expect(unknown).toContain('Changed after start');
-    expect(container.querySelector('[data-testid="ha-apply-change-nodeA-hadb"]').textContent).toContain('Nothing');
-    expect(container.querySelector('[data-testid="ha-apply-node-nodeA"]').textContent).toBe('nodeAMasterFull restart(key not known)');
-    expect(container.querySelector('[data-testid="ha-apply-order"] li').textContent.trim()).toBe('Full restart');
+    // The node restart's parts are off: no need per value or per node, no order of node restarts.
+    expect(container.querySelector('[data-testid="ha-apply-change-nodeA-hadb"]').textContent).not.toContain('Nothing');
+    expect(container.querySelector('[data-testid="ha-apply-overall"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-apply-node-nodeA"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-apply-order"]')).toBeNull();
+    // Every node stops, the old master starts first; one line to agree to.
+    expect(container.querySelector('[data-testid="ha-full-restart-stop"]').textContent).toContain('nodeB, nodeA');
+    expect(container.querySelector('[data-testid="ha-full-restart-start"]').textContent).toContain('nodeA, nodeB');
+    expect(container.querySelector('[data-testid="ha-full-restart-confirm"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-apply-full-restart-confirm"]').closest('label').textContent).toBe('I understand: every node of the HA group stops');
+    expect(button('Start').disabled).toBe(true);
+    await click(container.querySelector('[data-testid="ha-apply-full-restart-confirm"]'));
+    expect(button('Start').disabled).toBe(false);
     expect(container.querySelector('[data-testid="ha-apply-warnings"]').textContent).toBe('paramdump not read on nodeB');
     expect(container.querySelector('[data-testid="ha-apply-env-diffs"]').textContent).toContain('nodeBTMPDIR(not set)/tmp');
     expect(container.querySelector('[data-testid="ha-apply-undo-note"]').textContent).toBe('An undo does not put the settings files back as they were; it only starts the nodes or the group again.');
@@ -511,8 +522,8 @@ it('takes the old group locks over only when agreed, now or later, and shows the
     expect(container.querySelector('[data-testid="ha-apply-plan-busy-owner"]').textContent).toBe('HA node add · nodeA · running');
 
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
-    const plan = (later) => ({ overall: 'node_restart', restart_later: later, changes: [], nodes: [], order: later ? [] : [{ host: 'nodeB', action: 'node_restart' }],
-      confirm_required: later ? ['clear_stale_locks'] : ['confirm_node_restart', 'clear_stale_locks'], stale_locks: [{ node: 'nodeB', holder_host: 'nodeZ', uuid: 'x1', task: 'ha_apply_config', status: 'success' }] });
+    const plan = (later) => ({ overall: 'full_restart', restart_later: later, changes: [], nodes: [], order: later ? [] : [{ host: '', action: 'full_restart' }],
+      confirm_required: later ? ['clear_stale_locks'] : ['confirm_full_restart', 'clear_stale_locks'], stale_locks: [{ node: 'nodeB', holder_host: 'nodeZ', uuid: 'x1', task: 'ha_apply_config', status: 'success' }] });
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: plan(false) });
     await click(button('Get the plan again'));
     await poll();

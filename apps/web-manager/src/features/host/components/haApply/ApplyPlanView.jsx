@@ -11,30 +11,32 @@ import { warningsBesideTables } from '../haPoc/haPocShared';
 const cell = 'py-1 pr-6 align-top';
 
 /**
- * POC (HA settings apply): what ha_apply_config's plan says: what each value that differs needs
- * (node restart, full restart, or refused), per node, in which order (node restarts one at a time,
- * each followed by its replication check); the choice between applying now (with the restarts agreed)
- * and later by hand (nothing restarts, the restarts are only recorded). `later`: the user chose later.
+ * POC (HA settings apply): what ha_apply_config's plan says: the values that differ, applied by the full restart
+ * (every node stops, the old master starts first), or refused; the choice between applying now (the full restart
+ * agreed) and later by hand (nothing restarts, the restarts are only recorded). `later`: the user chose later.
+ * The node restart (each node on its own, one at a time) is off for now: its parts are kept below in comments.
  * `agreed`: the confirmation keys given; `onAgree(key, on)`; `onChoose(later)`. `autoRollback`: the run undoes
  * what it changed on a failure or cancel (applying now only); `onAutoRollback(on)`.
  */
 export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, onAgree, autoRollback = false, onAutoRollback }) {
   const changes = Array.isArray(plan.changes) ? plan.changes : [];
-  const nodes = Array.isArray(plan.nodes) ? plan.nodes : [];
-  const order = Array.isArray(plan.order) ? plan.order : [];
+  // Node restart (off for now): const nodes = Array.isArray(plan.nodes) ? plan.nodes : [];
+  // Node restart (off for now): const order = Array.isArray(plan.order) ? plan.order : [];
   const required = Array.isArray(plan.confirm_required) ? plan.confirm_required : [];
   const refused = plan.overall === 'refused';
-  const nodeRestarts = order.some((o) => o.action === 'node_restart');
+  // Node restart (off for now): const nodeRestarts = order.some((o) => o.action === 'node_restart');
   const nothing = plan.overall === 'none';
-  const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
+  // Node restart (off for now): const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
   const warnings = warningsBesideTables(plan);
   // "*": the file changed after cub_master started, but which key is not known (found by its time).
   const keyText = (key) => (key === '*' ? A.unknownKey : key);
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-apply-plan">
+      {/* Node restart (off for now): what the whole apply needs.
       <span data-testid="ha-apply-overall">
         {A.overallLabel}: <b className={refused ? 'text-rose-500' : ''}>{A.overall[plan.overall] ?? plan.overall ?? '-'}</b>
       </span>
+      */}
       {refused && (
         <div className="flex flex-col gap-1 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid="ha-apply-refused">
           <Typography variant="h4">{A.refusedTitle}</Typography>
@@ -52,7 +54,8 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
           <table className="w-full border-collapse">
             <thead>
               <tr className="text-left text-slate-500">
-                {[A.colNode, A.colFile, A.colKey, A.colRunning, A.colFileValue, A.colDetected, A.colNeeded, A.colReason].map((h) => (
+                {/* Node restart (off for now): A.colNeeded after A.colDetected */}
+                {[A.colNode, A.colFile, A.colKey, A.colRunning, A.colFileValue, A.colDetected, A.colReason].map((h) => (
                   <th key={h} className={`${cell} font-medium`}>{h}</th>
                 ))}
               </tr>
@@ -66,7 +69,9 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
                   <td className={`${cell} font-mono break-all`}>{c.running_value || (c.detected_by === 'start_time' ? '-' : W.notSet)}</td>
                   <td className={`${cell} font-mono break-all`}>{c.file_value || W.notSet}</td>
                   <td className={cell}>{A.detectedBy[c.detected_by] ?? c.detected_by ?? '-'}</td>
+                  {/* Node restart (off for now): what this value needs.
                   <td className={`${cell} ${c.needed === 'refuse' ? 'text-rose-500' : ''}`}>{A.needed[c.needed] ?? c.needed ?? '-'}</td>
+                  */}
                   <td className={`${cell} text-slate-500 break-all`}>
                     {c.key === '*' && <span className="block text-amber-700 dark:text-amber-300">{A.unknownKeyNote}</span>}
                     {c.reason || ''}
@@ -78,6 +83,7 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
         </div>
       )}
 
+      {/* Node restart (off for now): what each node needs, and the order of the node restarts.
       {nodes.length > 0 && (
         <div className="flex flex-col gap-1" data-testid="ha-apply-nodes">
           <Typography variant="h4">{A.nodesTitle}</Typography>
@@ -108,7 +114,7 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
             {order.map((o, i) => (
               <li key={`${o.host}|${o.action}|${i}`}>
                 {o.host ? <><span className="font-mono">{o.host}</span>: </> : null}{A.action[o.action] ?? o.action}
-                {/* CMS checks each restarted node's replication before the next one (its verify step) */}
+                (CMS checks each restarted node's replication before the next one: its verify step)
                 {o.action === 'node_restart' && <span className="ml-1 text-slate-500">{A.orderCheck}</span>}
               </li>
             ))}
@@ -116,6 +122,7 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
           {nodeRestarts && <span className="text-slate-500" data-testid="ha-apply-one-by-one">{A.orderOneByOne}</span>}
         </div>
       )}
+      */}
 
       {warnings.length > 0 && (
         <div className="flex flex-col gap-1 text-amber-700 dark:text-amber-300" data-testid="ha-apply-warnings">
@@ -138,8 +145,9 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
           {later && <span data-testid="ha-apply-later-note">{A.applyLaterNote}</span>}
           {!later && (
             <>
+              {/* Its own agreement below: every node stops. */}
               <FullRestartBox
-                fullRestart={plan.full_restart}
+                fullRestart={plan.full_restart ? { ...plan.full_restart, chosen: false } : plan.full_restart}
                 masterHost={plan.master_host || plan.full_restart?.start_order?.[0]}
                 W={W}
                 L={L}
@@ -150,9 +158,18 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
                 agreed={agreed.includes('confirm_full_restart')}
                 onAgree={(on) => onAgree('confirm_full_restart', on)}
               />
-              {(plan.full_restart?.needed || required.includes('confirm_node_restart')) && (
+              {required.includes('confirm_full_restart') && (
+                <Checkbox
+                  label={A.fullRestartConfirm}
+                  checked={agreed.includes('confirm_full_restart')}
+                  onChange={(e) => onAgree('confirm_full_restart', e.target.checked)}
+                  data-testid="ha-apply-full-restart-confirm"
+                />
+              )}
+              {plan.full_restart?.needed && (
                 <span className="text-slate-500" data-testid="ha-apply-undo-note">{A.undoNote}</span>
               )}
+              {/* Node restart (off for now): what a node restart stops, and its agreement.
               {required.includes('confirm_node_restart') && (
                 <span data-testid="ha-apply-node-restart-note">{A.nodeRestartNote}</span>
               )}
@@ -164,6 +181,7 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
                   data-testid="ha-apply-node-restart-confirm"
                 />
               )}
+              */}
               {onAutoRollback && (
                 <AutoRollbackOption info={plan.auto_rollback} checked={autoRollback} onChange={onAutoRollback} W={W} />
               )}

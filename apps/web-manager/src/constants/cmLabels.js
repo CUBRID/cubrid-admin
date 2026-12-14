@@ -1596,6 +1596,7 @@ export const CM = {
     unknownKeyNote: 'The file changed after cub_master started, but which key is not known.',
     needed: { none: 'Nothing', node_restart: 'Node restart', full_restart: 'Full restart', refuse: 'Refused' },
     undoNote: 'An undo does not put the settings files back as they were; it only starts the nodes or the group again.',
+    fullRestartConfirm: 'I understand: every node of the HA group stops',
     stalledNote: 'No other node was started. Fix the cause and start the old master first by hand, or undo: the undo starts the group again from the old master and leaves the saved settings files as they are.',
     detectedBy: { editor: 'This save', process: 'Running process', start_time: 'Changed after start' },
     changesTitle: 'Values that differ',

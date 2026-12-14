@@ -15,7 +15,8 @@ const GROUP_OF_STAGE = {
   S17: 'existing', S18: 'existing',
   S19: 'verify', S20: 'verify', S21: 'verify',
   // the settings apply: a node restart (A2), recording the restarts left (A4), remembering the applied settings (A5)
-  A2: 'nodeRestart', A4: 'verify', A5: 'verify',
+  // Node restart (off for now): A2: 'nodeRestart',
+  A4: 'verify', A5: 'verify',
 };
 
 // The full restart (S18 full_*: stop every node, start from the old master) is a group of its own.

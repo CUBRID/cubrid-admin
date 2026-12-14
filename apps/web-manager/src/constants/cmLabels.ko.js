@@ -1667,6 +1667,7 @@ export const CM_KO = {
     unknownKeyNote: '파일이 cub_master 시작 뒤 바뀌었지만 어느 키인지는 모름',
     needed: { none: '조치 없음', node_restart: '노드 재시작', full_restart: '전체 재시작', refuse: '적용 불가' },
     undoNote: '되돌리기는 설정 파일을 원래대로 돌리지 않고 노드나 그룹을 다시 시작하기만 함',
+    fullRestartConfirm: '확인함, HA 그룹의 모든 노드가 중지됨',
     stalledNote: '다른 노드는 시작하지 않았음. 원인을 고친 뒤 옛 Master부터 직접 시작하거나 되돌리기를 고름. 되돌리기는 그룹을 옛 Master부터 다시 시작하며, 저장한 설정 파일은 그대로 둠',
     detectedBy: { editor: '이번 저장', process: '실행 중인 프로세스', start_time: '시작 뒤 바뀜' },
     changesTitle: '다른 값',

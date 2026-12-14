@@ -23,7 +23,8 @@ afterEach(async () => {
 const L = CM.haSlavePoc;
 const step = (no, stage, id, node) => ({ no, stage, id, title: `${id} title`, node, state: 'pending' });
 
-it('keeps each node restart of a settings apply with its replication check, one node after the other', async () => {
+// Node restart (off for now: a settings apply always restarts the whole group); kept for when it comes back.
+it.skip('keeps each node restart of a settings apply with its replication check, one node after the other', async () => {
   const steps = [
     step(1, 'S1', 'precheck', ''),
     step(2, 'A2', 'apply_node_restart', 'nodeB'),
