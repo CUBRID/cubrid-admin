@@ -35,6 +35,18 @@ describe('serverErrorText', () => {
     expect(serverErrorText(stopped, EN)).toBe('The database is stopped. HA databases can only be backed up online.');
   });
 
+  it('names the HA job that holds the node when an HA start, stop or conf save is refused', () => {
+    const msg = 'An HA job holds this node (release it with Force unlock): ha_add_nodes j1 (running)';
+    const held = body('/errors/lock/lock_already_held', { reason: 'HA_JOB', haJob: { uuid: 'j1', task: 'ha_add_nodes', status: 'running', host: '' } }, msg);
+    expect(serverErrorText(held, KO)).toBe('HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다(잠금 강제 해제로 풂): ha_add_nodes j1 (running)');
+    expect(serverErrorText(held, EN)).toBe(msg);
+    const other = body('/errors/lock/lock_already_held', { reason: 'HA_JOB', haJob: { uuid: 'g1', task: 'ha_apply_config', status: '', host: 'hasl1' } });
+    expect(serverErrorText(other, KO)).toBe('HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다(잠금 강제 해제로 풂): ha_apply_config g1, hasl1');
+    // A bulk action's entry (Start All, the whole-service start): the same sentence.
+    const entry = { dbname: 'hadb', type: '/errors/lock/lock_already_held', code: 'LOCK_ALREADY_HELD', reason: 'HA_JOB', haJob: { uuid: 'j1', task: 'ha_add_nodes', status: 'running', host: '' }, error: msg };
+    expect(failureText(entry, KO)).toBe('HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다(잠금 강제 해제로 풂): ha_add_nodes j1 (running)');
+  });
+
   it('keeps CMS text after the sentence, without its trailing <end>', () => {
     const failed = body('/errors/cms/request_failed', {}, 'Volume path not found <end>');
     expect(serverErrorText(failed, KO)).toBe('CMS 작업이 실패했습니다. (Volume path not found)');
@@ -226,6 +238,26 @@ describe('CMS text in Korean', () => {
     expect(serverErrorText(cmsFailure('Cannot open shared memory (os error = Permission denied)'), KO)).toBe('CMS 작업이 실패했습니다. (공유 메모리를 열 수 없습니다(OS 오류: Permission denied))');
     expect(serverErrorText(cmsFailure('Parameter(targetid) missing in the request.'), KO)).toBe('CMS 작업이 실패했습니다. (요청에 파라미터(targetid)가 없습니다)');
     expect(serverErrorText(cmsFailure('Parameter(targetid) missing in the request'), KO)).toBe('CMS 작업이 실패했습니다. (요청에 파라미터(targetid)가 없습니다)');
+  });
+
+  it('says the HA node add refusals without a code that have their own fix', () => {
+    expect(serverErrorText(cmsFailure("The user don't have authority to execute the task: ha_add_nodes"), KO))
+      .toBe('CMS 작업이 실패했습니다. (이 CMS 계정에는 이 작업(ha_add_nodes) 권한이 없습니다. admin 권한 계정으로 로그인하세요)');
+    // A cause first, CMS's text after it, in either language.
+    const notSet = 'CUBRID is not set for the manager, or its path has characters this feature does not support';
+    expect(serverErrorText(cmsFailure(notSet), KO)).toBe(`CMS의 CUBRID 경로가 없거나 지원하지 않는 글자가 있음 (${notSet})`);
+    expect(serverErrorText(cmsFailure(notSet), EN)).toBe(`CMS's CUBRID path is not set, or has characters this feature does not support (${notSet})`);
+    const running = 'the job is still running: 0f3a (cancel it and wait for its end first)';
+    expect(serverErrorText(cmsFailure(running), KO)).toBe(`작업이 아직 실행 중임 (${running})`);
+    expect(serverErrorText(cmsFailure('cannot write the job file: No space left on device'), KO))
+      .toBe('작업 파일을 쓰지 못함 (cannot write the job file: No space left on device)');
+    expect(serverErrorText(cmsFailure('invalid or missing new_nodes (at least one)'), KO)).toBe('새 노드가 없음 (invalid or missing new_nodes (at least one))');
+    expect(serverErrorText(cmsFailure('invalid or missing new_nodes[0].os_password'), KO)).toBe('노드 목록 값이 잘못되었거나 없음 (invalid or missing new_nodes[0].os_password)');
+    expect(serverErrorText(cmsFailure('invalid nx1 (listed twice)'), EN)).toBe('The same node is listed twice: nx1 (invalid nx1 (listed twice))');
+    expect(serverErrorText(cmsFailure('invalid uuid or offset'), KO)).toBe('작업 번호나 로그 위치 값이 잘못됨 (invalid uuid or offset)');
+    expect(serverErrorText(cmsFailure('invalid abandon_nodes: nx1 is not a node of job 0f3a'), KO)).toBe('이 작업의 노드가 아님: nx1 (invalid abandon_nodes: nx1 is not a node of job 0f3a)');
+    expect(serverErrorText(cmsFailure('cannot start /opt/cubrid/share/cms/ha_watch.sh: Permission denied'), KO))
+      .toBe('작업 스크립트를 시작하지 못함 (cannot start /opt/cubrid/share/cms/ha_watch.sh: Permission denied)');
   });
 
   it('keeps CMS text it does not know as CMS sent it', () => {

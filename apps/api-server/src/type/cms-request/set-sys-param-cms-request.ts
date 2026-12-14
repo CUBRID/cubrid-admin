@@ -7,6 +7,8 @@ import { BaseCmsRequest } from './base-cms-request';
  * @since 1.0.0
  */
 export type SetSysParamCmsRequest = BaseCmsRequest & {
+  /** An ended HA job's group lock line CMS passes over (HaService.withHaJobLock). */
+  ignore_ha_job?: string;
   /**
    * Configuration file name
    *
