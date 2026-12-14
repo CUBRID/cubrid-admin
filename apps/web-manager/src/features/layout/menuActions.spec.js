@@ -84,6 +84,8 @@ describe('runMenuAction', () => {
     [MENU_ACTIONS.editCubridConfig, 'layout/openTab', 'edit_config:h1:cubridconf'],
     [MENU_ACTIONS.editBrokerConfig, 'layout/openTab', 'broker_config:h1'],
     [MENU_ACTIONS.editCmConfig, 'layout/openTab', 'edit_config:h1:cmconf'],
+    [MENU_ACTIONS.editHaConfig, 'layout/openTab', 'edit_config:h1:haconf'],
+    [MENU_ACTIONS.editDatabasesTxt, 'layout/openTab', 'edit_config:h1:databases'],
     [MENU_ACTIONS.serverVersion, 'host/openServerVersionModal', 'h1'],
     [MENU_ACTIONS.about, 'appBar/setAboutCubrid', true],
   ])('%s dispatches %s', (id, type, payload) => {

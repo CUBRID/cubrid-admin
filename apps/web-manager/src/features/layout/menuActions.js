@@ -27,6 +27,8 @@ export const MENU_ACTIONS = Object.freeze({
   editCubridConfig: 'edit-cubrid-config',
   editBrokerConfig: 'edit-broker-config',
   editCmConfig: 'edit-cm-config',
+  editHaConfig: 'edit-ha-config',
+  editDatabasesTxt: 'edit-databases-txt',
   checkForUpdates: 'check-for-updates',
   serverVersion: 'server-version',
   about: 'about',
@@ -94,6 +96,8 @@ export function getMenuActionEnabled({ selectedHostUid, highlightedHostUid, auth
     [MENU_ACTIONS.editCubridConfig]: true,
     [MENU_ACTIONS.editBrokerConfig]: true,
     [MENU_ACTIONS.editCmConfig]: true,
+    [MENU_ACTIONS.editHaConfig]: true,
+    [MENU_ACTIONS.editDatabasesTxt]: true,
     [MENU_ACTIONS.checkForUpdates]: true,
     // Read from the host's CMS, so only for a connected host, and not while
     // it waits to reconnect.
@@ -173,6 +177,12 @@ export function runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHo
       return true;
     case MENU_ACTIONS.editCmConfig:
       openHostTab(dispatch, CM, selectedHostUid, `edit_config:${selectedHostUid}:cmconf`);
+      return true;
+    case MENU_ACTIONS.editHaConfig:
+      openHostTab(dispatch, CM, selectedHostUid, `edit_config:${selectedHostUid}:haconf`);
+      return true;
+    case MENU_ACTIONS.editDatabasesTxt:
+      openHostTab(dispatch, CM, selectedHostUid, `edit_config:${selectedHostUid}:databases`);
       return true;
     case MENU_ACTIONS.checkForUpdates:
       dispatch(openUpdateCheck({ source: 'manual' }));
