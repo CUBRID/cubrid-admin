@@ -143,6 +143,7 @@ export default function HeaderMenu({ folded = false }) {
           icon="manage_accounts"
           label={CM.userAdministration}
           onClick={openUserAdministration}
+          {...offWhileRunning}
         />
       )}
       <MenuDivider />
