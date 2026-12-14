@@ -51,6 +51,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/add-nodes/check-connection
    */
+  @SkipActionLog()
   @Post('add-nodes/check-connection')
   async checkSshConnection(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaSshCheckDto) {
     this.logger.log(`HA node add POC: ssh check from host ${hostUid}`);
@@ -62,6 +63,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/add-nodes/start
    */
+  @LogAction('ha.add_nodes')
   @Post('add-nodes/start')
   async addNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesDto) {
     this.logger.log(`HA node add POC: ${body.action} on host ${hostUid}`);
@@ -73,6 +75,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/add-nodes/jobs
    */
+  @SkipActionLog()
   @Post('add-nodes/jobs')
   async addNodesJobs(@Request() req, @Param('hostUid') hostUid: string) {
     return await this.haService.addNodesJobs(req.user.sub, hostUid);
@@ -83,6 +86,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/add-nodes/held
    */
+  @SkipActionLog()
   @Post('add-nodes/held')
   async heldJobs(@Request() req, @Param('hostUid') hostUid: string) {
     return await this.haService.heldJobs(req.user.sub, hostUid);
@@ -93,6 +97,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/add-nodes/status
    */
+  @SkipActionLog()
   @Post('add-nodes/status')
   async addNodesStatus(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     return await this.haService.addNodesStatus(req.user.sub, hostUid, body);
@@ -104,6 +109,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/add-nodes/force-unlock
    */
+  @LogAction('ha.force_unlock')
   @Post('add-nodes/force-unlock')
   async forceUnlockAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     this.logger.log(`HA node add POC: force unlock on host ${hostUid}`);
@@ -116,6 +122,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/add-nodes/force-unlock-line
    */
+  @LogAction('ha.force_unlock_line')
   @Post('add-nodes/force-unlock-line')
   async forceUnlockLineAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     this.logger.log(`HA node add POC: force unlock line on host ${hostUid}`);
@@ -127,6 +134,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/add-nodes/cancel
    */
+  @LogAction('ha.cancel_add_nodes')
   @Post('add-nodes/cancel')
   async cancelAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     this.logger.log(`HA node add POC: cancel on host ${hostUid}`);
@@ -138,6 +146,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/add-nodes/rollback
    */
+  @LogAction('ha.rollback_add_nodes')
   @Post('add-nodes/rollback')
   async rollbackAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesRollbackDto) {
     this.logger.log(`HA node add POC: rollback on host ${hostUid}`);
@@ -149,6 +158,7 @@ export class HaController {
    *
    * @route POST /:hostUid/ha/add-nodes/cleanup
    */
+  @LogAction('ha.cleanup_add_nodes')
   @Post('add-nodes/cleanup')
   async cleanupAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesCleanupDto) {
     this.logger.log(`HA node add POC: cleanup on host ${hostUid}`);

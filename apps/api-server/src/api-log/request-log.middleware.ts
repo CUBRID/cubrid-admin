@@ -29,6 +29,8 @@ const TARGET_FROM_BODY: Record<string, string> = {
 const ACTION_FROM_BODY: Record<string, (body: Record<string, unknown>) => string | undefined> = {
   'admin.set_status': (b) => (b.status === 'disabled' ? 'admin.disable_account' : b.status === 'active' ? 'admin.enable_account' : undefined),
   'admin.set_role': (b) => (b.role === 'admin' ? 'admin.grant_admin' : b.role === 'user' ? 'admin.revoke_admin' : undefined),
+  'ha.add_nodes': (b) => (b.action === 'plan' ? 'ha.plan_add_nodes' : undefined),
+  'ha.apply_config': (b) => (b.action === 'plan' ? 'ha.plan_apply_config' : undefined),
 };
 const MAX_ERROR_TEXT = 300;
 const MAX_PATH = 512;
