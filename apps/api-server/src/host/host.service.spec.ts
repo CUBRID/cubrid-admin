@@ -106,6 +106,63 @@ describe('HostService', () => {
     });
   });
 
+  describe('group names', () => {
+    async function refusal(promise: Promise<unknown>) {
+      const err = await promise.then(
+        () => undefined,
+        (e) => e
+      );
+      expect(err).toBeInstanceOf(HostError);
+      expect(err.code).toBe(HostErrorCode.INVALID_FORMAT);
+      expect(err.toProblemDetails().status).toBe(400);
+      return err;
+    }
+
+    beforeEach(() => {
+      user.host_groups!['g-prod'] = { name: 'Production', hosts: {} };
+      user.host_groups!['g-dev'] = { name: 'Dev', hosts: {} };
+    });
+
+    it('createHostGroup refuses another group\'s name, without case or outer spaces', async () => {
+      const err = await refusal(service.createHostGroup('u1', '  production '));
+      expect(err.additionalData).toEqual({
+        field: 'name',
+        reason: 'DUPLICATED_GROUP_NAME',
+        groupName: 'production',
+        message: 'A group named "production" already exists.',
+      });
+      expect(Object.keys(user.host_groups!)).toHaveLength(3);
+    });
+
+    it('createHostGroup refuses "Ungrouped" in any case', async () => {
+      const err = await refusal(service.createHostGroup('u1', 'ungrouped'));
+      expect(err.additionalData).toEqual({
+        field: 'name',
+        reason: 'RESERVED_GROUP_NAME',
+        groupName: 'ungrouped',
+        message: '"ungrouped" cannot be used as a group name — "Ungrouped" is reserved.',
+      });
+    });
+
+    it('updateHostGroup refuses another group\'s name or "Ungrouped", and keeps the old name', async () => {
+      const dup = await refusal(service.updateHostGroup('u1', 'g-dev', { name: 'PRODUCTION' }));
+      expect(dup.additionalData).toMatchObject({ field: 'name', reason: 'DUPLICATED_GROUP_NAME', groupName: 'PRODUCTION' });
+      const reserved = await refusal(service.updateHostGroup('u1', 'g-dev', { name: ' Ungrouped ' }));
+      expect(reserved.additionalData).toMatchObject({ field: 'name', reason: 'RESERVED_GROUP_NAME', groupName: 'Ungrouped' });
+      expect(user.host_groups!['g-dev'].name).toBe('Dev');
+    });
+
+    it('updateHostGroup lets a group keep its own name in another case', async () => {
+      const groups = await service.updateHostGroup('u1', 'g-prod', { name: 'production' });
+      expect(groups['g-prod'].name).toBe('production');
+    });
+
+    it('createHostGroup still takes a new name', async () => {
+      const groups = await service.createHostGroup('u1', 'Staging');
+      expect(Object.values(groups).map((g) => g.name)).toContain('Staging');
+    });
+  });
+
   describe('updateHost and the stored CMS session', () => {
     const saved = () => getHost(user, 'host-a') as HostInfo;
 

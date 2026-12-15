@@ -1,5 +1,14 @@
 import { User } from '@type/index';
-import { moveHostToGroup, findHostRef, isValidGroupNameStart, toSafeHost } from './host-group.util';
+import {
+  moveHostToGroup,
+  findHostRef,
+  isValidGroupNameStart,
+  toSafeHost,
+  findGroupNameConflict,
+  createEmptyGroup,
+  updateGroup,
+  UNGROUPED_GROUP_ID,
+} from './host-group.util';
 
 function makeUser(groups: User['host_groups']): User {
   return { host_groups: groups } as User;
@@ -117,6 +126,52 @@ describe('isValidGroupNameStart', () => {
     expect(isValidGroupNameStart('Production')).toBe(true);
     expect(isValidGroupNameStart('1st-floor')).toBe(true);
     expect(isValidGroupNameStart('운영 클러스터')).toBe(true);
+  });
+});
+
+describe('group name conflicts', () => {
+  const groups = () =>
+    makeUser({
+      [UNGROUPED_GROUP_ID]: { name: 'Ungrouped', hosts: {} },
+      'g-prod': { name: 'Production', hosts: {} },
+      'g-dev': { name: 'Dev', hosts: {} },
+    });
+
+  it('finds the reserved name and other groups\' names without case or outer spaces', () => {
+    const user = groups();
+    expect(findGroupNameConflict(user, 'Ungrouped')).toBe('RESERVED_GROUP_NAME');
+    expect(findGroupNameConflict(user, '  ungROUPED ')).toBe('RESERVED_GROUP_NAME');
+    expect(findGroupNameConflict(user, 'production')).toBe('DUPLICATED_GROUP_NAME');
+    expect(findGroupNameConflict(user, ' DEV\t')).toBe('DUPLICATED_GROUP_NAME');
+    expect(findGroupNameConflict(user, 'Staging')).toBeNull();
+    expect(findGroupNameConflict(user, 'Prod uction')).toBeNull();
+  });
+
+  it('reserves "Ungrouped" before the bucket exists', () => {
+    expect(findGroupNameConflict(makeUser({}), 'ungrouped')).toBe('RESERVED_GROUP_NAME');
+  });
+
+  it('lets the renamed group keep its own name', () => {
+    expect(findGroupNameConflict(groups(), 'PRODUCTION', 'g-prod')).toBeNull();
+    expect(findGroupNameConflict(groups(), 'dev', 'g-prod')).toBe('DUPLICATED_GROUP_NAME');
+  });
+
+  it('createEmptyGroup refuses a taken or reserved name and adds nothing', () => {
+    const user = groups();
+    expect(() => createEmptyGroup(user, ' production ')).toThrow('DUPLICATED_GROUP_NAME');
+    expect(() => createEmptyGroup(user, 'UNGROUPED')).toThrow('RESERVED_GROUP_NAME');
+    expect(Object.keys(user.host_groups!)).toHaveLength(3);
+    const id = createEmptyGroup(user, 'Staging');
+    expect(user.host_groups![id].name).toBe('Staging');
+  });
+
+  it('updateGroup refuses a taken or reserved name, and allows a case change of its own name', () => {
+    const user = groups();
+    expect(() => updateGroup(user, 'g-dev', { name: 'production' })).toThrow('DUPLICATED_GROUP_NAME');
+    expect(() => updateGroup(user, 'g-dev', { name: ' Ungrouped' })).toThrow('RESERVED_GROUP_NAME');
+    expect(user.host_groups!['g-dev'].name).toBe('Dev');
+    expect(updateGroup(user, 'g-dev', { name: 'DEV' })).toBe(true);
+    expect(user.host_groups!['g-dev'].name).toBe('DEV');
   });
 });
 

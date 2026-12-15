@@ -17,7 +17,9 @@ import {
   ensureUngroupedGroup,
   findDuplicateAlias,
   findDuplicateHost,
+  findGroupNameConflict,
   findHostRef,
+  GroupNameConflict,
   getHost,
   isValidGroupNameStart,
   MAX_HOST_ALIAS_LENGTH,
@@ -27,9 +29,18 @@ import {
   toSafeHost,
   updateGroup,
   UNGROUPED_GROUP_ID,
+  UNGROUPED_GROUP_NAME,
 } from './host-group.util';
 
 export type AddHostPayload = AddHostRequest & { groupId?: string };
+
+/** The 400 for a group name that is reserved or another group's (findGroupNameConflict). */
+function groupNameConflictError(conflict: GroupNameConflict, groupName: string): HostError {
+  const message = conflict === 'RESERVED_GROUP_NAME'
+    ? `"${groupName}" cannot be used as a group name — "${UNGROUPED_GROUP_NAME}" is reserved.`
+    : `A group named "${groupName}" already exists.`;
+  return HostError.InvalidFormat({ field: 'name', reason: conflict, groupName, message });
+}
 
 /**
  * updateHost's checks: the host exists, the alias is valid and unused, and no
@@ -167,6 +178,10 @@ export class HostService {
       if (!isValidGroupNameStart(trimmed)) {
         throw HostError.InvalidFormat({ field: 'name', reason: 'GROUP_NAME_INVALID_START', groupName: trimmed, message: `"${trimmed}" is not a valid group name — it must start with a letter or digit.` });
       }
+      const conflict = findGroupNameConflict(user, trimmed);
+      if (conflict) {
+        throw groupNameConflictError(conflict, trimmed);
+      }
       createEmptyGroup(user, trimmed);
       return user;
     });
@@ -195,6 +210,9 @@ export class HostService {
         }
         if (code === 'DEFAULT_HOST_NOT_IN_GROUP') {
           throw HostError.InvalidFormat({ field: 'defaultHostUid', reason: 'DEFAULT_HOST_NOT_IN_GROUP', message: 'The default host must already be a member of this group.' });
+        }
+        if (code === 'RESERVED_GROUP_NAME' || code === 'DUPLICATED_GROUP_NAME') {
+          throw groupNameConflictError(code, String(patch.name ?? '').trim());
         }
         if (code === 'CANNOT_RENAME_UNGROUPED') {
           throw HostError.InvalidFormat({ field: 'name', reason: 'CANNOT_RENAME_UNGROUPED', message: 'The "Ungrouped" bucket cannot be renamed.' });
