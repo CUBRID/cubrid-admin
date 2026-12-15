@@ -3,7 +3,9 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Icon } from '../../../../components/ds/foundation/Icon';
 import { useCM } from '../../../../constants/useCM';
 
-export default function SidebarEmptyState() {
+// No props: no host selected. `title`, `message`, `icon` and `action` (shown
+// in place of the pointer to the host list) give another empty state.
+export default function SidebarEmptyState({ title, message, icon = 'dns', action }) {
   const CM = useCM();
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-6 text-center relative overflow-hidden animate-in fade-in duration-500 select-none">
@@ -26,7 +28,7 @@ export default function SidebarEmptyState() {
 
           {/* Central icon box */}
           <div className="w-12 h-12 rounded-xl bg-slate-50 dark:bg-white/4 border border-slate-200 dark:border-white/8 flex items-center justify-center shadow-xs">
-            <Icon name="dns" weight={300} size="23px" className="text-slate-400 dark:text-slate-500" />
+            <Icon name={icon} weight={300} size="23px" className="text-slate-400 dark:text-slate-500" />
           </div>
 
           {/* Satellite dots */}
@@ -40,22 +42,24 @@ export default function SidebarEmptyState() {
         <div className="space-y-1.5 max-w-[240px]">
 
           <Typography variant="h6" className="text-13 font-black text-slate-800 dark:text-slate-200 uppercase tracking-[0.2em] leading-none whitespace-nowrap">
-            {CM.noHostSelectedTitle}
+            {title ?? CM.noHostSelectedTitle}
           </Typography>
 
 
           <Typography variant="p" className="text-13 leading-relaxed text-slate-400 dark:text-slate-600 font-medium">
-            {CM.selectServerFromList}
+            {message ?? CM.selectServerFromList}
           </Typography>
         </div>
 
         {/* Hint badge */}
-        <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 dark:bg-white/4 border border-slate-200 dark:border-white/6">
-          <Icon name="arrow_upward" size="13px" weight={400} className="text-slate-400" />
-          <Typography variant="span" className="text-12 text-slate-400 font-semibold tracking-wide">
-            {CM.serverListAbove}
-          </Typography>
-        </div>
+        {action ?? (
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 dark:bg-white/4 border border-slate-200 dark:border-white/6">
+            <Icon name="arrow_upward" size="13px" weight={400} className="text-slate-400" />
+            <Typography variant="span" className="text-12 text-slate-400 font-semibold tracking-wide">
+              {CM.serverListAbove}
+            </Typography>
+          </div>
+        )}
 
       </div>
     </div>
