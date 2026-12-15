@@ -137,8 +137,8 @@ export default function CopyDatabaseModal() {
         databaseApi.getVolumeInfo(selectedHostUid, selectedDatabase)
           .then((res) => {
             if (cancelled) return;
-            const freeMB = res?.freespace != null ? `${res.freespace} (MiB)` : '-';
-            const sizeMB = res?.dbsize != null ? `${Math.round(res.dbsize / (1024 * 1024))} (MiB)` : '-';
+            const freeMB = res?.freespace != null ? `${res.freespace} (M)` : '-';
+            const sizeMB = res?.dbsize != null ? `${Math.round(res.dbsize / (1024 * 1024))} (M)` : '-';
             setDiskInfo({ freeSpace: freeMB, dbSize: sizeMB });
 
             const logVol = (res?.spaceinfo || []).find(s => s?.type?.toLowerCase() === 'active_log');

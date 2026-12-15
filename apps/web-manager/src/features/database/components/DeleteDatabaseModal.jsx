@@ -101,7 +101,10 @@ export default function DeleteDatabaseModal() {
                 sizeMB: item?.totalpage
                   ? ((parseInt(item.totalpage) * pageSize) / (1024 * 1024)).toFixed(1)
                   : '—',
-                free: item?.freepage ?? '—',
+                // Free pages as a size like the volume's (log volumes have none: blank from CMS).
+                free: String(item?.freepage ?? '').trim() !== ''
+                  ? `${((parseInt(item.freepage) * pageSize) / (1024 * 1024)).toFixed(1)} M`
+                  : '—',
               }))
             );
           }
@@ -304,7 +307,7 @@ export default function DeleteDatabaseModal() {
                       {v.type}
                     </span>
                     <div className="shrink-0 text-right min-w-[60px]">
-                      <p className="text-13 font-mono font-bold text-slate-700 dark:text-slate-200 leading-none tabular-nums">{v.sizeMB} MiB</p>
+                      <p className="text-13 font-mono font-bold text-slate-700 dark:text-slate-200 leading-none tabular-nums">{v.sizeMB} M</p>
                       <p className="text-11 text-slate-400 font-medium tabular-nums">{CM.freeSpaceLabel(v.free)}</p>
                     </div>
                   </div>

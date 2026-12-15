@@ -65,7 +65,7 @@ describe('SystemStatusSection', () => {
       disk: { total: 1024 * 1024 * 1024, used: 512 * 1024 * 1024, pct: 50, names: ['/'] },
     });
     const text = nowRow().textContent;
-    expect(text).toContain('512 MiB / 1 GiB (50.0%)');
+    expect(text).toContain('512 M / 1 G (50.0%)');
     expect(text).toContain(CM.diskRootFilesystem);
     expect(text).toContain('12.5%');
     // TPS and QPS with one decimal, as the other dashboards show them.

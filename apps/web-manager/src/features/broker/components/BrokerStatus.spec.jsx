@@ -254,7 +254,7 @@ describe('BrokerStatus application server table', () => {
     expect(headers()).toEqual([CM.idLabel, CM.pid, CM.qps, CM.lqs, CM.memory, CM.status, CM.database]);
     // CMS sends as_port on Windows only; without it there is no PORT column.
     expect(headers()).not.toContain(CM.port);
-    expect(container.textContent).toContain('20.0 MiB');
+    expect(container.textContent).toContain('20.0 M');
 
     now += 2000;
     brokerApi.getBrokerStatus.mockResolvedValue({ ...statusResponse(), asinfo: [asRow({ as_num_query: '120', as_num_tran: '54', as_long_query: '10' })] });
