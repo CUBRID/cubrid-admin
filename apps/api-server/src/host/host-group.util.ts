@@ -16,6 +16,9 @@ export type HostRef = {
  */
 export const UNGROUPED_GROUP_ID = '__ungrouped__';
 
+/** Display name of the reserved bucket (UNGROUPED_GROUP_ID); no group may take it. */
+export const UNGROUPED_GROUP_NAME = 'Ungrouped';
+
 /** Host alias is a free-form webmanager-only label (unlike DB/user names, it
  * has no engine-imposed identifier limit), so it needs its own cap to stop
  * pathologically long values from overflowing the sidebar/menus. */
@@ -25,7 +28,7 @@ export const MAX_HOST_ALIAS_LENGTH = 100;
 export function ensureUngroupedGroup(user: User): HostGroupInfo {
   const groups = ensureHostGroupsWritable(user);
   if (!groups[UNGROUPED_GROUP_ID]) {
-    groups[UNGROUPED_GROUP_ID] = { name: 'Ungrouped', hosts: {} };
+    groups[UNGROUPED_GROUP_ID] = { name: UNGROUPED_GROUP_NAME, hosts: {} };
   }
   return groups[UNGROUPED_GROUP_ID];
 }
@@ -178,7 +181,7 @@ export function sanitizeHostGroups(user: User): SafeHostGroupsMap {
   }
   // Always show the ungrouped bucket, even before any host has ever landed there.
   if (!out[UNGROUPED_GROUP_ID]) {
-    out[UNGROUPED_GROUP_ID] = { name: 'Ungrouped', hosts: {} };
+    out[UNGROUPED_GROUP_ID] = { name: UNGROUPED_GROUP_NAME, hosts: {} };
   }
   return out;
 }
@@ -195,9 +198,36 @@ export function isValidGroupNameStart(name: string): boolean {
   return /^[\p{L}\p{N}]/u.test(name);
 }
 
+export type GroupNameConflict = 'RESERVED_GROUP_NAME' | 'DUPLICATED_GROUP_NAME';
+
+/**
+ * Why `name` cannot name a group of `user`, or null when it can: it is the
+ * reserved bucket's name, or another group's name. Names compare without
+ * case or leading/trailing spaces. `excludeGroupId` is the group being
+ * renamed, which may keep its own name.
+ */
+export function findGroupNameConflict(
+  user: User,
+  name: string,
+  excludeGroupId?: string
+): GroupNameConflict | null {
+  const key = (value: string | undefined) => String(value ?? '').trim().toLowerCase();
+  const wanted = key(name);
+  if (wanted === key(UNGROUPED_GROUP_NAME)) return 'RESERVED_GROUP_NAME';
+  for (const [groupId, group] of Object.entries(readHostGroups(user))) {
+    if (groupId === excludeGroupId || groupId === UNGROUPED_GROUP_ID) continue;
+    if (key(group.name) === wanted) return 'DUPLICATED_GROUP_NAME';
+  }
+  return null;
+}
+
 export function createEmptyGroup(user: User, name: string): string {
   const groupId = uuidv4();
   const trimmed = (name ?? '').trim();
+  const conflict = findGroupNameConflict(user, trimmed || 'Group');
+  if (conflict) {
+    throw new Error(conflict);
+  }
   ensureHostGroupsWritable(user)[groupId] = {
     name: trimmed || 'Group',
     createdAt: new Date().toISOString(),
@@ -232,6 +262,10 @@ export function updateGroup(
     }
     if (!isValidGroupNameStart(trimmed)) {
       throw new Error('GROUP_NAME_INVALID_START');
+    }
+    const conflict = findGroupNameConflict(user, trimmed, groupId);
+    if (conflict) {
+      throw new Error(conflict);
     }
     group.name = trimmed;
   }

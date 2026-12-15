@@ -1991,6 +1991,8 @@ export const CM_KO = {
     'resource/invalid_format:BLANK_GROUP_NAME_NOT_ALLOWED': '그룹 이름을 입력하세요.',
     'resource/invalid_format:GROUP_NAME_INVALID_START': (d) => `"${d.groupName}"은(는) 그룹 이름으로 쓸 수 없습니다. 영문자나 숫자로 시작해야 합니다.`,
     'resource/invalid_format:DEFAULT_HOST_NOT_IN_GROUP': '기본 호스트는 이 그룹에 속한 호스트여야 합니다.',
+    'resource/invalid_format:DUPLICATED_GROUP_NAME': (d) => `"${d.groupName}"은(는) 다른 그룹이 이미 쓰는 이름입니다. 다른 이름을 고르세요.`,
+    'resource/invalid_format:RESERVED_GROUP_NAME': (d) => `"${d.groupName}"은(는) "미분류" 그룹의 이름이라 쓸 수 없습니다. 다른 이름을 고르세요.`,
     'resource/invalid_format:CANNOT_RENAME_UNGROUPED': '"미분류"의 이름은 바꿀 수 없습니다.',
     'resource/invalid_format:CANNOT_DELETE_UNGROUPED': '"미분류"는 삭제할 수 없습니다.',
     'resource/duplicated_host': '이미 등록된 호스트입니다.',
