@@ -1,0 +1,25 @@
+import { useCallback } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { haRunResumed, openHaAddNodes } from '../../haAddNodesSlice';
+
+// How each kind of job is opened: going on, its window shows it (and locks); stopped, the window of its host
+// lists it with the other unfinished runs.
+export const HA_JOB_OPENERS = {
+  ha_add_nodes: (live, hostUid, uuid) => (live ? haRunResumed({ hostUid, uuid }) : openHaAddNodes(hostUid)),
+};
+
+/**
+ * The way to open the job that holds a group (lock_owner: { hostUid } from NCA's guard, or { host } from
+ * CMS, matched to one of this user's hosts by address or name), or null when it cannot be opened here.
+ */
+export function useHaJobOpener(openers = HA_JOB_OPENERS) {
+  const dispatch = useDispatch();
+  const hosts = useSelector((state) => state.host.hosts);
+  return useCallback((owner) => {
+    if (!owner?.uuid || !openers[owner.task]) return null;
+    const list = hosts ?? [];
+    const host = list.find((h) => h.uid === owner.hostUid) ?? list.find((h) => owner.host && (h.address === owner.host || h.alias === owner.host));
+    if (!host) return null;
+    return () => dispatch(openers[owner.task](owner.status === 'running', host.uid, owner.uuid));
+  }, [dispatch, hosts, openers]);
+}

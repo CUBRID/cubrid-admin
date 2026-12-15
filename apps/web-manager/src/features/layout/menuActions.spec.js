@@ -151,6 +151,13 @@ describe('switch workspace guard', () => {
   });
 });
 
+const switchWorkspaceWhileRunning = () => {
+  const dispatch = vi.fn();
+  const navigate = vi.fn();
+  runMenuAction(MENU_ACTIONS.switchWorkspace, { dispatch, CM, selectedHostUid: 'h1', navigate, dirtyTabs: [], anyModalOpen: false, haRunning: true });
+  return { navigated: navigate.mock.calls.length > 0, dispatched: dispatch.mock.calls.length > 0 };
+};
+
 describe('export and import workspace', () => {
   const runWith = (id, extra) => {
     const dispatch = vi.fn();
@@ -170,6 +177,14 @@ describe('export and import workspace', () => {
     const { navigate, dispatch } = runWith(MENU_ACTIONS.importWorkspace, { dirtyTabs: ['edit_config:h1:cubridconf'] });
     expect(navigate).not.toHaveBeenCalled();
     expect(dispatch).toHaveBeenCalledWith({ type: 'layout/askWorkspaceSwitch', payload: 'import' });
+  });
+
+  it('neither switches nor imports while an HA node add runs (its wizard would be dropped), but exports', () => {
+    expect(switchWorkspaceWhileRunning()).toEqual({ navigated: false, dispatched: false });
+    const imp = runWith(MENU_ACTIONS.importWorkspace, { haRunning: true });
+    expect(imp.navigate).not.toHaveBeenCalled();
+    expect(imp.dispatch).not.toHaveBeenCalled();
+    expect(runWith(MENU_ACTIONS.exportWorkspace, { haRunning: true }).dispatch).toHaveBeenCalledWith({ type: 'layout/openWorkspaceExport' });
   });
 
   it('does neither while a modal is open, and both are on only with the dashboard', () => {

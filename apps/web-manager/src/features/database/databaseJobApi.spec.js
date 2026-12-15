@@ -69,4 +69,17 @@ describe('job status in the UI language', () => {
     expect(job.error.cmsTask).toBe('backupdb');
     expect(job.warnings).toEqual(['데이터베이스 "olddb"을(를) 삭제했지만 cubrid.conf를 고치지 못했습니다. [service] server에서 "olddb"을(를) 빼고 [@olddb] 구역을 직접 지우세요.']);
   });
+
+  it('words a create, delete, rename or copy refused while an HA job holds the node, with the way out', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'ko');
+    vi.spyOn(apiClient, 'get').mockResolvedValue({
+      jobId: 'job-2', jobStatus: 'failed', finishedAt: 1,
+      error: {
+        message: 'An HA job holds this node (release it with Force unlock): ha_add_nodes j1 (fail)', code: 'LOCK_ALREADY_HELD',
+        type: '/errors/lock/lock_already_held', reason: 'HA_JOB', haJob: { uuid: 'j1', task: 'ha_add_nodes', status: 'fail', host: '' },
+      },
+    });
+    const job = await databaseJobApi.getJob('job-2');
+    expect(job.error.message).toContain('잠금 강제 해제로 풂');
+  });
 });

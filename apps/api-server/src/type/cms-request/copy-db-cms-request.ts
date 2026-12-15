@@ -13,6 +13,8 @@ export type CopyDbVolumeItem = Record<string, string>;
  */
 export type CopyDbCmsRequest = BaseCmsRequest & {
   task: 'copydb';
+  /** An ended HA job's group lock line CMS passes over (HaService.withHaJobLock). */
+  ignore_ha_job?: string;
   srcdbname: string;
   destdbname: string;
   destdbpath: string;
