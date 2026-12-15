@@ -85,6 +85,8 @@ export class AppError extends Error {
     const allowedFields = [
       'missingFields',
       'dbname',
+      // The database's login was forgotten because CMS said the database refused it (noteDbAuthFailure).
+      'dbLoginCleared',
       'bname',
       'confname',
       'parameter',

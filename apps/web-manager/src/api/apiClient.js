@@ -933,6 +933,22 @@ apiClient.interceptors.response.use(
     // logged out, the next database action fails here even though nothing
     // the user did here looks like a logout. Bring the UI in line with that:
     // this db is not logged in, whatever the tree's padlock still shows.
+    // A database action the database refused for its login (wrong password or user): the server forgot that
+    // login (dbLoginCleared), so the tree shows the database as not logged in instead of a stale padlock.
+    if (apiData?.data?.dbLoginCleared || apiData?.dbLoginCleared) {
+      const hostUid = getHostUidFromUrl(requestUrl);
+      const dbname = apiData?.data?.dbname || apiData?.dbname;
+      if (hostUid && dbname) {
+        try {
+          const { store } = await import('../app/store');
+          store.dispatch(databaseActions.clearDatabaseLogin({ hostUid, dbname }));
+        } catch (e) {
+          console.error('Failed to dispatch clearDatabaseLogin:', e);
+        }
+      }
+      return Promise.reject(error);
+    }
+
     if (statusCode === 400 && (apiData?.data?.code || apiData?.code) === 'MISSING_DB_CREDENTIALS') {
       const hostUid = getHostUidFromUrl(requestUrl);
       const dbname = apiData?.data?.dbname || apiData?.dbname;

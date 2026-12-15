@@ -10,7 +10,8 @@ import {
 } from '@common';
 import { HostService } from '@host';
 import { getHost } from '@host/host-group.util';
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { onDbAuthFailure } from '@common/db-auth-failure';
 import { UserRepositoryService } from '@repository';
 import { DBAuthResolver } from '@util';
 import { ValidationError } from '@error/validation/validation-error';
@@ -49,7 +50,7 @@ const DBMT_LOGIN_TTL_MS = 2 * 60 * 60 * 1000;
  * @since 1.0.0
  */
 @Injectable()
-export class DatabaseUserService extends BaseService {
+export class DatabaseUserService extends BaseService implements OnModuleDestroy {
   // In-memory only, keyed by "userId:hostUid:dbname". CMS's own conlist
   // (populated by dbmtuserlogin) has no expiry and is keyed by our outbound
   // ip:port, not by any session we control — we can't ask CMS "is this still
@@ -70,6 +71,21 @@ export class DatabaseUserService extends BaseService {
     protected readonly hostService: HostService
   ) {
     super(hostService, cmsClient);
+    // A CMS answer that the database refused the login: the login is gone, whatever this cache believed.
+    this.stopDbAuthFailures = onDbAuthFailure((userId, hostUid, dbname) => this.forgetDbLogin(userId, hostUid, dbname));
+  }
+
+  private readonly stopDbAuthFailures: () => void;
+
+  onModuleDestroy(): void {
+    this.stopDbAuthFailures();
+  }
+
+  /** Forgets ensureDbLogin's belief that this database is logged in (its profile stays). */
+  forgetDbLogin(userId: string, hostUid: string, dbname: string): void {
+    const key = `${userId}:${hostUid}:${dbname}`;
+    this.dbLoginCache.delete(key);
+    this.pendingRelogins.delete(key);
   }
 
   /**

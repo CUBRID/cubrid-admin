@@ -83,6 +83,26 @@ describe('DatabaseUserService', () => {
     expect(service).toBeDefined();
   });
 
+  describe('a database that refuses the login', () => {
+    it('forgets the login when CMS says the password is wrong, and says so in the error', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({ task: 'userinfo', status: 'failure', note: 'Incorrect or missing password.' });
+
+      const err = await service.getDatabaseUsers(mockUserId, mockHostUid, 'demodb').catch((e) => e);
+      expect(err.toProblemDetails()).toMatchObject({ dbname: 'demodb', dbLoginCleared: true });
+      expect(loginCache().has(`${mockUserId}:${mockHostUid}:demodb`)).toBe(false);
+      // The next action asks for a login instead of trusting the old one.
+      await expect(service.ensureDbLogin(mockUserId, mockHostUid, 'demodb')).rejects.toMatchObject({ code: 'MISSING_DB_CREDENTIALS' });
+    });
+
+    it('keeps the login on any other failure', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({ task: 'userinfo', status: 'failure', note: 'Database is not running' });
+
+      const err = await service.getDatabaseUsers(mockUserId, mockHostUid, 'demodb').catch((e) => e);
+      expect(err.toProblemDetails()).not.toHaveProperty('dbLoginCleared');
+      expect(loginCache().has(`${mockUserId}:${mockHostUid}:demodb`)).toBe(true);
+    });
+  });
+
   describe('getDatabaseUsers', () => {
     it('should send userinfo task and return dbname and user list', async () => {
       const mockResponse = {

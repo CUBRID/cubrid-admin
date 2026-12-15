@@ -7,6 +7,7 @@ import { BaseCmsRequest } from '@type/cms-request/base-cms-request';
 import { formatAuditLog, hostConfigKey, withHostConfigQueue } from '@util';
 import { getLongJobCmsTimeoutMs } from '../cms-job/cms-job.constants';
 import { pollCmsAsyncJob } from './poll-cms-async-job';
+import { noteDbAuthFailure } from './db-auth-failure';
 
 /**
  * Base service class for CMS API communication.
@@ -33,6 +34,18 @@ export abstract class BaseService {
   protected async withHostConfigMutex<T>(userId: string, hostUid: string, fn: () => Promise<T>): Promise<T> {
     const host = await this.hostService.findHostInternal(userId, hostUid);
     return withHostConfigQueue(hostConfigKey(host), fn);
+  }
+
+  /**
+   * CMS's status check; a failure that is the database refusing the login also forgets that login
+   * (noteDbAuthFailure), so the database shows as not logged in instead of a stale "logged in".
+   */
+  private checkCmsStatus(userId: string, hostUid: string, request: object, response: unknown): void {
+    try {
+      checkCmsStatusError(response);
+    } catch (err) {
+      throw noteDbAuthFailure(err, userId, hostUid, request as { dbname?: unknown });
+    }
   }
 
   /**
@@ -98,7 +111,7 @@ export abstract class BaseService {
     );
 
     checkCmsTokenError(response);
-    checkCmsStatusError(response);
+    this.checkCmsStatus(userId, hostUid, cmsRequest, response);
 
     return response;
   }
@@ -160,7 +173,7 @@ export abstract class BaseService {
 
     checkCmsTokenError(response);
     if (!options?.skipStatusCheck) {
-      checkCmsStatusError(response);
+      this.checkCmsStatus(userId, hostUid, cmsRequest, response);
     }
 
     return response;
@@ -240,7 +253,7 @@ export abstract class BaseService {
 
     checkCmsTokenError(response);
     if (!options?.skipStatusCheck) {
-      checkCmsStatusError(response);
+      this.checkCmsStatus(userId, hostUid, cmsRequest, response);
     }
 
     return response as TResponse;
