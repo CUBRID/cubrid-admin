@@ -240,6 +240,21 @@ it('names the node and command an undo stopped on, says to undo again after it e
   expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
 });
 
+it('shows an undo step not tried as waiting for the next undo, apart from one that failed', async () => {
+  const job = { uuid: 'u1', job_status: 'rollback_blocked', phase: 'done', log: '', blocked_node: 'haxn', blocked_reason: 'connection_gone',
+    steps: [
+      { no: 9, stage: 'S11', id: 'new_config', title: 'Write the new node\'s HA settings', node: 'haxn', state: 'rollback_not_tried', detail: 'haxn: not tried (the connection to haxn is gone)' },
+      { no: 10, stage: 'S12', id: 'keep_old_db', title: 'Keep the old database aside', node: 'hasl1', state: 'rollback_failed', detail: 'hasl1: mv failed' },
+      { no: 11, stage: 'S13', id: 'restore', title: 'Restore', node: 'hasl2', state: 'some_new_state' },
+    ] };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  const stateOf = (text) => [...container.querySelectorAll('[data-testid="ha-job-steps"] li span')].find((s) => s.textContent === text);
+  expect(stateOf('rollback_not_tried').className).toContain('text-amber-600');
+  expect(stateOf('rollback_failed').className).toContain('text-rose-500');
+  // A state this screen does not know shows as it is, without a color.
+  expect(stateOf('some_new_state').className).not.toMatch(/text-(rose|amber|emerald)/);
+});
+
 it('words the stopped undo by why it stopped (CMS blocked_reason), and asks again for the password of the node it lost', async () => {
   mocks.rollback.mockReset();
   mocks.rollback.mockResolvedValue({ uuid: 'u1', job_status: 'running' });
