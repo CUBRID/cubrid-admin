@@ -7,6 +7,7 @@ import { databaseJobApi } from '../databaseJobApi';
 import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 import { useCM } from '../../../constants/useCM';
+import { requestErrorText } from '../../../infrastructure/errors/serverErrorText';
 
 import UnloadConfigSection from './unload/UnloadConfigSection';
 import UnloadContentSection from './unload/UnloadContentSection';
@@ -71,10 +72,13 @@ export default function UnloadDatabaseModal() {
   const [formData, setFormData] = useState(INITIAL_FORM_DATA);
   const [dynamicTables, setDynamicTables] = useState([]);
   const [isTablesLoading, setIsTablesLoading] = useState(false);
+  // Why the table list could not be read; null when it was read (even empty).
+  const [tablesError, setTablesError] = useState(null);
 
   const fetchTables = useCallback(async () => {
     if (!selectedHostUid || !selectedDatabase) return;
     setIsTablesLoading(true);
+    setTablesError(null);
     try {
       const status = activeDatabases.includes(selectedDatabase) ? 'on' : 'off';
       const res = await databaseApi.getClassInfo(selectedHostUid, selectedDatabase, status);
@@ -85,7 +89,8 @@ export default function UnloadDatabaseModal() {
         selectedTables: prev.schemaScope === 'all' ? userTables : prev.selectedTables,
       }));
     } catch (err) {
-      console.error('Failed to fetch tables:', err);
+      setDynamicTables([]);
+      setTablesError(requestErrorText(err));
     } finally {
       setIsTablesLoading(false);
     }
@@ -226,6 +231,7 @@ export default function UnloadDatabaseModal() {
     dispatch(closeUnloadDatabaseModal());
     setFormData(INITIAL_FORM_DATA);
     setDynamicTables([]);
+    setTablesError(null);
     resetAction();
   };
 
@@ -286,6 +292,8 @@ export default function UnloadDatabaseModal() {
           handleSelectAllTables={handleSelectAllTables}
           dynamicTables={dynamicTables}
           isTablesLoading={isTablesLoading}
+          tablesError={tablesError}
+          onRetryTables={fetchTables}
         />
         <UnloadAdvancedOptions formData={formData} handleInputChange={handleInputChange} numberIssues={numberIssues} />
       </div>

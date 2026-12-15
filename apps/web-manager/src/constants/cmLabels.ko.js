@@ -2746,6 +2746,7 @@ export const CM_KO = {
   dbNameRuleMsg: '이름은 1~17자의 영문자, 숫자, 밑줄(_), 하이픈(-)이어야 합니다.',
   volumesSelectedCount: (selected, total) => `볼륨 ${total}개 중 ${selected}개 선택됨`,
   noTablesAvailableMsg: '테이블이 없습니다.',
+  tableListLoadFailed: '테이블 목록을 가져오지 못했습니다.',
   suggestedHaNodesHint: '이 호스트는 HA 클러스터에 속해 있습니다. 노드를 골라 호스트 목록에 추가하세요.',
   noDatabasesFound: '데이터베이스가 없습니다',
   examplePlaceholder: (value) => `예: ${value}`,

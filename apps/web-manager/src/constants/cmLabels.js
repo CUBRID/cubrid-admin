@@ -2455,6 +2455,7 @@ export const CM = {
   dbNameRuleMsg: 'Name must be 1-17 alphanumeric, underscore or hyphen characters',
   volumesSelectedCount: (selected, total) => `${selected} of ${total} volumes selected`,
   noTablesAvailableMsg: 'No tables available.',
+  tableListLoadFailed: 'Could not load the table list.',
   suggestedHaNodesHint: 'This host is part of an HA cluster. Select a peer node to add it to your host list.',
   noDatabasesFound: 'No databases found',
   examplePlaceholder: (value) => `e.g. ${value}`,
