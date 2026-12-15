@@ -126,3 +126,21 @@ it('keeps a path the user typed when the default folder arrives later', async ()
   expect(pathOf('create-database-generic-path-input')).toBe('/custom/newdb');
   expect(pathOf('create-database-log-path-input')).toBe('/db/newdb');
 });
+
+it('lets an extra volume be Temp as well as Permanent, and names it for its type', async () => {
+  await render([]);
+  await typeName('newdb');
+  await act(async () => next().click());
+  const addBtn = [...document.body.querySelectorAll('button')].find((b) => b.textContent.trim().endsWith('Add Volume'));
+  await act(async () => addBtn.click());
+  const choice = (value) => document.body.querySelector(`[data-testid="create-database-extra-volume-type-0-${value}"]`);
+  const name = () => document.body.querySelector('[data-testid="create-database-extra-volume-size-0"]').closest('div.grid').querySelector('input').value;
+  expect(choice('data').getAttribute('aria-checked')).toBe('true');
+  expect(choice('temp').getAttribute('aria-checked')).toBe('false');
+  expect(name()).toBe('newdb_data_001');
+
+  await act(async () => choice('temp').click());
+  expect(choice('temp').getAttribute('aria-checked')).toBe('true');
+  expect(choice('data').getAttribute('aria-checked')).toBe('false');
+  expect(name()).toBe('newdb_temp_001');
+});
