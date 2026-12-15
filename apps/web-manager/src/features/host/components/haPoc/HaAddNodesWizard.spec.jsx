@@ -982,7 +982,7 @@ it('sends the host name handling and the transfer limit, and plans again with th
   }
 });
 
-it('sends the service heartbeat choice, plans again for a full restart left for later, and needs the agreement for one now', async () => {
+it('sends the service heartbeat choice, and runs the full restart the plan asks for only once agreed', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     await toSummary(haDb);
@@ -1033,25 +1033,36 @@ it('sends the service heartbeat choice, plans again for a full restart left for 
     expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-changed_after_job"]').textContent)
       .toBe('Files the job changed were changed again after it: undone only when you agree to undo over thema file was changed again');
 
-    // Later: the plan is asked again with it, and the run goes without the restart.
-    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '', plan: planOf({ ...full, chosen: false }, []) });
-    await click(container.querySelector('[data-testid="ha-full-restart-later"]'));
-    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'plan', restartLater: true, serviceHeartbeat: false });
-    await poll();
-    expect(container.querySelector('[data-testid="ha-full-restart-later-note"]')).not.toBeNull();
-    // No full restart in this run: no second interruption; the choice stays, and went with the plan.
-    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'plan', autoRollback: true });
-    expect(auto().querySelector('input').checked).toBe(true);
-    expect(auto().querySelector('[data-testid="ha-auto-rollback-group"]')).toBeNull();
-    expect(auto().querySelector('[data-testid="ha-auto-rollback-effect"]').textContent).toBe('An undo: stops the new nodes');
-    expect(button('Start').disabled).toBe(false);
+    // No choice to leave it for later: the run takes the agreed restart.
+    expect(container.querySelector('[data-testid="ha-full-restart-later"]')).toBeNull();
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });
     await click(button('Start'));
-    const run = mocks.start.mock.calls[2][1];
-    expect(run).toMatchObject({ action: 'run', restartLater: true, serviceHeartbeat: false, autoRollback: true });
-    expect(run).not.toHaveProperty('confirmFullRestart');
+    const run = mocks.start.mock.calls[1][1];
+    expect(run).toMatchObject({ action: 'run', confirmFullRestart: true, serviceHeartbeat: false, autoRollback: true });
+    expect(run).not.toHaveProperty('restartLater');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('says why a plan is refused when new host names need the full restart but HA is not started', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', error: 'restart_needed_for_names',
+      message: 'the existing nodes hamaster get new host names: they read them only when they start again, and the new node\'s first log copy needs the master to know its name; this is done with the full restart of the HA group, which needs HA started',
+      error_action: 'Run again with HA started and without restart_later, and confirm the full restart of the HA group (confirm_full_restart)', output: '', steps: [] });
+    await click(button('Get the plan'));
+    await poll();
+    const refusal = container.querySelector('[data-testid="ha-plan-refusal"]');
+    expect(refusal.textContent).toContain('Cause: Existing nodes get new host names, so the whole HA group must restart');
+    // In English the what-to-do line is CMS's own (sshLabels.ownTodo false).
+    expect(refusal.textContent).toContain('To do: Run again with HA started and without restart_later');
+    expect(refusal.textContent).toContain('Detail: the existing nodes hamaster get new host names');
+    expect(container.querySelector('[data-testid="ha-plan-failed"]').firstChild.textContent).toBe('The plan failed: restart_needed_for_names');
+    expect(button('Start').disabled).toBe(true);
   } finally {
     vi.useRealTimers();
   }

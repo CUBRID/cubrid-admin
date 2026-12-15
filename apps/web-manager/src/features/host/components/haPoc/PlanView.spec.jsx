@@ -217,36 +217,28 @@ const fullPlan = {
   ] },
 };
 
-it('shows the full restart, asks for its agreement in its own box, and offers to restart later', async () => {
+it('shows the full restart as part of the job, with its order, and asks for its agreement in its own box', async () => {
   const onAgree = vi.fn();
-  const onChoose = vi.fn();
-  await act(async () => root.render(inStore(<PlanView plan={fullPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={onAgree} onChooseFullRestart={onChoose} />)));
+  await act(async () => root.render(inStore(<PlanView plan={fullPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={onAgree} />)));
   const box = container.querySelector('[data-testid="ha-plan-full-restart"]');
   expect(box.textContent).toContain('nodeA: New host names added to cubrid_hosts.conf, use_user_hosts changed to yes');
+  expect(container.querySelector('[data-testid="ha-full-restart-in-job"]').textContent)
+    .toBe('The new nodes\' first log copy also waits until the master has read the new names, so this restart is part of the job (it cannot be left for later by hand)');
   expect(container.querySelector('[data-testid="ha-full-restart-stop"]').textContent).toBe('Stop order: nodeB, nodeA');
   expect(container.querySelector('[data-testid="ha-full-restart-start"]').textContent).toBe('Start order: nodeA, nodeX1, nodeB');
+  expect(box.textContent).toContain('once its databases run, the new nodes copy their first logs and start HA');
   expect(container.querySelector('[data-testid="ha-full-restart-node-nodeA"]').textContent).toBe('nodeArestarts-demodb');
   expect(container.querySelector('[data-testid="ha-full-restart-node-nodeB"]').textContent).toBe('nodeB-restarts-');
   expect(box.textContent).toContain('this screen stays connected');
   expect(box.textContent).toContain('nothing changes for 60 s');
   expect(box.textContent).toContain('a second service interruption');
+  // No choice to restart later: CMS refuses it when the names need the restart (restart_needed_for_names).
+  expect(container.querySelector('[data-testid="ha-full-restart-now"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-full-restart-later"]')).toBeNull();
   // Not in the general confirmations: its own checkbox.
   expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
   await act(async () => box.querySelector('input[type="checkbox"]').click());
   expect(onAgree).toHaveBeenCalledWith('confirm_full_restart', true);
-  await act(async () => container.querySelector('[data-testid="ha-full-restart-now"]').click());
-  expect(onChoose).not.toHaveBeenCalled();
-  await act(async () => container.querySelector('[data-testid="ha-full-restart-later"]').click());
-  expect(onChoose).toHaveBeenCalledWith(true);
-
-  // Planned with restart_later: what is left to the user, and the way back.
-  const later = { ...fullPlan, confirm_required: [], full_restart: { ...fullPlan.full_restart, chosen: false } };
-  await act(async () => root.render(inStore(<PlanView plan={later} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={onAgree} onChooseFullRestart={onChoose} fullRestartLater />)));
-  expect(container.querySelector('[data-testid="ha-full-restart-later-note"]').textContent).toContain('start nodeA (the old master) first');
-  expect(container.querySelector('[data-testid="ha-full-restart-stop"]')).toBeNull();
-  expect(container.querySelector('[data-testid="ha-plan-full-restart"] input[type="checkbox"]')).toBeNull();
-  await act(async () => container.querySelector('[data-testid="ha-full-restart-now"]').click());
-  expect(onChoose).toHaveBeenLastCalledWith(false);
 });
 
 it('says when existing nodes switch from /etc/hosts, and shows the service values the job sets', async () => {

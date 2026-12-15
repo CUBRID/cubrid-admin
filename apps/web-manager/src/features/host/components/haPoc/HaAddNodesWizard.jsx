@@ -91,13 +91,12 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // The existing nodes the new ones are registered on: { ...ssh node, role: 'master' | 'slave' | 'replica' }.
   const [peers, setPeers] = useState([]);
   // Only what changes the behavior; folders and HA ports take CMS's defaults (each node's $CUBRID_DATABASES).
-  // restartLater: a full restart the plan asks for is left to the user (chosen on the plan).
   const [options, setOptions] = useState({
-    startHa: true, rollbackConvert: false, nameResolution: NAME_RESOLUTIONS[0], transferLimit: TRANSFER_LIMIT_DEFAULT, serviceHeartbeat: true, restartLater: false,
+    startHa: true, rollbackConvert: false, nameResolution: NAME_RESOLUTIONS[0], transferLimit: TRANSFER_LIMIT_DEFAULT, serviceHeartbeat: true,
     autoRollback: false,
   });
   // The plan's host name table: the IPs the user typed ({ name: text }); and what the last plan was asked
-  // with that can change on the plan (those IPs, the full restart choice).
+  // with that can change on the plan (those IPs).
   const [hostsEdits, setHostsEdits] = useState({});
   const [plannedWith, setPlannedWith] = useState(null);
   // The plan job, then the run's; and the confirmations given on the plan.
@@ -313,9 +312,9 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // The latest plan's host name table (also when that plan stopped on it), and the IPs typed into it.
   const hostsRows = planJob?.plan?.hosts_table ?? NONE;
   const hosts = hostsEntriesFrom(hostsEdits);
-  const planSignature = (opts) => JSON.stringify({ entries: hosts.entries, restartLater: Boolean(opts.restartLater) });
+  const planSignature = () => JSON.stringify({ entries: hosts.entries });
   const hostsStale = JSON.stringify(hosts.entries) !== JSON.stringify(plannedWith?.entries ?? []);
-  const planStale = planSignature(options) !== JSON.stringify(plannedWith ?? { entries: [], restartLater: false });
+  const planStale = planSignature() !== JSON.stringify(plannedWith ?? { entries: [] });
   const editHost = (name, text) => setHostsEdits((prev) => {
     const next = { ...prev };
     if (text === null) delete next[name];
@@ -350,12 +349,17 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const nodeChecks = planJob && !planReady && Array.isArray(planJob.node_checks)
     ? planJob.node_checks.filter((c) => c.code && c.code !== 'ok' && !(envMismatch.length > 0 && c.code === 'node_env_mismatch'))
     : [];
+  // A plan the whole job refused (no failed step, node or path to show it on), with a cause this screen knows
+  // (restart_needed_for_names): its cause and what to do, with CMS's message and action.
+  const jobRefusal = planJob && !isJobLive(planJob) && !planReady && planFailures.length === 0 && preflight.length === 0
+    && nodeChecks.length === 0 && envMismatch.length === 0 && planJob.error !== 'busy' && !String(planJob.error ?? '').startsWith('hosts_')
+    && W.sshCauses[planJob.error] ? planJob : null;
 
   // A started plan or run (its uuid): watched from here.
-  const started = (action, res, optionsNow) => {
+  const started = (action, res) => {
     if (action === 'plan') {
       setPlanAgreed([]);
-      setPlannedWith(JSON.parse(planSignature(optionsNow)));
+      setPlannedWith(JSON.parse(planSignature()));
       setPlanJob(newJob(res));
     } else {
       setRunJob(newJob(res));
@@ -429,12 +433,6 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     };
   }, [startLate, hostUid, W, startedRef]);
   const waiting = starting || Boolean(startLate);
-  // The full restart now (the job does it once agreed) or later by hand: the plan is asked again with it.
-  const chooseFullRestart = (later) => {
-    const next = { ...options, restartLater: later };
-    setOptions(next);
-    startJob('plan', next);
-  };
   // The nodes' logins the run's cleanup and undo need again.
   const { newNodes: jobNewNodes, existingNodes: jobExistingNodes } = buildAddNodesRequest(request);
   const jobNodes = { newNodes: jobNewNodes, existingNodes: jobExistingNodes };
@@ -445,7 +443,6 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       setPlanAgreed([]);
       setHostsEdits({});
       setPlannedWith(null);
-      setOptions((prev) => ({ ...prev, restartLater: false }));
       setStartError(null);
       setLoginFailure(null);
       setStartRefused(null);
@@ -695,9 +692,12 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               <span className="text-rose-600 dark:text-rose-300">
                 {W.planFailed}: {planJob.error || planJob.job_status}
                 {/* The failed step's own detail says it per node below; the message only when no step does. */}
-                {planFailures.length === 0 && envMismatch.length === 0 && planJob.message ? `: ${planJob.message}` : ''}
+                {planFailures.length === 0 && envMismatch.length === 0 && !jobRefusal && planJob.message ? `: ${planJob.message}` : ''}
               </span>
               {planJob.error === 'busy' && <BusyOwner busy={planJob} W={W} testId="ha-plan-busy" />}
+              {jobRefusal && (
+                <SshProblem code={jobRefusal.error} message={jobRefusal.message} hint={jobRefusal.error_action} causes={W.sshCauses} labels={W.sshLabels} testId="ha-plan-refusal" />
+              )}
               {String(planJob.error ?? '').startsWith('hosts_') && hostsRows.length > 0 && (
                 <div className="flex flex-col gap-2 pt-2" data-testid="ha-plan-failed-hosts">
                   <span className="text-amber-700 dark:text-amber-300">{W.hostsFailedNote}</span>
@@ -809,9 +809,6 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               hostsEdits={hostsEdits}
               onEditHost={editHost}
               hostsStale={hostsStale}
-              fullRestartLater={Boolean(planJob.plan.full_restart?.needed && !planJob.plan.full_restart.chosen)}
-              onChooseFullRestart={chooseFullRestart}
-              planning={waiting}
               dbaPasswords={dbaPasswords}
               onDbaPassword={(db, value) => setDbaPasswords((prev) => ({ ...prev, [db]: value }))}
             />

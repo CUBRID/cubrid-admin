@@ -480,8 +480,10 @@ it('shows the full restart phases and its downtime, and undoes a stalled old mas
     steps: [
       { no: 20, stage: 'S18', id: 'full_stop', title: 'Full restart: stop', node: 'nodeA', state: 'done' },
       { no: 21, stage: 'S18', id: 'full_start_master', title: 'Full restart: start the old master', node: 'nodeA', state: 'done' },
-      { no: 22, stage: 'S18', id: 'full_wait_master', title: 'Full restart: wait', node: 'nodeA', state: 'failed' },
-      { no: 23, stage: 'S18', id: 'full_start_existing', title: 'Full restart: start the existing node', node: 'nodeB', state: 'pending' },
+      { no: 22, stage: 'S18', id: 'full_master_server', title: 'Full restart: wait until the old master\'s databases run', node: 'nodeA', state: 'done' },
+      { no: 23, stage: 'S18', id: 'first_copylog', title: 'First copy of the replication log (from the restarted master)', node: 'nodeX1', db: 'hadb', state: 'done' },
+      { no: 24, stage: 'S18', id: 'full_wait_master', title: 'Full restart: wait', node: 'nodeA', state: 'failed' },
+      { no: 25, stage: 'S18', id: 'full_start_existing', title: 'Full restart: start the existing node', node: 'nodeB', state: 'pending' },
     ] };
   const nodes = { newNodes: [{ host: 'nodeX1', osPassword: 'pw' }], existingNodes: [{ host: 'nodeB', osPassword: 'pw' }] };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
@@ -489,6 +491,10 @@ it('shows the full restart phases and its downtime, and undoes a stalled old mas
   expect(container.querySelector('[data-testid="ha-job-full-phase-waitActive"]').dataset.state).toBe('failed');
   expect(container.querySelector('[data-testid="ha-job-full-downtime"]').textContent).toBe('Whole service down for 42 s');
   expect(container.querySelector('[data-testid="ha-stage-group-fullRestart"]').textContent).toContain('Full restart');
+  // The new node's first log copy from the restarted master stays in the full restart's group (one group, not split).
+  expect(container.querySelectorAll('[data-testid="ha-stage-group-fullRestart"]')).toHaveLength(1);
+  expect(container.querySelector('[data-testid="ha-stage-group-fullRestart"]').textContent).toContain('First copy of the replication log (from the restarted master)');
+  expect(container.querySelector('[data-testid="ha-stage-group-restore"]')).toBeNull();
   const undo = container.querySelector('[data-testid="ha-job-stalled-undo"]');
   expect(undo.disabled).toBe(true);
   await act(async () => container.querySelector('[data-testid="ha-job-stalled"] input[type="checkbox"]').click());

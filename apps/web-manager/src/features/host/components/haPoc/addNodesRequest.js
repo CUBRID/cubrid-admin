@@ -50,14 +50,12 @@ export function buildAddNodesRequest({ newNodes, peers, options, single, dbNames
   if (options.transferLimit !== undefined && String(options.transferLimit).trim() !== '') {
     body.transferLimitMbPerSec = Number(options.transferLimit);
   }
-  // Whether the new nodes' cubrid.conf [service] gets heartbeat, and a full restart left to the user
-  // (with the plan too: its steps then leave the restart out, as the run does).
+  // Whether the new nodes' cubrid.conf [service] gets heartbeat.
   if (typeof options.serviceHeartbeat === 'boolean') body.serviceHeartbeat = options.serviceHeartbeat;
-  if (options.restartLater) body.restartLater = true;
   // On a failure or cancel the run undoes what it changed (off: it stops there); the plan says what that does.
   body.autoRollback = Boolean(options.autoRollback);
   if (action === 'run') {
-    if (confirmKeys.includes('confirm_full_restart') && !options.restartLater) body.confirmFullRestart = true;
+    if (confirmKeys.includes('confirm_full_restart')) body.confirmFullRestart = true;
     if (confirmKeys.includes('confirm_master_restart')) body.confirmMasterRestart = true;
     if (confirmKeys.includes('confirm_other_db_restart')) body.confirmOtherDbRestart = true;
     if (confirmKeys.includes('confirm_new_node_db_restart')) body.confirmNewNodeDbRestart = true;

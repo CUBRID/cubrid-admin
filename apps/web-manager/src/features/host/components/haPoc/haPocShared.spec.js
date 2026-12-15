@@ -42,6 +42,9 @@ it('reads the full restart phases from the job steps: none without a full restar
     { phase: 'stop', state: 'done' }, { phase: 'masterStart', state: 'done' }, { phase: 'waitActive', state: 'failed' }, { phase: 'restStart', state: 'pending' },
   ]);
   expect(fullRestartPhases([{ id: 'full_stop', state: 'done' }, { id: 'full_stop', state: 'running' }])[0].state).toBe('running');
+  // The wait for the old master's databases is part of its start.
+  const withServer = [{ id: 'full_start_master', state: 'done' }, { id: 'full_master_server', state: 'running' }];
+  expect(fullRestartPhases(withServer)[1]).toEqual({ phase: 'masterStart', state: 'running' });
 });
 
 it('takes table fields that are not arrays, or hold null entries, as rows without them', async () => {
