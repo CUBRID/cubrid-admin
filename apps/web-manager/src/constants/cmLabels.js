@@ -1759,6 +1759,7 @@ export const CM = {
     autoRollbackNotUndoneCode: {
       master_start_stalled: 'The old master does not become active in the full restart: the run stops there',
       rollback_blocked: 'A command may still run on a node: the undo waits until it has ended there',
+      connection_gone: 'The connection to a node was lost: the undo cannot log in to it again and waits for an undo with the passwords',
       state_write_failed: 'The job folder on this host cannot be written: nothing is undone until there is room again',
       changed_after_job: 'Files the job changed were changed again after it: undone only when you agree to undo over them',
     },
@@ -2029,6 +2030,10 @@ export const CM = {
       connection_gone: {
         title: 'The undo stopped: the node cannot be reached',
         todo: 'Check the network and the node, then undo again (its OS password is asked again). Other HA jobs stay blocked until then.',
+      },
+      still_running: {
+        title: 'The undo stopped: a command still runs on the node',
+        todo: 'Wait until that command ends on the node (ps -ef there), then undo again. Other HA jobs stay blocked until then.',
       },
       no_answer: {
         title: 'The undo stopped: the node did not answer',
