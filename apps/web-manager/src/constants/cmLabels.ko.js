@@ -291,6 +291,9 @@ export const CM_KO = {
   numCachedPages: '캐시 페이지 개수',
   estimatedInstances: '인스턴스의 대략적인 개수',
   selectAtLeastOneScope: '스키마 또는 데이터 중 최소 하나 이상의 언로드 범위를 선택해야 합니다.',
+  unloadNeedsScope: '언로드할 스키마나 데이터를 고르세요.',
+  unloadNeedsTables: '테이블을 하나 이상 고르세요.',
+  unloadNeedsTargetDirectory: '언로드 파일 저장 경로를 입력하세요.',
   availableClasses: '사용 가능한 클래스',
 
   loadDatabaseMsg: '선택한 데이터베이스를 로드합니다.',

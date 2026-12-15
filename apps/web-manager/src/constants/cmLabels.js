@@ -258,6 +258,9 @@ export const CM = {
   numCachedPages: 'Number of cached pages',
   estimatedInstances: 'Estimated number of instances',
   selectAtLeastOneScope: 'Please select at least one target scope (Schema or Data) to unload.',
+  unloadNeedsScope: 'Choose schema or data to unload.',
+  unloadNeedsTables: 'Choose at least one table.',
+  unloadNeedsTargetDirectory: 'Enter the target directory.',
   availableClasses: 'Available Classes',
 
   // Load Database (loaddb)
