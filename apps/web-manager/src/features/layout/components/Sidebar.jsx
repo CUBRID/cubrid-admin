@@ -106,6 +106,8 @@ import DatabaseTree from '../sidebar/components/DatabaseTree';
 import BrokerTree from '../sidebar/components/BrokerTree';
 import LogTree from '../sidebar/components/LogTree';
 import SidebarEmptyState from '../sidebar/components/SidebarEmptyState';
+import HostLoginOverlay from '../sidebar/components/HostLoginOverlay';
+import { resourcePanelHost, RESOURCE_PANEL_SELECTED, RESOURCE_PANEL_NOT_CONNECTED, RESOURCE_PANEL_LOGGING_IN } from '../sidebar/resourcePanelHost';
 import CMSUserManagementModal from '../../host/components/CMSUserManagementModal';
 import { HostStatusDot } from '../../host/components/HostStatusDot';
 import { useHostConnectionStatus } from '../../host/useHostConnectionStatus';
@@ -115,6 +117,7 @@ import { getUnauthorizedHostUids, UNGROUPED_GROUP_ID, HOST_DRAG_MIME, orderedGro
 import { useHostActivation } from '../../host/useHostActivation';
 import { useRefillNavigatorLists } from '../sidebar/useRefillNavigatorLists';
 import { menuOffReason } from '../menuOffReason';
+import { canReadEngineVersion } from '../menuActions';
 import { isCmsAdminHost } from '../../host/cmsAdmin';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 
@@ -127,6 +130,7 @@ const keepOnly = (namesText) => (prev) => {
 
 // Stable fallback for a store without reconnectQueue.
 const NO_RECONNECT = [];
+const NO_LOGGING_IN = [];
 // The same empty lists on every render: a new one would remake every callback on them.
 const NO_DATABASES = [];
 const NO_BROKERS = [];
@@ -249,7 +253,10 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   // { initialSelected: dbname[] } while the database selection modal is open.
   const [selectDatabasesModal, setSelectDatabasesModal] = useState(null);
 
-  const { hosts, hostGroups, selectedHostUid, selectedGroupUid, loading: hostsLoading, authorizedHosts, isLoggingIntoHost, hostAuthErrors, haInfo, reconnectQueue = NO_RECONNECT } = useSelector((state) => state.host, shallowEqual);
+  const { hosts, hostGroups, selectedHostUid, highlightedHostUid, selectedGroupUid, loading: hostsLoading, authorizedHosts, isLoggingIntoHost, loggingInHosts = NO_LOGGING_IN, hostAuthErrors, haInfo, reconnectQueue = NO_RECONNECT } = useSelector((state) => state.host, shallowEqual);
+  // A click on a host that is not connected highlights it without selecting
+  // it: the Resources panel then shows that host, not the selected one's trees.
+  const resourcePanel = resourcePanelHost({ selectedHostUid, highlightedHostUid, authorizedHosts, loggingInHosts });
   const selectedHostStatus = useHostConnectionStatus(selectedHostUid);
   const { databasesByHost, loggedInDatabases, haDbNamesByHost, navigatorDatabasesByHost, navigatorActiveDatabasesByHost } = useSelector((state) => state.database, shallowEqual);
   const { brokersByHost, navigatorBrokersByHost } = useSelector((state) => state.broker, shallowEqual);
@@ -1137,7 +1144,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           </div>
 
           <div className="h-full flex flex-col overflow-hidden" id="tree-section-container">
-            {selectedHostUid ? (
+            {resourcePanel.kind === RESOURCE_PANEL_SELECTED ? (
               <>
                 <div
                   className={`flex-none px-3 py-2 border-b border-t border-slate-200 dark:border-white/5 flex items-center justify-between cursor-pointer transition-all duration-300 group/tree-header
@@ -1221,13 +1228,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                         />
                       )}
                       
-                      {isLoggingIntoHost && (
-                    <div className="absolute inset-0 bg-white/80 dark:bg-bk-side z-210 flex flex-col items-center justify-center p-6 text-center animate-in fade-in duration-200">
-                      <div className="size-16 border-4 border-bk-yellow/10 border-t-bk-yellow rounded-full animate-spin mb-6 shadow-[0_0_15px_rgba(255,193,7,0.2)]"></div>
-                      <Typography variant="p" className="text-sm font-bold text-slate-900 dark:text-bk-yellow tracking-wide">{CM.hostLoginTitle}</Typography>
-                      <Typography variant="caption" className="text-slate-500 mt-1 dark:text-slate-400">{CM.establishingSession}</Typography>
-                    </div>
-                  )}
+                      {isLoggingIntoHost && <HostLoginOverlay />}
 
                   {!isLoggingIntoHost && hostAuthErrors[selectedHostUid] && (
                     <div className="absolute inset-0 bg-white dark:bg-bk-side z-210 flex flex-col items-center justify-center p-6 text-center animate-in zoom-in-95 duration-200">
@@ -1289,6 +1290,21 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                   </>
                 )}
               </>
+            ) : resourcePanel.kind === RESOURCE_PANEL_NOT_CONNECTED ? (
+              <SidebarEmptyState
+                icon="link_off"
+                title={CM.hostNotConnectedTitle}
+                message={CM.hostNotConnectedMsg}
+                action={(
+                  <Button variant="primary" size="sm" onClick={() => handleHostLogin(resourcePanel.hostUid)} className="px-8 h-9 text-15 font-medium">
+                    {CM.connect}
+                  </Button>
+                )}
+              />
+            ) : resourcePanel.kind === RESOURCE_PANEL_LOGGING_IN ? (
+              <div className="flex-1 relative">
+                <HostLoginOverlay />
+              </div>
             ) : (
               <SidebarEmptyState />
             )}
@@ -1438,7 +1454,13 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             })}
             onClick={() => { dispatch(openCmsUserManagementModal(contextMenu.hostUid)); setContextMenu(null); }}
           />
-          <MenuItem icon="info" label={CM.serverVersion} disabled={!authorizedHosts.includes(contextMenu.hostUid) || reconnectQueue.includes(contextMenu.hostUid)} onClick={() => { dispatch(openServerVersionModal(contextMenu.hostUid)); setContextMenu(null); }} />
+          <MenuItem
+            icon="info"
+            label={CM.serverVersion}
+            disabled={!canReadEngineVersion(contextMenu.hostUid, { authorizedHosts, reconnectQueue })}
+            title={menuOffReason(CM, { hostConnected: canReadEngineVersion(contextMenu.hostUid, { authorizedHosts, reconnectQueue }) })}
+            onClick={() => { dispatch(openServerVersionModal(contextMenu.hostUid)); setContextMenu(null); }}
+          />
         </ContextMenuWrapper>
       )}
 

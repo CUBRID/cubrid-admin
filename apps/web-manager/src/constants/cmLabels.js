@@ -488,6 +488,8 @@ export const CM = {
   noHostSelectedTitle: 'No Host Selected',
   selectServerFromList: 'Select a host from the list above to view details.',
   serverListAbove: 'Host list above',
+  hostNotConnectedTitle: 'Not Connected',
+  hostNotConnectedMsg: 'Double-click the host to connect.',
   admin: 'Admin',
   managerConsole: 'Admin Console',
 
@@ -2441,6 +2443,7 @@ export const CM = {
   importHostListLabel: 'host list',
   importHostGroupsLabel: 'host groups',
   importInvalidXmlMsg: (what) => `Invalid XML in ${what}. Select a valid legacy CUBRID Admin file.`,
+  importDamagedFileMsg: 'The file is damaged or not in the expected format.',
   importWrongRootMsg: 'Incorrect file format. Expected <hosts> root element.',
   importNoHostInfoMsg: 'No host connection information found in the selected file.',
   importNoValidHostsInFileMsg: 'The selected file contains no valid host connections.',

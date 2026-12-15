@@ -1,0 +1,40 @@
+import { describe, expect, it, vi } from 'vitest';
+import { configureStore } from '@reduxjs/toolkit';
+
+// layoutSlice reads the OS theme at import time; jsdom has no matchMedia.
+vi.hoisted(() => {
+  window.matchMedia ??= () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+});
+vi.mock('./hostApi', () => ({ hostApi: { getHosts: vi.fn(), getHaInfo: vi.fn(), getHostEnv: vi.fn() } }));
+vi.mock('../database/databaseApi', () => ({ databaseApi: { readStartInfo: vi.fn() } }));
+import reducer, { refreshServerList } from './hostSlice';
+import databaseReducer from '../database/databaseCoreSlice';
+import { hostApi } from './hostApi';
+import { databaseApi } from '../database/databaseApi';
+
+const host = (uid, cmsSessionExpiresAt) => ({ uid, id: 'admin', alias: uid, address: '10.0.0.1', port: 8001, cmsSessionExpiresAt });
+const groups = (...hosts) => ({ g: { name: 'G', hosts: Object.fromEntries(hosts.map((h) => [h.uid, h])) } });
+
+describe('refreshing the host list', () => {
+  it("re-reads each connected host's databases the way that moves the resource tree", async () => {
+    const now = Date.now();
+    hostApi.getHosts.mockResolvedValue({ host_groups: groups(host('live', now + 60_000), host('off', null)) });
+    hostApi.getHaInfo.mockResolvedValue({ success: true, isHA: false });
+    hostApi.getHostEnv.mockResolvedValue({});
+    databaseApi.readStartInfo.mockResolvedValue({
+      ok: true,
+      value: { dblist: { dbs: [{ dbname: 'demodb' }] }, activelist: { active: [{ dbname: 'demodb' }] } },
+      seq: 1,
+    });
+    const store = configureStore({ reducer: { host: reducer, database: databaseReducer } });
+
+    await store.dispatch(refreshServerList());
+
+    // Only the connected host, and not a background read (which may take a
+    // poll's answer already in flight and never moves the tree).
+    expect(databaseApi.readStartInfo.mock.calls).toEqual([['live', { fresh: true }]]);
+    const { database } = store.getState();
+    expect(database.navigatorDatabasesByHost.live).toEqual([{ dbname: 'demodb' }]);
+    expect(database.navigatorActiveDatabasesByHost.live).toEqual(['demodb']);
+  });
+});

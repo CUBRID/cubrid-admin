@@ -515,6 +515,8 @@ export const CM_KO = {
   noHostSelectedTitle: '호스트 미선택',
   selectServerFromList: '위 목록에서 호스트를 선택하세요.',
   serverListAbove: '위 호스트 목록',
+  hostNotConnectedTitle: '연결 안 됨',
+  hostNotConnectedMsg: '호스트를 더블클릭해 연결하세요.',
   admin: 'Admin',
   managerConsole: '관리 콘솔',
 
@@ -2735,6 +2737,7 @@ export const CM_KO = {
   importHostListLabel: '호스트 목록',
   importHostGroupsLabel: '호스트 그룹',
   importInvalidXmlMsg: (what) => `${what}의 XML이 올바르지 않습니다. 올바른 레거시 CUBRID Admin 파일을 선택하세요.`,
+  importDamagedFileMsg: '파일이 손상되었거나 형식이 맞지 않습니다.',
   importWrongRootMsg: '파일 형식이 맞지 않습니다. 최상위 요소가 <hosts>여야 합니다.',
   importNoHostInfoMsg: '선택한 파일에 호스트 연결 정보가 없습니다.',
   importNoValidHostsInFileMsg: '선택한 파일에 올바른 호스트 연결이 없습니다.',

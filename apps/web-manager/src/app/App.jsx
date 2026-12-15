@@ -23,6 +23,7 @@ import VolumeCategoryMonitor from '../features/database/components/VolumeCategor
 import CubridConfigEditor from '../features/server/components/CubridConfigEditor';
 import BrokerConfigEditor from '../features/server/components/BrokerConfigEditor';
 import { SplitPane } from '../components/ds/layout/SplitPane';
+import HomeFeatureList from '../features/layout/components/HomeFeatureList';
 import UnloadDatabaseModal from '../features/database/components/UnloadDatabaseModal';
 import LoadDatabaseModal from '../features/database/components/LoadDatabaseModal';
 import DeleteDatabaseModal from '../features/database/components/DeleteDatabaseModal';
@@ -330,20 +331,8 @@ function DashboardLayout() {
                   </p>
                 </div>
 
-                {/* Feature pills */}
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {[
-                    { icon: 'dns', label: CM.hostManagement },
-                    { icon: 'storage', label: CM.volumeMonitor },
-                    { icon: 'analytics', label: CM.performance },
-                    { icon: 'lock', label: CM.lockInfo },
-                  ].map(f => (
-                    <div key={f.label} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 dark:bg-white/4 border border-slate-200 dark:border-white/6">
-                      <Icon name={f.icon} size="14px" weight={300} className="text-slate-400 dark:text-slate-500" />
-                      <span className="text-13 text-slate-500 dark:text-slate-400 font-medium">{f.label}</span>
-                    </div>
-                  ))}
-                </div>
+                {/* What the app covers (plain text, not buttons) */}
+                <HomeFeatureList />
 
                 {/* Status bar */}
                 <div className="flex items-center gap-2 px-4 py-2 rounded-full border border-slate-200 dark:border-white/6 bg-slate-50 dark:bg-white/2">
