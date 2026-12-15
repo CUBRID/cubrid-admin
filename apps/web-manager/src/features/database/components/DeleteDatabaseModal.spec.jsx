@@ -124,3 +124,21 @@ it('shows what the cleanup after the delete could not do', async () => {
 
   expect(container.textContent).toContain('cubrid.conf could not be updated');
 });
+
+it('shows each volume\'s free space as a size in M, like its size, and none for a log volume', async () => {
+  mocks.getVolumeInfo.mockResolvedValue({
+    pagesize: '16384',
+    spaceinfo: [
+      { spacename: 'demodb', type: 'PERMANENT', totalpage: '8192', freepage: '3904', location: '/db/demodb' },
+      { spacename: 'demodb_lgat', type: 'Active_log', totalpage: '32768', freepage: ' ', location: '/db/demodb/log' },
+    ],
+  });
+  await render();
+  await act(async () => {});
+  const text = container.textContent;
+  // 8192 pages of 16 K = 128.0 M; 3904 free pages = 61.0 M.
+  expect(text).toContain('128.0 M');
+  expect(text).toContain(CM.freeSpaceLabel('61.0 M'));
+  expect(text).toContain(CM.freeSpaceLabel('—'));
+  expect(text).not.toContain(CM.freeSpaceLabel('3904'));
+});

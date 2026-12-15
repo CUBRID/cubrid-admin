@@ -49,7 +49,7 @@ import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 
 // The engine takes 4K-16K and turns any other size into one of them.
 const PAGE_SIZES = DB_PAGE_SIZES;
-const UNIT_BYTES = { MiB: 1024 * 1024, GiB: 1024 * 1024 * 1024 };
+const UNIT_BYTES = { M: 1024 * 1024, G: 1024 * 1024 * 1024 };
 const BASE_LOCALE_VALUES = ['en_US.iso88591', 'en_US.utf8', 'ko_KR.euckr', 'ko_KR.utf8'];
 // Fixed volume type: segment represents a permanent data volume.
 
@@ -109,7 +109,7 @@ const INITIAL_FORM_DATA = {
     // (data_ext_page/index_ext_page) is a page count, computed from this
     // and formData.pageSize right before submit — see handleFinish.
     extSize: '512',
-    extUnit: 'MiB',
+    extUnit: 'M',
   },
   baseDir: '',
   dbaPassword: '',
@@ -312,7 +312,7 @@ export default function CreateDatabaseModal() {
     // An empty name only keeps Next off; it is not shown as an error.
     dbName: formData.dbName ? newDbNameIssue(formData.dbName, dbListFresh ? takenDbNames(hostDbs) : null) : null,
     logVolSize: checkNumberInRange(formData.logVolSize, LOG_VOLUME_SIZE_MIB.min, LOG_VOLUME_SIZE_MIB.max),
-    volumes: formData.volumes.map((vol) => checkNumberInRange(vol.size, formData.pageSize / UNIT_BYTES.MiB)),
+    volumes: formData.volumes.map((vol) => checkNumberInRange(vol.size, formData.pageSize / UNIT_BYTES.M)),
     warn: autoAddOn ? checkNumberInRange(formData.autoAddVol.warn, AUTO_ADD_WARN_RATIO.min, AUTO_ADD_WARN_RATIO.max) : null,
     extSize: autoAddOn ? checkNumberInRange(formData.autoAddVol.extSize, extSizeMin) : null,
   };
@@ -351,7 +351,7 @@ export default function CreateDatabaseModal() {
         }
       }));
 
-      const extSizeBytes = Number(formData.autoAddVol.extSize) * (formData.autoAddVol.extUnit === 'GiB' ? 1024 * 1024 * 1024 : 1024 * 1024);
+      const extSizeBytes = Number(formData.autoAddVol.extSize) * (formData.autoAddVol.extUnit === 'G' ? 1024 * 1024 * 1024 : 1024 * 1024);
       const extPage = String(Math.floor(extSizeBytes / formData.pageSize));
 
       const payload = {
@@ -645,7 +645,7 @@ export default function CreateDatabaseModal() {
                   label={CM.pageSize}
                   value={formData.pageSize}
                   onChange={(e) => handleInputChange('pageSize', parseInt(e.target.value))}
-                  options={PAGE_SIZES.map(s => ({ value: s, label: `${s / 1024} KiB` }))}
+                  options={PAGE_SIZES.map(s => ({ value: s, label: `${s / 1024} K` }))}
                 />
               </div>
             </div>
@@ -797,10 +797,10 @@ export default function CreateDatabaseModal() {
                       />
                       <Input
                         type="number"
-                        value={vol.unit === 'GiB' ? parseFloat((vol.size / 1024).toFixed(3)) : vol.size}
+                        value={vol.unit === 'G' ? parseFloat((vol.size / 1024).toFixed(3)) : vol.size}
                         onChange={(e) => {
                           const parsed = Number(e.target.value) || 0;
-                          handleVolumeChange(idx, 'size', vol.unit === 'GiB' ? parsed * 1024 : parsed);
+                          handleVolumeChange(idx, 'size', vol.unit === 'G' ? parsed * 1024 : parsed);
                         }}
                         size="sm"
                         min={0}
@@ -810,11 +810,11 @@ export default function CreateDatabaseModal() {
                         suffix={
                           <button
                             type="button"
-                            onClick={() => handleVolumeChange(idx, 'unit', vol.unit === 'GiB' ? 'MiB' : 'GiB')}
+                            onClick={() => handleVolumeChange(idx, 'unit', vol.unit === 'G' ? 'M' : 'G')}
                             className="text-12 font-black text-slate-400 dark:text-slate-500 hover:text-amber-500 tracking-widest bg-slate-100 dark:bg-white/5 hover:bg-amber-500/10 px-2 py-0.5 rounded-md border border-slate-200/50 dark:border-white/5 hover:border-amber-500/30 transition-all cursor-pointer"
                             title={CM.switchUnit}
                           >
-                            {vol.unit === 'GiB' ? 'GiB' : 'MiB'}
+                            {vol.unit === 'G' ? 'G' : 'M'}
                           </button>
                         }
                       />
@@ -907,7 +907,7 @@ export default function CreateDatabaseModal() {
                       <div className="w-[80px] shrink-0">
                         <Select
                           value={formData.autoAddVol.extUnit}
-                          options={[{ value: 'MiB', label: 'MiB' }, { value: 'GiB', label: 'GiB' }]}
+                          options={[{ value: 'M', label: 'M' }, { value: 'G', label: 'G' }]}
                           onChange={(e) => handleAutoAddVolChange('extUnit', e.target.value)}
                           className="w-full"
                         />
@@ -973,7 +973,7 @@ export default function CreateDatabaseModal() {
                 <SectionHeader title={CM.configuration} icon="tune" className="mb-4" />
                 <div className="space-y-0.5 mt-1">
                   <SummaryRow label={CM.databaseName} value={formData.dbName} accent />
-                  <SummaryRow label={CM.pageSize} value={`${formData.pageSize / 1024} KiB`} />
+                  <SummaryRow label={CM.pageSize} value={`${formData.pageSize / 1024} K`} />
                   <SummaryRow label={CM.localeCharset} value={formData.locale === 'user_defined' ? formData.userDefinedLocale : formData.locale.split('.')[0]} />
                   <SummaryRow label={CM.autoStart} value={formData.autoStart ? CM.yes : CM.no} />
                 </div>
@@ -983,8 +983,8 @@ export default function CreateDatabaseModal() {
                 <SectionHeader title={CM.storage} icon="hard_drive" className="mb-4" />
                 <div className="space-y-0.5 mt-1">
                   <SummaryRow label={CM.totalVolumes} value={`${formData.volumes.length + 2}`} />
-                  <SummaryRow label={CM.genericVolume} value={`${formData.genericVolSize} MiB`} />
-                  <SummaryRow label={CM.logVolume} value={`${formData.logVolSize} MiB`} />
+                  <SummaryRow label={CM.genericVolume} value={`${formData.genericVolSize} M`} />
+                  <SummaryRow label={CM.logVolume} value={`${formData.logVolSize} M`} />
                   <div className="py-2 border-b border-slate-100 dark:border-white/4">
                     <span className="text-13 text-slate-500 dark:text-slate-400 font-medium block mb-1">{CM.genericVolPath}</span>
                     <span
@@ -996,7 +996,7 @@ export default function CreateDatabaseModal() {
                   </div>
                   <div className="flex items-center justify-between pt-3 mt-1.5 border-t border-slate-100 dark:border-white/4">
                     <span className="text-13 font-black text-slate-500 uppercase tracking-widest">{CM.totalLabel}</span>
-                    <span className="text-18 font-black font-mono text-emerald-500 tracking-tight">{totalStorage} MiB</span>
+                    <span className="text-18 font-black font-mono text-emerald-500 tracking-tight">{totalStorage} M</span>
                   </div>
                 </div>
               </div>
@@ -1050,7 +1050,7 @@ export default function CreateDatabaseModal() {
                     <span className={`text-11 font-black uppercase tracking-widest px-2 py-0.5 rounded-lg border leading-tight ${typeBadge('data')}`}>
                       {CM.permanent}
                     </span>
-                    <span className="text-13 font-black font-mono text-slate-700 dark:text-slate-300 w-16 text-right tabular-nums">{vol.size} MiB</span>
+                    <span className="text-13 font-black font-mono text-slate-700 dark:text-slate-300 w-16 text-right tabular-nums">{vol.size} M</span>
                   </div>
                 ))}
               </div>
