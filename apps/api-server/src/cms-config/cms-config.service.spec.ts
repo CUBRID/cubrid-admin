@@ -54,7 +54,7 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
 
   afterEach(() => jest.clearAllMocks());
 
-  describe('setSystemParamFromRawEdit (cubridconf) — assertValidConfText parses tab/space-formatted raw text correctly', () => {
+  describe('setSystemParamFromRawEdit (cubridconf) — confTextProblems parses tab/space-formatted raw text correctly', () => {
     it('accepts a valid value even when padded with tabs/spaces around the key and "="', async () => {
       postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task)));
       const confdata = ['[common]', '  csql_history_num \t = \t 100  '];
@@ -64,29 +64,37 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
       ).resolves.toEqual({ success: true });
     });
 
-    it('still catches an out-of-range value hidden behind leading tabs and tabs around "="', async () => {
+    it('still finds an out-of-range value hidden behind leading tabs and tabs around "=", saves it and warns', async () => {
       postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task)));
       // csql_history_num's guard is { kind: 'int', min: 1, max: 200 } — 9999 is out of range.
       const confdata = ['[common]', '\tcsql_history_num\t=\t9999'];
 
-      await expect(
-        service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', confdata, [])
-      ).rejects.toMatchObject({
-        additionalData: { message: expect.stringContaining('csql_history_num') },
-      });
+      const res = await service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', confdata, []);
+      expect(res).toMatchObject({ success: true, warnings: [expect.stringContaining('csql_history_num')] });
+      // Not a 'warning' in the rules: the screen says the parameters could not be verified.
+      expect(res.warningProblems).toEqual([expect.objectContaining({ key: 'csql_history_num', code: 'MAX' })]);
+      expect(res.warningProblems[0].severity).toBeUndefined();
+      expect(postAuthenticated).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ task: 'setsysparam' }));
+    });
+
+    it('saves a key the catalog does not know, with a warning', async () => {
+      postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task)));
+      const confdata = ['[common]', 'no_such_param_for_test=1'];
+
+      const res = await service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', confdata, []);
+      expect(res).toMatchObject({ success: true, warnings: [expect.stringContaining('no_such_param_for_test')] });
+      expect(postAuthenticated).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ task: 'setsysparam' }));
     });
   });
 
-  describe('setBrokerParamFromRawEdit — assertValidConfText catches required/crossField violations through formatting noise', () => {
+  describe('setBrokerParamFromRawEdit — confTextProblems finds required/crossField problems through formatting noise, and saves anyway', () => {
     it('treats a whitespace-only value as blank for a required key (MASTER_SHM_ID)', async () => {
       postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task)));
       const confdata = ['[broker]', '\tMASTER_SHM_ID\t=\t   ', '[%broker1]', 'BROKER_PORT=30000'];
 
-      await expect(
-        service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, confdata, [])
-      ).rejects.toMatchObject({
-        additionalData: { message: expect.stringContaining('MASTER_SHM_ID') },
-      });
+      const res = await service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, confdata, []);
+      expect(res).toMatchObject({ success: true, warnings: expect.arrayContaining([expect.stringContaining('MASTER_SHM_ID')]) });
+      expect(postAuthenticated).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ task: 'broker_setparam' }));
     });
 
     it('still enforces MAX_NUM_APPL_SERVER >= MIN_NUM_APPL_SERVER when both sides are tab/space-padded', async () => {
@@ -100,43 +108,44 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
         'MAX_NUM_APPL_SERVER\t=\t5',
       ];
 
-      await expect(
-        service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, confdata, [])
-      ).rejects.toMatchObject({
-        additionalData: { message: expect.stringContaining('MAX_NUM_APPL_SERVER') },
-      });
+      const res = await service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, confdata, []);
+      expect(res).toMatchObject({ success: true, warnings: expect.arrayContaining([expect.stringContaining('MAX_NUM_APPL_SERVER')]) });
+      expect(postAuthenticated).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ task: 'broker_setparam' }));
     });
   });
 
-  describe('engine-fatal input the raw editors used to let through', () => {
+  describe('engine-fatal input: saved as written, with a warning per line (the user decides)', () => {
     beforeEach(() => postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task))));
 
-    it('rejects a cubrid.conf line with no "=" (the engine fails to load the whole file)', async () => {
+    const written = (task) => postAuthenticated.mock.calls.some(([, req]) => req.task === task);
+
+    it('saves a cubrid.conf line with no "=" and warns that the engine fails to load the file', async () => {
       await expect(
         service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', 'max_clients 100'], [])
-      ).rejects.toMatchObject({ additionalData: { message: expect.stringContaining('Line 2') } });
-      expect(postAuthenticated.mock.calls.some(([, req]) => req.task === 'setsysparam')).toBe(false);
+      ).resolves.toMatchObject({ success: true, warnings: [expect.stringContaining('Line 2')], warningProblems: [expect.objectContaining({ code: 'SYNTAX_NOT_KEY_VALUE' })] });
+      expect(written('setsysparam')).toBe(true);
     });
 
-    it('rejects a present-but-empty value for a non-string cubrid.conf key', async () => {
+    it('saves a present-but-empty value for a non-string cubrid.conf key, with its warning', async () => {
       await expect(
         service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', 'max_clients='], [])
-      ).rejects.toMatchObject({ additionalData: { message: expect.stringContaining('max_clients') } });
+      ).resolves.toMatchObject({ success: true, warningProblems: [expect.objectContaining({ key: 'max_clients', code: 'EMPTY_VALUE' })] });
     });
 
-    it('rejects broker.conf with no [broker] section', async () => {
+    it('saves broker.conf with no [broker] section, with its warning', async () => {
       await expect(
         service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, ['[%broker1]', 'BROKER_PORT=30000'], [])
-      ).rejects.toMatchObject({ additionalData: { message: expect.stringContaining('[broker]') } });
+      ).resolves.toMatchObject({ success: true, warnings: expect.arrayContaining([expect.stringContaining('[broker]')]) });
+      expect(written('broker_setparam')).toBe(true);
     });
 
-    it('rejects a key the host\'s engine (11.4.5, catalogued exactly) does not know', async () => {
+    it('saves a key the host\'s engine (11.4.5, catalogued exactly) does not know, with its warning', async () => {
       await expect(
         service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', 'max_client=100'], [])
-      ).rejects.toMatchObject({ additionalData: { message: expect.stringContaining('max_client') } });
+      ).resolves.toMatchObject({ success: true, warnings: [expect.stringContaining('max_client')] });
       await expect(
         service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, ['[broker]', 'MASTER_SHM_ID=30001', '[%b1]', 'BROKER_PORT=30000', 'BROKR_PORT=1'], [])
-      ).rejects.toMatchObject({ additionalData: { message: expect.stringContaining('BROKR_PORT') } });
+      ).resolves.toMatchObject({ success: true, warnings: expect.arrayContaining([expect.stringContaining('BROKR_PORT')]) });
     });
 
     it('accepts the cm.conf template CMS ships (11.4.5 pin), including keys CMS reads in its own space-separated form', async () => {
@@ -168,18 +177,16 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
     beforeEach(() => postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task))));
     const writes = () => postAuthenticated.mock.calls.filter(([, req]) => req.task === 'setsysparam');
 
-    it('rejects out-of-range / mistyped / unknown cm.conf values with a 400 listing each line', async () => {
-      const error = await service
-        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cmconf', ['[cm]', 'cm_port=70000', 'auto_job_timeout=abc', 'cm_prot=8001'], [])
-        .catch((e) => e);
-      expect(error.additionalData.problems).toEqual([
+    it('saves out-of-range / mistyped / unknown cm.conf values and lists each line as a warning', async () => {
+      const result = await service
+        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cmconf', ['[cm]', 'cm_port=70000', 'auto_job_timeout=abc', 'cm_prot=8001'], []);
+      expect(result.warningProblems).toEqual([
         { lineNo: 2, key: 'cm_port', code: 'MAX', params: { max: 65535 }, message: expect.stringContaining('≤ 65535') },
         { lineNo: 3, key: 'auto_job_timeout', code: 'NOT_INT32', message: expect.stringContaining('32-bit integer') },
         { lineNo: 4, key: 'cm_prot', code: 'CM_UNKNOWN_KEY', message: expect.stringContaining('not a cm.conf parameter') },
       ]);
-      expect(error.toProblemDetails().problems).toHaveLength(3);
-      expect(error.toProblemDetails().status).toBe(400);
-      expect(writes()).toHaveLength(0);
+      expect(result.warnings).toHaveLength(3);
+      expect(writes()).toHaveLength(1);
     });
 
     it('accepts CMS aliases case-insensitively', async () => {
@@ -201,10 +208,9 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
     });
 
     it('returns structured problems for cubrid.conf too, and warnings for deprecated keys', async () => {
-      const error = await service
-        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', 'max_clients=5000'], [])
-        .catch((e) => e);
-      expect(error.additionalData.problems).toEqual([{
+      const result = await service
+        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', 'max_clients=5000'], []);
+      expect(result.warningProblems).toEqual([{
         lineNo: 2,
         key: 'max_clients',
         section: 'common',

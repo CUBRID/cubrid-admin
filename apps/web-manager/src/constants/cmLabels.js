@@ -1551,6 +1551,7 @@ export const CM = {
   fetchFailed: 'Fetch failed',
   brokerConfigRetrieveError: 'Could not retrieve broker configuration.',
   configSaved: 'Config saved',
+  confSavedUnverifiedMsg: 'Some parameters could not be verified. Check the names and values of the lines below.',
   brokerConfigSaveSuccess: 'Broker configuration updated successfully.',
   saveConfigConfirmTitle: 'Save Configuration',
   brokerConfigSaveConfirmDesc: 'The broker must be restarted for this change to take effect. Save it?',

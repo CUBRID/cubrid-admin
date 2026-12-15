@@ -98,6 +98,39 @@ it('shows the server\'s warnings after a successful save', async () => {
   expect(store.getState().lastStatus).toMatchObject({ type: 'success', guidance: [expect.stringContaining('server_long_query_time')] });
 });
 
+it('saves a value the rules do not accept and asks to check the names and values (no longer refused)', async () => {
+  hostApi.setHostConfig.mockResolvedValue({
+    success: true,
+    warnings: ['Line 2: cm_port — Must be ≤ 65535', 'Line 3: cm_prot — not a cm.conf parameter'],
+    warningProblems: [
+      { lineNo: 2, key: 'cm_port', code: 'MAX', params: { max: 65535 }, message: 'cm_port — Must be ≤ 65535' },
+      { lineNo: 3, key: 'cm_prot', code: 'CM_UNKNOWN_KEY', message: 'cm_prot — not a cm.conf parameter' },
+    ],
+  });
+  await saveCmConf('[cm]\ncm_port=70000\ncm_prot=8001');
+  const status = store.getState().lastStatus;
+  expect(status).toMatchObject({ type: 'success', title: CM.configSaved });
+  expect(status.message).toBe(`${CM.configUpdatedMsg('cmconf')} ${CM.confSavedUnverifiedMsg}`);
+  expect(status.guidance).toHaveLength(2);
+  expect(q('cubrid-config-save-btn').disabled).toBe(true);
+});
+
+it('keeps the plain saved message when every warning is only a warning', async () => {
+  hostApi.setHostConfig.mockResolvedValue({ success: true, warnings: ['Line 2: x'], warningProblems: [{ lineNo: 2, key: 'data_buffer_pages', severity: 'warning', code: 'DEPRECATED_KEY', message: 'x' }] });
+  await saveCmConf('[cm]\ncm_port=8002');
+  expect(store.getState().lastStatus.message).toBe(CM.configUpdatedMsg('cmconf'));
+});
+
+it('broker.conf: a saved file with values the rules do not accept asks to check them', async () => {
+  brokerApi.getBrokerConfig.mockResolvedValue(config('[broker]\nMASTER_SHM_ID=30001'));
+  brokerApi.updateBrokerConfig.mockResolvedValue({ success: true, warnings: ['Line 2: BROKR_PORT'], warningProblems: [{ lineNo: 2, key: 'BROKR_PORT', code: 'UNKNOWN_KEY', message: 'BROKR_PORT' }] });
+  await act(async () => root.render(<Provider store={store}><BrokerConfigEditor hostUid="host" /></Provider>));
+  await settle();
+  await edit(q('broker-config-textarea'), '[broker]\nBROKR_PORT=1');
+  await act(async () => q('broker-config-save-btn').click());
+  expect(store.getState().lastStatus.message).toBe(`${CM.brokerConfigSaveSuccess} ${CM.confSavedUnverifiedMsg}`);
+});
+
 it('broker.conf: success shows only the server warnings (the restart was said before saving)', async () => {
   brokerApi.getBrokerConfig.mockResolvedValue(config('[broker]\nMASTER_SHM_ID=30001'));
   brokerApi.updateBrokerConfig.mockResolvedValue({ success: true, warnings: ['Line 1: some warning'] });
