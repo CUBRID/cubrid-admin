@@ -2025,6 +2025,16 @@ export const CM = {
     blockedTitle: 'The undo stopped: a command may still run on a node',
     blockedTodo: 'Wait until that command ends on the node (ps -ef there), then undo again. Other HA jobs stay blocked until then.',
     blockedRetry: 'Undo again',
+    blockedBy: {
+      connection_gone: {
+        title: 'The undo stopped: the node cannot be reached',
+        todo: 'Check the network and the node, then undo again (its OS password is asked again). Other HA jobs stay blocked until then.',
+      },
+      no_answer: {
+        title: 'The undo stopped: the node did not answer',
+        todo: 'Check the node and the network. The command sent may still run there: once it has ended (ps -ef on that node), undo again. Other HA jobs stay blocked until then.',
+      },
+    },
     interruptedNote: 'The job stopped mid-way (its script did not finish). Undo reverts what it changed, from its record.',
     nodes: 'Nodes',
     newNode: 'new',
