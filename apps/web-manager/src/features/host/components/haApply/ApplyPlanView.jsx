@@ -151,8 +151,6 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
                 masterHost={plan.master_host || plan.full_restart?.start_order?.[0]}
                 W={W}
                 L={L}
-                later={false}
-                chooser={false}
                 note={A.fullRestartNote}
                 startNote={A.fullRestartStartNote}
                 agreed={agreed.includes('confirm_full_restart')}

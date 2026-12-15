@@ -40,11 +40,10 @@ const OWN_BOX = new Set(['confirm_full_restart', 'clear_stale_locks', 'take_over
  * `plan`: the status response's plan. `agreed`: the confirmation keys the
  * user gave (here or in the first step); `onAgree(key, on)`. `hostsEdits`,
  * `onEditHost`, `hostsStale`: the host name table's IPs the user typed (HostsTable).
- * `fullRestartLater`, `onChooseFullRestart(later)`, `planning`: the full restart's choice (FullRestartBox).
  * `dbaPasswords`, `onDbaPassword(db, value)`: the dba passwords typed for removing an earlier node's records (OldRecords).
  */
 export default function PlanView({
-  plan, W, L, agreed, onAgree, hostsEdits, onEditHost, hostsStale = false, fullRestartLater = false, onChooseFullRestart, planning = false,
+  plan, W, L, agreed, onAgree, hostsEdits, onEditHost, hostsStale = false,
   dbaPasswords = {}, onDbaPassword,
 }) {
   const list = (names) => (Array.isArray(names) && names.length ? names.join(', ') : W.none);
@@ -163,11 +162,8 @@ export default function PlanView({
         masterHost={plan.master_host}
         W={W}
         L={L}
-        later={fullRestartLater}
-        onChoose={(later) => onChooseFullRestart?.(later)}
         agreed={agreed.includes('confirm_full_restart')}
         onAgree={(on) => onAgree('confirm_full_restart', on)}
-        planning={planning}
       />
       <StaleLocks locks={plan.stale_locks} required={asked} W={W} agreed={agreed} onAgree={onAgree} />
       <OldRecords

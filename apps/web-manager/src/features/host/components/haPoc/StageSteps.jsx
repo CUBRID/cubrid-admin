@@ -20,7 +20,9 @@ const GROUP_OF_STAGE = {
 };
 
 // The full restart (S18 full_*: stop every node, start from the old master) is a group of its own.
-const groupOf = (step) => (isFullRestartStep(step) ? 'fullRestart' : GROUP_OF_STAGE[step.stage] ?? (isPromoteStep(step) ? 'promote' : ''));
+// With it, the new nodes' first log copy comes from the restarted master inside it (first_copylog at S18).
+const inFullRestart = (step) => isFullRestartStep(step) || (step.id === 'first_copylog' && step.stage === 'S18');
+const groupOf = (step) => (inFullRestart(step) ? 'fullRestart' : GROUP_OF_STAGE[step.stage] ?? (isPromoteStep(step) ? 'promote' : ''));
 
 /**
  * Steps (the plan's or a job's) under their group names, each with its stage,

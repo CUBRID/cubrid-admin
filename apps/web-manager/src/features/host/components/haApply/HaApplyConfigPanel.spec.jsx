@@ -199,6 +199,8 @@ it('runs with restart_later and no agreement when the user applies later', async
     expect(box).toContain('These changes take effect only when every node');
     expect(box).toContain('nodeA (the old master) starts first; the other nodes start once it is active.');
     expect(container.querySelector('[data-testid="ha-full-restart-now"]')).toBeNull();
+    // The node add's line (its first log copy waits for the restart) is not the apply's.
+    expect(container.querySelector('[data-testid="ha-full-restart-in-job"]')).toBeNull();
     expect(button('Start').disabled).toBe(true);
     // Applying now with the automatic undo: the group restarts again on an undo, and a stalled old master is not undone.
     await click(container.querySelector('[data-testid="ha-auto-rollback"] input'));
