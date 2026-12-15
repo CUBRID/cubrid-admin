@@ -207,6 +207,9 @@ export default function HaJobProgress({
   // An undo stopped on a command that may still run on a node (rollback_blocked): which node and command, and
   // the undo again once it has ended (shown in the POC too: the other HA jobs stay locked until then).
   const blocked = job?.job_status === 'rollback_blocked';
+  // Why it stopped (CMS blocked_reason): the node's connection gone (the job cannot log in again), no answer, or a
+  // command that may still run. Unknown or none: still_running's words.
+  const blockedWhy = blocked ? L.blockedBy?.[job?.blocked_reason] : null;
   // The undo, without the nodes given (gone for good): their passwords are not asked, nor sent.
   const startUndo = (abandon = []) => {
     setAbandoning(abandon);
@@ -441,13 +444,13 @@ export default function HaJobProgress({
       {interrupted && rollbackNodes && <span className="text-13 text-amber-700 dark:text-amber-300">{L.interruptedNote}</span>}
       {blocked && (
         <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-blocked">
-          <Typography variant="h4">{L.blockedTitle}</Typography>
+          <Typography variant="h4">{blockedWhy?.title ?? L.blockedTitle}</Typography>
           {(job.blocked_node || job.blocked_command) && (
             <span data-testid="ha-job-blocked-where">
               <b className="font-mono">{job.blocked_node || '-'}</b>{job.blocked_command ? <> · <code className="font-mono break-all">{job.blocked_command}</code></> : null}
             </span>
           )}
-          <span className="text-amber-700 dark:text-amber-300">{L.blockedTodo}</span>
+          <span className="text-amber-700 dark:text-amber-300" data-testid="ha-job-blocked-todo">{blockedWhy?.todo ?? L.blockedTodo}</span>
           {rollbackNodes && (
             <div>
               <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={live || undoing} data-testid="ha-job-blocked-undo">{L.blockedRetry}</Button>

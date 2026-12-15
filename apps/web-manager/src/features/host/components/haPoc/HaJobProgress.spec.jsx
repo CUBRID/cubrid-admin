@@ -239,6 +239,44 @@ it('names the node and command an undo stopped on, says to undo again after it e
   expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
 });
 
+it('words the stopped undo by why it stopped (CMS blocked_reason), and asks again for the password of the node it lost', async () => {
+  mocks.rollback.mockReset();
+  mocks.rollback.mockResolvedValue({ uuid: 'u1', job_status: 'running' });
+  const base = { uuid: 'u1', job_status: 'rollback_blocked', phase: 'done', steps: [], log: '', error: 'rollback_incomplete', blocked_node: 'haxn', blocked_command: 'remove' };
+  let job = { ...base, blocked_reason: 'connection_gone', lost_nodes: ['haxn'] };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  const nodes = { newNodes: [{ role: 'slave', host: 'haxn', osPassword: 'old' }], existingNodes: [{ host: 'hasl1', osPassword: 'ps' }] };
+  const { Provider } = await import('react-redux');
+  const { configureStore } = await import('@reduxjs/toolkit');
+  const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
+  const render = (j, L = CM.haSlavePoc) => act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={j} setJob={setJob} L={L} rollbackNodes={nodes} /></Provider>));
+  const box = () => container.querySelector('[data-testid="ha-job-blocked"]');
+  const todo = () => container.querySelector('[data-testid="ha-job-blocked-todo"]').textContent;
+
+  await render(job, CM_KO.haSlavePoc);
+  expect(box().querySelector('h4').textContent).toBe('되돌리기가 멈춤: 노드에 연결할 수 없음');
+  expect(todo()).toBe('네트워크와 노드를 확인한 뒤 다시 되돌리기를 누름(그 노드의 OS 비밀번호를 다시 넣음). 그때까지 다른 HA 작업은 막혀 있음');
+  expect(box().textContent).not.toContain('ps -ef');
+
+  await render(job);
+  expect(box().querySelector('h4').textContent).toBe('The undo stopped: the node cannot be reached');
+  await act(async () => container.querySelector('[data-testid="ha-job-blocked-undo"]').click());
+  const dialog = document.querySelector('[data-testid="ha-relog-modal"]');
+  expect(dialog.textContent).toContain('haxn OS password');
+  expect(mocks.rollback).not.toHaveBeenCalled();
+  await act(async () => [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click());
+
+  await render({ ...base, blocked_reason: 'no_answer' }, CM_KO.haSlavePoc);
+  expect(box().querySelector('h4').textContent).toBe('되돌리기가 멈춤: 노드가 답하지 않음');
+  expect(todo()).toContain('ps -ef');
+
+  for (const reason of ['still_running', 'something_new', undefined]) {
+    await render({ ...base, blocked_reason: reason }, CM_KO.haSlavePoc);
+    expect(box().querySelector('h4').textContent).toBe(CM_KO.haSlavePoc.blockedTitle);
+    expect(todo()).toBe(CM_KO.haSlavePoc.blockedTodo);
+  }
+});
+
 it('says where a failed run stopped, why, what to do, what may still run and what it changed, with no undo in the POC', async () => {
   const job = {
     uuid: 'u1', action: 'run', job_status: 'fail', phase: 'done', step_no: 21, step_count: 40,
