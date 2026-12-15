@@ -928,6 +928,10 @@ export const CM = {
     'The target database must be fully stopped — Load only works offline.',
     'Check that the schema/data file paths and format are correct.',
   ],
+  loadNoLogWarning: 'If a load without logging fails, the database can be damaged.',
+  loadNoLogFailedGuidance: [
+    'The load ran without logging, so the database may be damaged. Restore the database from a backup.',
+  ],
   loadDbLoginRequiredTitle: 'Database Login Required',
   loadDbLoginRequiredMsg: 'This database hasn\'t been logged in yet. Start the database, use "Login Database" to authenticate, then stop it again before loading.',
   unloadDbGuidance: [

@@ -1004,6 +1004,10 @@ export const CM_KO = {
     '대상 데이터베이스가 완전히 중지된 상태인지 확인하세요 (Load는 오프라인에서만 동작합니다).',
     '스키마/데이터 파일 경로와 형식이 올바른지 확인하세요.',
   ],
+  loadNoLogWarning: '로그 없이 로드하다 실패하면 데이터베이스가 손상될 수 있습니다.',
+  loadNoLogFailedGuidance: [
+    '로그 없이 로드하다 실패해 데이터베이스가 손상됐을 수 있습니다. 백업에서 데이터베이스를 복구하세요.',
+  ],
   loadDbLoginRequiredTitle: '데이터베이스 로그인이 필요합니다',
   loadDbLoginRequiredMsg: '이 데이터베이스는 아직 로그인 이력이 없습니다. 데이터베이스를 시작한 뒤 "Login Database"로 로그인하고, 다시 중지한 후 Load를 실행하세요.',
   unloadDbGuidance: [
