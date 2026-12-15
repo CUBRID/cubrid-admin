@@ -536,20 +536,25 @@ export function partitionImportRows(rows) {
   return { ungrouped, byGroup, unassigned };
 }
 
-function parseXmlDocument(xmlString, contextLabel) {
+// `invalidMessage`: the error text when the XML does not parse.
+function parseXmlDocument(xmlString, invalidMessage) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(xmlString, 'application/xml');
 
   const errorNode = doc.querySelector('parsererror');
   if (errorNode) {
-    throw new Error(labels().importInvalidXmlMsg(contextLabel));
+    throw new Error(invalidMessage);
   }
 
   return doc;
 }
 
+// The native XML root (exportHostGroupsToNativeXml), found in the text so a
+// file that no longer parses can still be told apart from a legacy one.
+const NATIVE_XML_ROOT = /<cwm-hosts[\s>/]/;
+
 function parseHostsFromXmlString(xmlString) {
-  const doc = parseXmlDocument(xmlString, labels().importHostListLabel);
+  const doc = parseXmlDocument(xmlString, labels().importInvalidXmlMsg(labels().importHostListLabel));
 
   if (doc.documentElement.nodeName !== 'hosts') {
     throw new Error(labels().importWrongRootMsg);
@@ -584,7 +589,7 @@ function parseHostsFromXmlString(xmlString) {
 }
 
 function parseHostGroupsFromXmlString(xmlString) {
-  const doc = parseXmlDocument(xmlString, labels().importHostGroupsLabel);
+  const doc = parseXmlDocument(xmlString, labels().importInvalidXmlMsg(labels().importHostGroupsLabel));
 
   const groupNodes = doc.getElementsByTagName('group');
   const groups = [];
@@ -672,7 +677,9 @@ function tryParseNativeJson(input) {
 
 /** @returns {{ hosts, groups }|null} parsed native XML payload, or null if not our native format */
 function tryParseNativeXml(input) {
-  const doc = parseXmlDocument(input, labels().importHostListLabel);
+  // A broken legacy file gets the legacy text, from parseHostsFromXmlString.
+  if (!NATIVE_XML_ROOT.test(input)) return null;
+  const doc = parseXmlDocument(input, labels().importDamagedFileMsg);
   if (doc.documentElement.nodeName !== 'cwm-hosts') {
     return null;
   }

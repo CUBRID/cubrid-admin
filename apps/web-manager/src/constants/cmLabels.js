@@ -2429,6 +2429,7 @@ export const CM = {
   importHostListLabel: 'host list',
   importHostGroupsLabel: 'host groups',
   importInvalidXmlMsg: (what) => `Invalid XML in ${what}. Select a valid legacy CUBRID Admin file.`,
+  importDamagedFileMsg: 'The file is damaged or not in the expected format.',
   importWrongRootMsg: 'Incorrect file format. Expected <hosts> root element.',
   importNoHostInfoMsg: 'No host connection information found in the selected file.',
   importNoValidHostsInFileMsg: 'The selected file contains no valid host connections.',
