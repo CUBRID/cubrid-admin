@@ -41,7 +41,6 @@ import {
   EngineKnownKeys,
   ParamSchemaEntry,
   formatConfTextProblem,
-  isBlockingConfTextProblem,
   validateConfText,
 } from '@api-interfaces';
 
@@ -443,8 +442,8 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     }
     const paramSchemas = (await this.getEnv(userId, hostUid)).paramSchemas;
     const warnings = confname === 'cubridconf'
-      ? this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys)
-      : this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
+      ? this.confTextProblems(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys)
+      : this.confTextProblems(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
     const result = await this.withHostConfigMutex(userId, hostUid, async () => {
       const current = await this.getAllSystemParam(userId, hostUid, confname);
       assertUnchangedSinceLoaded(confname, loaded, current.conflist?.[0]?.confdata);
@@ -535,7 +534,7 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     loaded: string[]
   ): Promise<SetSysParamClientResponse> {
     const { broker: schema, knownKeys } = (await this.getEnv(userId, hostUid)).paramSchemas;
-    const warnings = this.assertValidConfText(schema, confdata, 'brokerconf', knownKeys);
+    const warnings = this.confTextProblems(schema, confdata, 'brokerconf', knownKeys);
     const result = await this.withHostConfigMutex(userId, hostUid, async () => {
       const current = await this.getAddBrokerInfo(userId, hostUid, 'brokerconf');
       assertUnchangedSinceLoaded('brokerconf', loaded, current.conflist?.[0]?.confdata);
@@ -572,29 +571,18 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
   }
 
   /**
-   * Rejects hand-edited conf text with a 400 that lists every blocking
-   * problem ("Line N: [section] key — reason") — the same shared check
-   * (`validateConfText`) the property tables use, run here so no client
-   * (editor or direct API call) can write a value the rules refuse.
-   * Returns the non-blocking warnings for the success response.
+   * Hand-edited conf text is checked with the shared rules (`validateConfText`, as the property tables use) but
+   * never refused: a key the catalog does not know or a value it does not accept may still be right for the
+   * host's engine, so the file is saved and every problem goes back as a warning, its severity kept ('error'
+   * for what the rules do not accept) so the screen can say the parameters could not be verified.
    */
-  private assertValidConfText(
+  private confTextProblems(
     schema: ParamSchemaEntry[],
     lines: string[],
     kind: ConfFileKind,
     knownKeys: EngineKnownKeys
   ): ConfTextProblem[] {
-    const problems = validateConfText(schema, lines, kind, knownKeys);
-    const blocking = problems.filter(isBlockingConfTextProblem);
-    if (blocking.length > 0) {
-      throw ValidationError.InvalidFieldFormat('confdata', undefined, {
-        confname: kind,
-        reason: 'INVALID_CONF_TEXT',
-        message: `Invalid configuration: ${blocking.map(formatConfTextProblem).join('; ')}`,
-        problems: blocking.map((problem) => ({ ...problem, lineNo: problem.lineNo ?? null, key: problem.key ?? null })),
-      });
-    }
-    return problems;
+    return validateConfText(schema, lines, kind, knownKeys);
   }
 
   private flattenCmsLogLines(log: LogContentContainer[] | undefined): string[] {

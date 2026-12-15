@@ -7,7 +7,7 @@ import { isAmbiguousFailure } from '../../../api/isAmbiguousFailure';
 import { Typography } from '../../../components/ds/foundation/Typography';
 import { Spinner } from '../../../components/ds/foundation/Spinner';
 import { useCM } from '../../../constants/useCM';
-import { confSaveProblems, confSaveWarnings, isConfChangedSinceLoaded } from '../confSaveProblems';
+import { confSaveProblems, confSaveUnverified, confSaveWarnings, isConfChangedSinceLoaded } from '../confSaveProblems';
 import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 
 import ConfigEditorToolbar from './broker/ConfigEditorToolbar';
@@ -119,7 +119,7 @@ export default function BrokerConfigEditor({ hostUid }) {
       dispatch(showStatusModal({
         type: 'success',
         title: CM.configSaved,
-        message: CM.brokerConfigSaveSuccess,
+        message: confSaveUnverified(result) ? `${CM.brokerConfigSaveSuccess} ${CM.confSavedUnverifiedMsg}` : CM.brokerConfigSaveSuccess,
         // The restart was already said before saving; only CMS warnings here.
         ...(warnings.length > 0 ? { guidance: warnings } : {}),
       }));
