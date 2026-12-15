@@ -2,8 +2,10 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { closeRestoreDatabaseModal, fetchBackupList } from '../databaseSlice';
 import { dbKey } from '../dbKey';
+import { isOtherDatabaseBackupFailure } from '../restoreFailure';
 import { databaseJobApi } from '../databaseJobApi';
 import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
+import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 
 import { Icon } from '../../../components/ds/foundation/Icon';
@@ -141,7 +143,10 @@ export default function RestoreDatabaseModal() {
     isError
   } = useActionState();
   const { runJob, background, wasBackgrounded } = useCmsJob();
+  const confirm = useConfirm();
   const [jobStatus, setJobStatus] = useState(null);
+  // The failed restore's backup is of an earlier database with the same name (-633).
+  const [isOtherDbBackup, setIsOtherDbBackup] = useState(false);
 
   const [formData, setFormData] = useState({
     selectedBackup: null,
@@ -378,6 +383,7 @@ export default function RestoreDatabaseModal() {
   };
 
   const handleRestore = async () => {
+    setIsOtherDbBackup(false);
     let levelVal;
     let pathnameVal = '';
     let backupDate = null;
@@ -457,6 +463,15 @@ export default function RestoreDatabaseModal() {
     const recoverypathParam = formData.changeRestorePath ? formData.recoveryPath : 'none';
     const partialParam = formData.isPartial ? 'y' : 'n';
 
+    // restoredb replaces the database's data; nothing is sent unless confirmed.
+    const accepted = await confirm({
+      title: CM.restoreDatabase,
+      description: CM.confirmRestoreDbMsg(selectedDatabase),
+      confirmLabel: CM.restoreConfirmBtn,
+      variant: 'warning',
+    });
+    if (!accepted) return;
+
     startAction();
     try {
       const payload = {
@@ -472,7 +487,10 @@ export default function RestoreDatabaseModal() {
       );
       if (!wasBackgrounded()) endSuccess(selectedDatabase);
     } catch (error) {
-      if (!wasBackgrounded()) endError(typeof error === 'string' ? error : (error.message || CM.restoreErrorFallback));
+      if (!wasBackgrounded()) {
+        setIsOtherDbBackup(isOtherDatabaseBackupFailure(error));
+        endError(typeof error === 'string' ? error : (error.message || CM.restoreErrorFallback));
+      }
     }
   };
 
@@ -509,11 +527,11 @@ export default function RestoreDatabaseModal() {
   /* ─── ERROR view ─── */
   if (isError) {
     return (
-      <Modal isOpen title={CM.recoveryFailed} icon="restore" iconVariant="danger" onClose={resetAction} maxWidth="900px">
+      <Modal isOpen title={CM.restoreFailed} icon="restore" iconVariant="danger" onClose={resetAction} maxWidth="900px">
         <ModalStatusError
-          title={CM.transactionDropped}
-          error={actionError}
-          guidance={CM.restoreDbGuidance}
+          title={CM.restoreFailed}
+          message={actionError}
+          guidance={isOtherDbBackup ? CM.restoreOtherDbBackupGuidance : undefined}
           onRetry={handleRestore}
           onCancel={resetAction}
           retryText={CM.retryRecovery}

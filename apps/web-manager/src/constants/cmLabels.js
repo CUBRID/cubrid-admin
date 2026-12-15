@@ -258,6 +258,9 @@ export const CM = {
   numCachedPages: 'Number of cached pages',
   estimatedInstances: 'Estimated number of instances',
   selectAtLeastOneScope: 'Please select at least one target scope (Schema or Data) to unload.',
+  unloadNeedsScope: 'Choose schema or data to unload.',
+  unloadNeedsTables: 'Choose at least one table.',
+  unloadNeedsTargetDirectory: 'Enter the target directory.',
   availableClasses: 'Available Classes',
 
   // Load Database (loaddb)
@@ -755,7 +758,6 @@ export const CM = {
   operationInterrupted: 'Operation Interrupted',
   operationFailed: 'Operation Failed',
   operationComplete: 'Operation Complete',
-  transactionDropped: 'Transaction Dropped',
   copyCompleted: 'Copy completed',
   snapshotInProgress: 'Backup In Progress',
   backupDirectory: 'Backup Directory',
@@ -772,7 +774,6 @@ export const CM = {
   restoringDatabase: 'Restoring Database',
   reconstructingInstance: 'Restoring Database',
   restoreCompleted: 'Restore Completed',
-  recoveryFailed: 'Recovery Failed',
   restoreSubtitle: 'Restore the database from a backup',
   databaseMustBeStopped: 'Database must be stopped before restoration',
 
@@ -928,6 +929,10 @@ export const CM = {
     'The target database must be fully stopped — Load only works offline.',
     'Check that the schema/data file paths and format are correct.',
   ],
+  loadNoLogWarning: 'If a load without logging fails, the database can be damaged.',
+  loadNoLogFailedGuidance: [
+    'The load ran without logging, so the database may be damaged. Restore the database from a backup.',
+  ],
   loadDbLoginRequiredTitle: 'Database Login Required',
   loadDbLoginRequiredMsg: 'This database hasn\'t been logged in yet. Start the database, use "Login Database" to authenticate, then stop it again before loading.',
   unloadDbGuidance: [
@@ -937,6 +942,12 @@ export const CM = {
   backupDbGuidance: [
     'Make sure the backup directory exists and is writable.',
     'A backup file with the same name may already exist at that path.',
+  ],
+  restoreFailed: 'Restore failed',
+  confirmRestoreDbMsg: (dbname) => `The current data of "${dbname}" will be replaced by the backup. This cannot be undone.`,
+  restoreConfirmBtn: 'Restore',
+  restoreOtherDbBackupGuidance: [
+    'This backup is of an earlier database with the same name. A deleted database\'s backups stay in the list unless "Delete Linked Backups" is chosen when deleting it.',
   ],
   restoreDbGuidance: [
     'The target database must be fully stopped before restoring.',
@@ -2456,6 +2467,7 @@ export const CM = {
   dbNameRuleMsg: 'Name must be 1-17 alphanumeric, underscore or hyphen characters',
   volumesSelectedCount: (selected, total) => `${selected} of ${total} volumes selected`,
   noTablesAvailableMsg: 'No tables available.',
+  tableListLoadFailed: 'Could not load the table list.',
   suggestedHaNodesHint: 'This host is part of an HA cluster. Select a peer node to add it to your host list.',
   noDatabasesFound: 'No databases found',
   examplePlaceholder: (value) => `e.g. ${value}`,

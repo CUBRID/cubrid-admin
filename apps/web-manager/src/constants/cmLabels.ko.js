@@ -291,6 +291,9 @@ export const CM_KO = {
   numCachedPages: '캐시 페이지 개수',
   estimatedInstances: '인스턴스의 대략적인 개수',
   selectAtLeastOneScope: '스키마 또는 데이터 중 최소 하나 이상의 언로드 범위를 선택해야 합니다.',
+  unloadNeedsScope: '언로드할 스키마나 데이터를 고르세요.',
+  unloadNeedsTables: '테이블을 하나 이상 고르세요.',
+  unloadNeedsTargetDirectory: '언로드 파일 저장 경로를 입력하세요.',
   availableClasses: '사용 가능한 클래스',
 
   loadDatabaseMsg: '선택한 데이터베이스를 로드합니다.',
@@ -829,7 +832,6 @@ export const CM_KO = {
   operationInterrupted: '작업 중단됨',
   operationFailed: '작업 실패',
   operationComplete: '작업 완료',
-  transactionDropped: '트랜잭션 중단됨',
   copyCompleted: '복사 완료',
   snapshotInProgress: '백업 진행 중',
   backupDirectory: '백업 디렉터리',
@@ -846,7 +848,6 @@ export const CM_KO = {
   restoringDatabase: '데이터베이스 복구 중',
   reconstructingInstance: '데이터베이스 복구 중',
   restoreCompleted: '복구 완료',
-  recoveryFailed: '복구 실패',
   restoreSubtitle: '백업된 데이터베이스를 복구합니다',
   databaseMustBeStopped: '복구 전에 데이터베이스를 중지해야 합니다',
 
@@ -1004,6 +1005,10 @@ export const CM_KO = {
     '대상 데이터베이스가 완전히 중지된 상태인지 확인하세요 (Load는 오프라인에서만 동작합니다).',
     '스키마/데이터 파일 경로와 형식이 올바른지 확인하세요.',
   ],
+  loadNoLogWarning: '로그 없이 로드하다 실패하면 데이터베이스가 손상될 수 있습니다.',
+  loadNoLogFailedGuidance: [
+    '로그 없이 로드하다 실패해 데이터베이스가 손상됐을 수 있습니다. 백업에서 데이터베이스를 복구하세요.',
+  ],
   loadDbLoginRequiredTitle: '데이터베이스 로그인이 필요합니다',
   loadDbLoginRequiredMsg: '이 데이터베이스는 아직 로그인 이력이 없습니다. 데이터베이스를 시작한 뒤 "Login Database"로 로그인하고, 다시 중지한 후 Load를 실행하세요.',
   unloadDbGuidance: [
@@ -1013,6 +1018,12 @@ export const CM_KO = {
   backupDbGuidance: [
     '백업 디렉터리가 존재하고 쓰기 권한이 있는지 확인하세요.',
     '동일한 이름의 백업 파일이 이미 그 경로에 있을 수 있습니다.',
+  ],
+  restoreFailed: '복구 실패',
+  confirmRestoreDbMsg: (dbname) => `"${dbname}"의 현재 데이터를 백업으로 덮어씁니다. 되돌릴 수 없습니다.`,
+  restoreConfirmBtn: '복구',
+  restoreOtherDbBackupGuidance: [
+    '같은 이름으로 전에 있던 데이터베이스의 백업입니다. 데이터베이스를 삭제할 때 "연결된 백업 삭제"를 고르지 않으면 그 백업이 목록에 남습니다.',
   ],
   restoreDbGuidance: [
     '복구 전 대상 데이터베이스가 완전히 중지된 상태인지 확인하세요.',
@@ -2747,6 +2758,7 @@ export const CM_KO = {
   dbNameRuleMsg: '이름은 1~17자의 영문자, 숫자, 밑줄(_), 하이픈(-)이어야 합니다.',
   volumesSelectedCount: (selected, total) => `볼륨 ${total}개 중 ${selected}개 선택됨`,
   noTablesAvailableMsg: '테이블이 없습니다.',
+  tableListLoadFailed: '테이블 목록을 가져오지 못했습니다.',
   suggestedHaNodesHint: '이 호스트는 HA 클러스터에 속해 있습니다. 노드를 골라 호스트 목록에 추가하세요.',
   noDatabasesFound: '데이터베이스가 없습니다',
   examplePlaceholder: (value) => `예: ${value}`,

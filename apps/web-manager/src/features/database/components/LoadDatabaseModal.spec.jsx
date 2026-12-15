@@ -97,3 +97,54 @@ describe('load count limits', () => {
     expect(mocks.submitLoad).toHaveBeenCalledWith('host-1', 'testdb', expect.objectContaining({ estimated: 'none', period: 'none' }));
   });
 });
+
+describe('load without logging', () => {
+  const ranAndFailed = () => Object.assign(new Error('loaddb exited with 254'), { jobTerminalFailure: true });
+  const retryButton = () => container.querySelector('[data-testid="modal-status-retry-btn"]');
+
+  it('warns while "No log" is checked', async () => {
+    await render();
+    expect(container.querySelector('[data-testid="load-nolog-warning"]')).toBeNull();
+    await click(checkbox('noLog'));
+    expect(container.querySelector('[data-testid="load-nolog-warning"]').textContent).toContain(CM.loadNoLogWarning);
+    await click(checkbox('noLog'));
+    expect(container.querySelector('[data-testid="load-nolog-warning"]')).toBeNull();
+  });
+
+  it('a failed load without logging points to a backup and offers no retry', async () => {
+    mocks.submitLoad.mockRejectedValue(ranAndFailed());
+    await render();
+    await click(checkbox('noLog'));
+    await click(runButton());
+    expect(mocks.submitLoad).toHaveBeenCalledWith('host-1', 'testdb', expect.objectContaining({ nolog: 'yes' }));
+    expect(container.textContent).toContain(CM.loadNoLogFailedGuidance[0]);
+    for (const line of CM.loadDbGuidance) expect(container.textContent).not.toContain(line);
+    expect(retryButton()).toBeNull();
+  });
+
+  it('a failed load with logging keeps the usual guidance and retry', async () => {
+    mocks.submitLoad.mockRejectedValue(ranAndFailed());
+    await render();
+    await click(runButton());
+    expect(container.textContent).toContain(CM.loadDbGuidance[0]);
+    expect(container.textContent).not.toContain(CM.loadNoLogFailedGuidance[0]);
+    expect(retryButton()).not.toBeNull();
+  });
+
+  it('a load whose end could not be read is not called damaged', async () => {
+    mocks.submitLoad.mockRejectedValue(Object.assign(new Error('Network Error'), { jobStatusUnavailable: true }));
+    await render();
+    await click(checkbox('noLog'));
+    await click(runButton());
+    expect(container.textContent).not.toContain(CM.loadNoLogFailedGuidance[0]);
+  });
+
+  it('a request turned away before the load started keeps the retry', async () => {
+    mocks.submitLoad.mockRejectedValue(new Error('Another operation is in progress'));
+    await render();
+    await click(checkbox('noLog'));
+    await click(runButton());
+    expect(container.textContent).not.toContain(CM.loadNoLogFailedGuidance[0]);
+    expect(retryButton()).not.toBeNull();
+  });
+});
