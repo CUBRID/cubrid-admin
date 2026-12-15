@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { closeRestoreDatabaseModal, fetchBackupList } from '../databaseSlice';
 import { dbKey } from '../dbKey';
+import { isOtherDatabaseBackupFailure } from '../restoreFailure';
 import { databaseJobApi } from '../databaseJobApi';
 import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
@@ -142,6 +143,8 @@ export default function RestoreDatabaseModal() {
   } = useActionState();
   const { runJob, background, wasBackgrounded } = useCmsJob();
   const [jobStatus, setJobStatus] = useState(null);
+  // The failed restore's backup is of an earlier database with the same name (-633).
+  const [isOtherDbBackup, setIsOtherDbBackup] = useState(false);
 
   const [formData, setFormData] = useState({
     selectedBackup: null,
@@ -378,6 +381,7 @@ export default function RestoreDatabaseModal() {
   };
 
   const handleRestore = async () => {
+    setIsOtherDbBackup(false);
     let levelVal;
     let pathnameVal = '';
     let backupDate = null;
@@ -472,7 +476,10 @@ export default function RestoreDatabaseModal() {
       );
       if (!wasBackgrounded()) endSuccess(selectedDatabase);
     } catch (error) {
-      if (!wasBackgrounded()) endError(typeof error === 'string' ? error : (error.message || CM.restoreErrorFallback));
+      if (!wasBackgrounded()) {
+        setIsOtherDbBackup(isOtherDatabaseBackupFailure(error));
+        endError(typeof error === 'string' ? error : (error.message || CM.restoreErrorFallback));
+      }
     }
   };
 
@@ -509,11 +516,11 @@ export default function RestoreDatabaseModal() {
   /* ─── ERROR view ─── */
   if (isError) {
     return (
-      <Modal isOpen title={CM.recoveryFailed} icon="restore" iconVariant="danger" onClose={resetAction} maxWidth="900px">
+      <Modal isOpen title={CM.restoreFailed} icon="restore" iconVariant="danger" onClose={resetAction} maxWidth="900px">
         <ModalStatusError
-          title={CM.transactionDropped}
-          error={actionError}
-          guidance={CM.restoreDbGuidance}
+          title={CM.restoreFailed}
+          message={actionError}
+          guidance={isOtherDbBackup ? CM.restoreOtherDbBackupGuidance : undefined}
           onRetry={handleRestore}
           onCancel={resetAction}
           retryText={CM.retryRecovery}
