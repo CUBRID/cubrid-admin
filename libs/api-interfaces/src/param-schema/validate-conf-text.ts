@@ -7,8 +7,9 @@ import { validateCmConfText } from './validate-cm-conf-text';
 import { CM_PENDING_PARAM_SCHEMA, CM_TEMPLATE_ONLY_KEYS } from './cm-unreleased-keys';
 import { parseGuardInt } from './validate-param-value';
 import { resolveBrokerKeyGuards } from './broker-key-guards';
+import { splitConfList } from './conf-list';
 
-export type ConfFileKind = 'cubridconf' | 'brokerconf' | 'cmconf';
+export type ConfFileKind = 'cubridconf' | 'brokerconf' | 'cmconf' | 'haconf';
 
 export interface ConfTextProblem {
   lineNo?: number;
@@ -23,7 +24,10 @@ export interface ConfTextProblem {
    * DEPRECATED_KEY {replacedBy?}, UNKNOWN_KEY {catalogVersion},
    * UNKNOWN_KEY_UNCATALOGUED, DUPLICATE_KEY {laterLineNo},
    * MISSING_COMMON_SECTION, BROKER_PORT_DUPLICATE {port, otherSection},
-   * SHM_ID_DUPLICATE {otherSection}, SHM_ID_SAME_AS_MASTER, and cm.conf's
+   * SHM_ID_DUPLICATE {otherSection}, SHM_ID_SAME_AS_MASTER, cubrid_ha.conf's
+   * HA_CONF_NOT_HA_KEY, HA_CONF_SECTION_NOT_READ, HA_NODE_LIST_FORMAT,
+   * HA_COPY_SYNC_MODE_TOO_FEW {nodes, modes} and HA_COPY_SYNC_MODE_WORD
+   * {value}, and cm.conf's
    * CM_NO_VALUE, CM_NOT_READ, CM_UNKNOWN_KEY, CM_TOO_LONG {max}.
    */
   code?: string;
@@ -33,13 +37,30 @@ export interface ConfTextProblem {
   section?: string;
 }
 
-const COMMON_SECTION: Record<Exclude<ConfFileKind, 'cmconf'>, string> = { cubridconf: 'common', brokerconf: 'broker' };
+const COMMON_SECTION: Record<Exclude<ConfFileKind, 'cmconf'>, string> = { cubridconf: 'common', brokerconf: 'broker', haconf: 'common' };
+
+/**
+ * The sections the engine reads from cubrid_ha.conf (system_parameter.c
+ * prm_read_and_parse_ini_file without SYSPRM_IGNORE_HA): [common],
+ * [standalone] (SA mode) and [%host|*] / [%host|user]. Not [service] or [@db].
+ */
+const haConfSectionRead = (name: string | null) => name === null || name === 'common' || name === 'standalone' || name.startsWith('%');
 
 // Broker guards for a caller with no host version (no `knownKeys`): the
 // newest released line's rules (11.4), which is also what this check used
 // before it became version-aware. develop's narrower APPL_SERVER table is
 // not released yet; the server always passes the host's own rules.
 const FALLBACK_BROKER_GUARDS = resolveBrokerKeyGuards('11.4');
+
+export interface ValidateConfTextOptions {
+  /**
+   * cubrid_ha.conf: whether cubrid.conf (read before it) may set
+   * ha_replica_list — true when it does or when that is not known. With a
+   * replica list this host may be a replica, which does not read
+   * ha_copy_sync_mode, so its checks only warn.
+   */
+  replicaListElsewhere?: boolean;
+}
 
 /**
  * Validates a whole hand-edited cubrid.conf / cubrid_broker.conf / cm.conf text —
@@ -53,7 +74,8 @@ export function validateConfText(
   schema: ParamSchemaEntry[],
   input: string | string[],
   kind: ConfFileKind,
-  knownKeys?: EngineKnownKeys
+  knownKeys?: EngineKnownKeys,
+  options: ValidateConfTextOptions = {}
 ): ConfTextProblem[] {
   // cm.conf is read by CMS with its own line reader, not the engine's INI
   // parser, and has no sections (see validate-cm-conf-text.ts).
@@ -65,9 +87,23 @@ export function validateConfText(
   const commonSection = COMMON_SECTION[kind];
   const schemaByKey = new Map(schema.map((entry) => [entry.key.toLowerCase(), entry]));
 
-  const known = knownKeys && new Set(kind === 'cubridconf' ? knownKeys.database : knownKeys.broker);
-  const deprecated = new Set(kind === 'cubridconf' ? knownKeys?.databaseDeprecated ?? [] : []);
+  const databaseFile = kind === 'cubridconf' || kind === 'haconf';
+  const known = knownKeys && new Set(databaseFile ? knownKeys.database : knownKeys.broker);
+  const deprecated = new Set(databaseFile ? knownKeys?.databaseDeprecated ?? [] : []);
+  // cubrid_ha.conf: known keys the engine skips there (not PRM_FOR_HA) are not
+  // checked for their value; without the list (an older payload) all are.
+  const haKeys = kind === 'haconf' && knownKeys?.databaseHa ? new Set(knownKeys.databaseHa) : null;
   for (const section of sections) {
+    if (kind === 'haconf' && !haConfSectionRead(section.name)) {
+      for (const { key, lineNo } of section.entries) {
+        problems.push({
+          lineNo, key, severity: 'warning', code: 'HA_CONF_SECTION_NOT_READ', section: section.name ?? commonSection,
+          message: `[${section.name}] ${key} — the engine does not read [${section.name}] from cubrid_ha.conf, so this line has no effect.`,
+        });
+      }
+      continue;
+    }
+    const skipped = new Set<number>();
     if (known) {
       for (const { key, lineNo } of section.entries) {
         // cubrid.conf's [service] keys are looked up as "service::<key>"
@@ -76,6 +112,14 @@ export function validateConfText(
         // else is too.
         const lookup = kind === 'cubridconf' && section.name === 'service' ? `service::${key}` : key;
         if (known.has(lookup.toLowerCase())) {
+          if (haKeys && !haKeys.has(lookup.toLowerCase())) {
+            skipped.add(lineNo);
+            problems.push({
+              lineNo, key, severity: 'warning', code: 'HA_CONF_NOT_HA_KEY', section: section.name ?? commonSection,
+              message: `[${section.name ?? commonSection}] ${key} — not an HA parameter; the engine skips it in cubrid_ha.conf, so set it in cubrid.conf.`,
+            });
+            continue;
+          }
           // The engine loads a deprecated key but reports it (PRM_ERR_DEPRICATED).
           if (deprecated.has(lookup.toLowerCase())) {
             const replacedBy = DEPRECATED_PARAM_REPLACEMENTS[lookup.toLowerCase()];
@@ -120,8 +164,9 @@ export function validateConfText(
     // (from the catalog) so an empty or unparsable value isn't saved.
     const generated: ParamSchemaEntry[] = [];
     for (const { key, value, lineNo } of section.entries) {
+      if (skipped.has(lineNo)) continue;
       let entry = schemaByKey.get(key.toLowerCase());
-      if (!entry && kind === 'cubridconf' && section.name !== 'service') {
+      if (!entry && databaseFile && section.name !== 'service') {
         const guard = knownKeys?.databaseGuards?.[key.toLowerCase()];
         if (guard) {
           entry = { key: key.toLowerCase(), category: 'advanced', guard };
@@ -146,8 +191,8 @@ export function validateConfText(
       commonSectionLabel: commonSection,
       emptyValueIsError: true,
       emptyIntIsZero: kind === 'brokerconf',
-      sysprmKeywords: kind === 'cubridconf',
-      skipSectionPlacement: kind === 'cubridconf' && section.name !== null && (section.name === 'standalone' || section.name.startsWith('%')),
+      sysprmKeywords: databaseFile,
+      skipSectionPlacement: databaseFile && section.name !== null && (section.name === 'standalone' || section.name.startsWith('%')),
     });
     for (const [key, issue] of Object.entries(sectionErrors)) {
       const lineNo = sectionLineNos[key] ?? section.lineNo;
@@ -172,8 +217,143 @@ export function validateConfText(
   }
 
   if (kind === 'brokerconf') problems.push(...brokerCollisions(sections, commonSection));
+  if (kind === 'haconf') {
+    // The engine skips ha_copy_sync_mode on a host listed in ha_replica_list,
+    // and which host that is is not known here: with a replica list (here or
+    // possibly in cubrid.conf) the per-node checks only warn.
+    const mayBeReplica = Boolean(options.replicaListElsewhere) || sections.some((s) => haConfSectionRead(s.name)
+      && s.entries.some((e) => e.key.toLowerCase() === 'ha_replica_list' && haGroupHosts(e.value).length > 0));
+    // One problem per line and code, an error over a warning.
+    const byLine = new Map<string, ConfTextProblem>();
+    for (const problem of haNodeListProblems(sections, commonSection, mayBeReplica)) {
+      const id = `${problem.lineNo}:${problem.code}`;
+      const earlier = byLine.get(id);
+      if (!earlier || (earlier.severity === 'warning' && problem.severity !== 'warning')) byLine.set(id, problem);
+    }
+    problems.push(...byLine.values());
+  }
 
   return problems.sort((a, b) => (a.lineNo ?? 0) - (b.lineNo ?? 0));
+}
+
+const COPY_SYNC_MODES = ['async', 'semisync', 'sync'];
+
+type ConfSections = ReturnType<typeof parseConfText>['sections'];
+type ConfEntry = ConfSections[number]['entries'][number] & { section: string };
+
+/** The hosts of a "group@host[:host...]" value, as util_split_ha_node splits it: none without a group. */
+function haGroupHosts(value: string): string[] {
+  const at = value.indexOf('@');
+  return at > 0 ? splitConfList(value.slice(at + 1)) : [];
+}
+
+/**
+ * Whether a cubrid.conf text sets ha_replica_list where `cubrid heartbeat`
+ * reads it: before any section, [common] or [standalone] (cubrid.conf is
+ * loaded with SYSPRM_IGNORE_HA, so no [%host] sections).
+ */
+export function cubridConfSetsHaReplicaList(input: string | string[]): boolean {
+  return parseConfText(input).sections
+    .filter((s) => s.name === null || ['common', 'standalone'].includes(s.name.toLowerCase()))
+    .some((s) => s.entries.some((e) => e.key.toLowerCase() === 'ha_replica_list' && haGroupHosts(e.value).length > 0));
+}
+
+// util_common.c util_make_ha_conf, run by every `cubrid heartbeat` command
+// (util_service.c: start, stop, status, list, reload, copylogdb, applylogdb):
+// ha_node_list is "group@host[:host...]" (util_split_ha_node: no group or no
+// host fails), and unless this host is a replica, a non-empty
+// ha_copy_sync_mode needs one mode for each of those hosts, in order (more
+// modes than hosts are not read), each async, semisync or sync in any case
+// (copylogdb_keyword, strcasecmp). DEFAULT (any case) is the default value,
+// empty: every host sync.
+//
+// Checked on the values each host ends up with. `cubrid` is an SA-mode
+// program and HA is on, so it loads cubrid_ha.conf in stages: [common],
+// [standalone], this host's [%host|*], and [%host|<login name>] when the login
+// name can be read (system_parameter.c prm_read_and_parse_ini_file). Each
+// stage walks the whole table and applies the lines before any section again,
+// ahead of its own section's lines (prm_load_by_section, key[0] == ':'), and
+// the table keeps the order keys first appear (ini_parser.c), so those lines
+// come first in every stage. A host without a section of its own therefore
+// gets [common], then [standalone], then the lines before any section; a host
+// with one gets its [%host|*] over that, and, if the user stage runs, the
+// lines before any section and [%host|user] once more. Which user runs
+// `cubrid heartbeat` is not known here: a problem only some of those orders
+// have is a warning.
+function haNodeListProblems(sections: ConfSections, commonSection: string, mayBeReplica: boolean): ConfTextProblem[] {
+  const lastOf = (section: ConfSections[number]) => {
+    const values = new Map<string, ConfEntry>();
+    for (const entry of section.entries) values.set(entry.key.toLowerCase(), { ...entry, section: section.name ?? commonSection });
+    return values;
+  };
+  const over = (...layers: Map<string, ConfEntry>[]) => layers.reduce((all, layer) => new Map([...all, ...layer]), new Map<string, ConfEntry>());
+  const named = (name: string) => over(...sections.filter((s) => s.name?.toLowerCase() === name).map(lastOf));
+  const noSection = over(...sections.filter((s) => s.name === null).map(lastOf));
+  const base = over(named('common'), named('standalone'), noSection);
+  const problems = haNodeListProblemsOf(base, mayBeReplica);
+  const hosts = new Map<string, string[]>();
+  for (const section of sections) {
+    const name = section.name?.toLowerCase() ?? '';
+    if (!name.startsWith('%')) continue;
+    const bar = name.indexOf('|');
+    const host = bar > 0 ? name.slice(1, bar) : name.slice(1);
+    const user = bar > 0 ? name.slice(bar + 1) : '';
+    const userSections = hosts.get(host) ?? [];
+    if (user && user !== '*') userSections.push(name);
+    hosts.set(host, userSections);
+  }
+  for (const [host, userSections] of hosts) {
+    const allUsers = over(base, named(`%${host}|*`));
+    const orders = [allUsers, over(allUsers, noSection), ...userSections.map((name) => over(allUsers, noSection, named(name)))];
+    const found = orders.map((values) => haNodeListProblemsOf(values, mayBeReplica, host));
+    const failing = found.filter((list) => list.length > 0);
+    if (failing.length === 0) continue;
+    if (failing.length === orders.length) {
+      problems.push(...failing[0]);
+    } else {
+      problems.push(...failing[0].map((problem) => ({
+        ...problem, severity: 'warning' as const, params: { ...problem.params, dependsOnUser: true },
+        message: `${problem.message} (depends on the user who runs cubrid heartbeat)`,
+      })));
+    }
+  }
+  return problems;
+}
+
+function haNodeListProblemsOf(values: Map<string, ConfEntry>, mayBeReplica: boolean, host?: string): ConfTextProblem[] {
+  const nodeList = values.get('ha_node_list');
+  if (!nodeList) return [];
+  const failing = 'every cubrid heartbeat command (start, stop, status, list, reload, copylogdb, applylogdb) fails';
+  const onHost = host ? ` on host ${host}` : '';
+  const hostParam = host ? { host } : {};
+  const hosts = haGroupHosts(nodeList.value);
+  if (hosts.length === 0) {
+    return [{
+      lineNo: nodeList.lineNo, key: nodeList.key, code: 'HA_NODE_LIST_FORMAT', section: nodeList.section, params: { ...hostParam },
+      message: `[${nodeList.section}] ${nodeList.key} — must be group@host[:host...]; ${failing}${onHost}.`,
+    }];
+  }
+  const syncMode = values.get('ha_copy_sync_mode');
+  if (!syncMode || syncMode.value === '' || syncMode.value.toUpperCase() === 'DEFAULT') return [];
+  const modes = splitConfList(syncMode.value);
+  const severity = mayBeReplica ? { severity: 'warning' as const } : {};
+  const onReplica = mayBeReplica ? ' (unless that host is in ha_replica_list, where it is not read)' : '';
+  if (modes.length < hosts.length) {
+    return [{
+      lineNo: syncMode.lineNo, key: syncMode.key, code: 'HA_COPY_SYNC_MODE_TOO_FEW', section: syncMode.section,
+      params: { nodes: hosts.length, modes: modes.length, mayBeReplica, ...hostParam }, ...severity,
+      message: `[${syncMode.section}] ${syncMode.key} — ${modes.length} mode(s) for the ${hosts.length} hosts of ha_node_list; ${failing}${onHost}${onReplica}.`,
+    }];
+  }
+  const wrong = modes.slice(0, hosts.length).find((mode) => !COPY_SYNC_MODES.includes(mode.toLowerCase()));
+  if (wrong !== undefined) {
+    return [{
+      lineNo: syncMode.lineNo, key: syncMode.key, code: 'HA_COPY_SYNC_MODE_WORD', section: syncMode.section,
+      params: { value: wrong, mayBeReplica, ...hostParam }, ...severity,
+      message: `[${syncMode.section}] ${syncMode.key} — "${wrong}" is not async, semisync or sync; ${failing}${onHost}${onReplica}.`,
+    }];
+  }
+  return [];
 }
 
 // broker_config.c, on `cubrid broker start`: every broker needs its own

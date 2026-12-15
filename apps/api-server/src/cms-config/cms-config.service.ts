@@ -32,6 +32,7 @@ import { LogContentContainer } from '@type/cms-response/view-log-cms-response';
 import { BaseCmsResponse } from '@type/cms-response/base-cms-response';
 import { BaseService, HandleCmsErrors } from '@common';
 import { DatabaseUserService } from '@database/user/database-user.service';
+import { HaService } from '@ha/ha.service';
 import { CmsError } from '@error/cms/cms-error';
 import { resolveHostParamSchemas } from './param-schema.util';
 import { ConfigError } from '@error/config/config-error';
@@ -43,7 +44,12 @@ import {
   formatConfTextProblem,
   isBlockingConfTextProblem,
   validateConfText,
+  cubridConfSetsHaReplicaList,
+  ValidateConfTextOptions,
 } from '@api-interfaces';
+
+/** The confnames the raw text editor may save (see setSystemParamFromRawEdit). */
+const RAW_EDIT_CONFNAMES = ['cubridconf', 'cmconf', 'haconf', 'databases'];
 
 /**
  * A save's non-blocking conf problems: as "Line N: ..." texts (`warnings`)
@@ -116,6 +122,9 @@ function assertUnchangedSinceLoaded(confname: string, loaded: string[], current:
  * @category Business Services
  * @since 1.0.0
  */
+// The conf files an HA job (node add, settings apply) edits: cubrid.conf, cubrid_ha.conf, databases.txt.
+const HA_JOB_CONFNAMES = ['cubridconf', 'haconf', 'databases'];
+
 @Injectable()
 export class CmsConfigService extends BaseService implements OnModuleInit, OnModuleDestroy {
   private readonly statdumpLeases = new Map<string, StatdumpWatcherLease>();
@@ -127,7 +136,8 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
   constructor(
     protected readonly hostService: HostService,
     protected readonly cmsClient: CmsHttpsClientService,
-    private readonly databaseUserService: DatabaseUserService
+    private readonly databaseUserService: DatabaseUserService,
+    private readonly haService: HaService
   ) {
     super(hostService, cmsClient);
   }
@@ -418,10 +428,15 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
    * one place that text is validated before being written; `setSystemParam`
    * itself does no validation of its own.
    *
-   * Only `cubridconf` and `cmconf` are accepted. CMS's setsysparam writes
-   * any other confname as a file name under $CUBRID/conf
-   * (cm_job_task.cpp _get_confpath_by_name), so e.g. "cubrid_broker.conf"
-   * would otherwise skip the broker.conf check entirely.
+   * Only `cubridconf`, `cmconf`, `haconf` and `databases` are accepted. CMS's
+   * setsysparam maps these four to cubrid.conf, cm.conf, cubrid_ha.conf and
+   * $CUBRID_DATABASES/databases.txt and writes any other confname as a file
+   * name under $CUBRID/conf (cm_job_task.cpp _get_confpath_by_name), so e.g.
+   * "cubrid_broker.conf" would otherwise skip the broker.conf check entirely.
+   *
+   * cubrid_ha.conf is read by the engine's own INI loader like cubrid.conf,
+   * but only its HA keys and sections (validateConfText 'haconf'). databases.txt
+   * is not a key=value file and gets no check.
    *
    * `loaded` is the file as the editor opened it; the save is turned away
    * (ConfigError.ChangedSinceLoaded) when the file is different now.
@@ -434,23 +449,45 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     confdata: string[],
     loaded: string[]
   ): Promise<SetSysParamClientResponse> {
-    if (confname !== 'cubridconf' && confname !== 'cmconf') {
-      throw ValidationError.InvalidFieldFormat('confname', 'cubridconf | cmconf', {
+    if (!RAW_EDIT_CONFNAMES.includes(confname)) {
+      throw ValidationError.InvalidFieldFormat('confname', RAW_EDIT_CONFNAMES.join(' | '), {
         confname,
         reason: 'CONFNAME_NOT_SAVABLE',
-        message: `confname "${confname}" cannot be saved through this endpoint (use cubridconf or cmconf; broker.conf has its own endpoint).`,
+        message: `confname "${confname}" cannot be saved through this endpoint (use ${RAW_EDIT_CONFNAMES.join(', ')}; broker.conf has its own endpoint).`,
       });
     }
-    const paramSchemas = (await this.getEnv(userId, hostUid)).paramSchemas;
-    const warnings = confname === 'cubridconf'
-      ? this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys)
-      : this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
+    let warnings: ConfTextProblem[] = [];
+    if (confname !== 'databases') {
+      const paramSchemas = (await this.getEnv(userId, hostUid)).paramSchemas;
+      if (confname === 'cmconf') {
+        warnings = this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
+      } else if (confname === 'haconf') {
+        const replicaListElsewhere = await this.cubridConfMaySetReplicaList(userId, hostUid);
+        warnings = this.assertValidConfText(paramSchemas.database, confdata, 'haconf', paramSchemas.knownKeys, { replicaListElsewhere });
+      } else {
+        warnings = this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys);
+      }
+    }
     const result = await this.withHostConfigMutex(userId, hostUid, async () => {
       const current = await this.getAllSystemParam(userId, hostUid, confname);
       assertUnchangedSinceLoaded(confname, loaded, current.conflist?.[0]?.confdata);
       return this.setSystemParam(userId, hostUid, confname, confdata);
     });
     return warnings.length > 0 ? { ...result, ...confTextWarnings(warnings) } : result;
+  }
+
+  /**
+   * Whether the host's cubrid.conf sets ha_replica_list, which the engine
+   * reads under cubrid_ha.conf's values: then the host may be a replica.
+   * True when cubrid.conf cannot be read, so the check only warns.
+   */
+  private async cubridConfMaySetReplicaList(userId: string, hostUid: string): Promise<boolean> {
+    try {
+      const cubridConf = await this.getAllSystemParam(userId, hostUid, 'cubridconf');
+      return cubridConfSetsHaReplicaList(cubridConf.conflist?.[0]?.confdata ?? []);
+    } catch {
+      return true;
+    }
   }
 
   /**
@@ -471,17 +508,13 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     confname: string,
     confdata: string[]
   ): Promise<SetSysParamClientResponse> {
-    const cmsRequest: SetSysParamCmsRequest = {
-      task: 'setsysparam',
-      confname: confname,
-      confdata: confdata,
-    };
-
-    await this.executeCmsRequest<SetSysParamCmsRequest, BaseCmsResponse>(
+    const send = (fields = {}) => this.executeCmsRequest<SetSysParamCmsRequest, BaseCmsResponse>(
       userId,
       hostUid,
-      cmsRequest
+      { task: 'setsysparam', confname, confdata, ...fields }
     );
+    // The files an HA job edits are not written while one holds the node (CMS refuses it too).
+    await (HA_JOB_CONFNAMES.includes(confname) ? this.haService.withHaJobLock(userId, hostUid, send) : send());
 
     // What start-info kept from this host's conf files is stale now.
     clearHostConfCache(hostUid);
@@ -582,9 +615,10 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     schema: ParamSchemaEntry[],
     lines: string[],
     kind: ConfFileKind,
-    knownKeys: EngineKnownKeys
+    knownKeys: EngineKnownKeys,
+    options?: ValidateConfTextOptions
   ): ConfTextProblem[] {
-    const problems = validateConfText(schema, lines, kind, knownKeys);
+    const problems = validateConfText(schema, lines, kind, knownKeys, options);
     const blocking = problems.filter(isBlockingConfTextProblem);
     if (blocking.length > 0) {
       throw ValidationError.InvalidFieldFormat('confdata', undefined, {

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { EditorState, Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { StringStream } from '@codemirror/language';
 import { acceptCompletion, autocompletion, completionStatus, startCompletion } from '@codemirror/autocomplete';
 import { getCM } from '../../../constants/useCM';
 import { confContextAt, confKeyAt } from './confContext';
-import { confParams, describeGuard, paramHintDom, paramHintLines } from './confParams';
+import { confParams, confSectionNames, describeGuard, paramHintDom, paramHintLines } from './confParams';
 import { confDiagnostics } from './confLint';
 import { confCompletionSource } from './confComplete';
-import { confLanguage } from './confLanguage';
+import { confLanguage, databasesLanguage } from './confLanguage';
 
 const KO = getCM('ko');
 const EN = getCM('en');
@@ -63,6 +64,19 @@ describe('confParams', () => {
     expect(names('cmconf', null)).toEqual(['cm_port']);
   });
 
+  it('gives cubrid_ha.conf only the HA keys of cubrid.conf and the sections the engine reads there, and databases.txt none', () => {
+    const names = (kind, section, s = schemas) => confParams(kind, s).forSection(section).map((p) => p.name);
+    // Without the HA key list (an older payload): every cubrid.conf key, but no [service] ones.
+    expect(names('haconf', 'common')).toEqual(names('cubridconf', 'common'));
+    const withHa = { ...schemas, knownKeys: { ...schemas.knownKeys, databaseHa: ['cubrid_port_id'] } };
+    expect(names('haconf', 'common', withHa)).toEqual(['cubrid_port_id']);
+    expect(names('haconf', '%hamaster|*', withHa)).toEqual(['cubrid_port_id']);
+    expect(confSectionNames('haconf')).toEqual(['common', 'standalone', '%']);
+    expect(names('databases', null)).toEqual([]);
+    expect(confParams('databases', schemas).get('cm_port')).toBeUndefined();
+    expect(confSectionNames('databases')).toEqual([]);
+  });
+
   it('looks names up without regard to case, as the engine and CMS do', () => {
     expect(confParams('brokerconf', schemas).get('sql_log').guard.kind).toBe('enum');
     expect(confParams('cubridconf', schemas).get('CUBRID_PORT_ID').default).toBe('1523');
@@ -107,6 +121,34 @@ describe('confDiagnostics', () => {
     ]));
     // On the line already, so without the "N번째 줄: " prefix of the save dialog.
     expect(marks.every((m) => !/^\d+번째 줄: /.test(m.message))).toBe(true);
+  });
+
+  it('checks cubrid_ha.conf as cubrid.conf, and never marks databases.txt', () => {
+    const marks = (kind, text) => confDiagnostics(KO, doc(text), kind, schemas).map((m) => [doc(text).lineAt(m.from).number, m.severity]);
+    expect(marks('haconf', '[common]\nno_such_param=1')).toEqual([[2, 'error']]);
+    // A known key that is not an HA key: the engine skips it there, so only a warning, value unchecked.
+    const withHa = { ...schemas, knownKeys: { ...schemas.knownKeys, databaseHa: ['log_buffer_size'] } };
+    expect(confDiagnostics(KO, doc('[common]\ncubrid_port_id=99999'), 'haconf', withHa).map((m) => [m.severity, m.message]))
+      .toEqual([['warning', expect.stringContaining('cubrid.conf에 설정하세요')]]);
+    expect(confDiagnostics(KO, doc('[service]\nservice=server'), 'haconf', withHa).map((m) => m.severity)).toEqual(['warning']);
+    // Fewer copy sync modes than hosts: heartbeat would fail; the editor cannot read cubrid.conf's
+    // ha_replica_list, so it only warns (the server decides on save), in Korean.
+    const ha = { ...schemas, knownKeys: { ...schemas.knownKeys, database: [...schemas.knownKeys.database, 'ha_node_list', 'ha_copy_sync_mode'] } };
+    expect(confDiagnostics(KO, doc('[common]\nha_node_list=g@a:b:c\nha_copy_sync_mode=sync:sync'), 'haconf', ha).map((m) => [m.severity, m.message]))
+      .toEqual([['warning', expect.stringContaining('호스트는 3개인데 모드는 2개')]]);
+    // A host section: the message names the host whose values fail.
+    expect(confDiagnostics(KO, doc('[common]\nha_node_list=g@a:b:c\n[%a|*]\nha_copy_sync_mode=sync'), 'haconf', ha).map((m) => m.message))
+      .toEqual([expect.stringContaining('a 호스트에서 cubrid heartbeat 명령')]);
+    expect(confDiagnostics(KO, doc('hadb\t/d/hadb\ta:b\t/d/hadb\tfile:/d/hadb/lob\nnot = a key'), 'databases', schemas)).toEqual([]);
+  });
+
+  it('ends each sentence of the Korean HA list messages, also with the replica and user notes', () => {
+    const say = (code, params) => KO.confProblems[code](params);
+    expect(say('HA_NODE_LIST_FORMAT', {})).toMatch(/실패합니다\.$/);
+    expect(say('HA_NODE_LIST_FORMAT', { dependsOnUser: true })).toMatch(/실패합니다\. cubrid heartbeat을 실행하는 계정에 따라 다를 수 있습니다\.$/);
+    expect(say('HA_COPY_SYNC_MODE_TOO_FEW', { nodes: 3, modes: 2 })).toMatch(/실패합니다\.$/);
+    expect(say('HA_COPY_SYNC_MODE_WORD', { value: 'x', mayBeReplica: true, dependsOnUser: true }))
+      .toMatch(/읽지 않음\)\. cubrid heartbeat을 실행하는 계정에 따라 다를 수 있습니다\.$/);
   });
 
   it('marks nothing before the host schema is read', () => {
@@ -171,5 +213,25 @@ describe('confCompletionSource', () => {
   it('adds = after a new key, and replaces the whole section name', async () => {
     expect(await complete('[common]\nmax_cli|\n')).toBe('[common]\nmax_clients=\n');
     expect(await complete('[com|mon]\n')).toBe('[common]\n');
+  });
+});
+
+describe('databasesLanguage', () => {
+  it('colors a comment, the database name as a key and the other fields as values', () => {
+    const tokens = (line) => {
+      const out = [];
+      const stream = new StringStream(line, 4, 2);
+      const state = databasesLanguage.streamParser.startState?.(2);
+      while (!stream.eol()) {
+        const style = databasesLanguage.streamParser.token(stream, state);
+        if (style) out.push([stream.current(), style]);
+        stream.start = stream.pos;
+      }
+      return out;
+    };
+    expect(tokens('#db-name vol-path')).toEqual([['#db-name vol-path', 'comment']]);
+    expect(tokens('hadb\t/d/hadb\thamaster:haslave')).toEqual([
+      ['hadb', 'propertyName'], ['/d/hadb', 'string'], ['hamaster:haslave', 'string'],
+    ]);
   });
 });

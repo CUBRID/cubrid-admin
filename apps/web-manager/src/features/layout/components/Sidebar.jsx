@@ -111,6 +111,7 @@ import { HostStatusDot } from '../../host/components/HostStatusDot';
 import { useHostConnectionStatus } from '../../host/useHostConnectionStatus';
 import EditCMSUserModal from '../../host/components/EditCMSUserModal';
 import { openCreateGroupModal, openDeleteGroupModal, openRenameGroupModal, openAddHostModal, openManageGroupMembersModal } from '../../host/hostSlice';
+import { openHaAddNodes } from '../../host/haAddNodesSlice';
 import { getUnauthorizedHostUids, UNGROUPED_GROUP_ID, HOST_DRAG_MIME, orderedGroupEntries } from '../../host/hostGroupUtils';
 import { useHostActivation } from '../../host/useHostActivation';
 import { useRefillNavigatorLists } from '../sidebar/useRefillNavigatorLists';
@@ -1439,6 +1440,19 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             onClick={() => { dispatch(openCmsUserManagementModal(contextMenu.hostUid)); setContextMenu(null); }}
           />
           <MenuItem icon="info" label={CM.serverVersion} disabled={!authorizedHosts.includes(contextMenu.hostUid) || reconnectQueue.includes(contextMenu.hostUid)} onClick={() => { dispatch(openServerVersionModal(contextMenu.hostUid)); setContextMenu(null); }} />
+          <MenuDivider />
+          {/* POC (HA node add): new slaves and replicas, from the HA master's or a slave's host, or a single server's. */}
+          <MenuItem
+            icon="content_copy"
+            label={CM.haAddSlave.menu}
+            disabled={!authorizedHosts.includes(contextMenu.hostUid)}
+            title={hostOffReason(contextMenu.hostUid)}
+            onClick={() => {
+              const hostUid = contextMenu.hostUid;
+              setContextMenu(null);
+              dispatch(openHaAddNodes(hostUid));
+            }}
+          />
         </ContextMenuWrapper>
       )}
 
