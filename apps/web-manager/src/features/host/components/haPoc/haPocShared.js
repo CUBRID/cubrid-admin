@@ -9,6 +9,8 @@ export const STATE_STYLE = {
   failure: 'text-rose-500',
   failed: 'text-rose-500',
   rollback_failed: 'text-rose-500',
+  // An undo step not tried (its node blocked or its connection gone): it waits for the next undo, not a failure.
+  rollback_not_tried: 'text-amber-600',
   rollback_blocked: 'text-rose-500',
   interrupted: 'text-rose-500',
   cancelled: 'text-slate-500',
