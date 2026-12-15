@@ -1956,6 +1956,7 @@ export const CM_KO = {
     },
     'validation/invalid_field_format': '입력 형식이 올바르지 않습니다.',
     'validation/invalid_field_format:CONFNAME_NOT_SAVABLE': (d) => `설정 파일 "${d.confname}"은(는) 여기서 저장할 수 없습니다(cubridconf, cmconf만 저장할 수 있고 broker.conf는 따로 저장함).`,
+    'validation/invalid_field_format:CONFNAME_NOT_READABLE': (d) => `설정 파일 "${d.confname}"은(는) 여기서 읽을 수 없습니다(cubridconf, cmconf, haconf, databases만 읽을 수 있음).`,
     'validation/invalid_field_format:INVALID_CONF_TEXT': '설정 내용에 문제가 있어 저장하지 않았습니다.',
     'validation/unknown': '입력 내용을 확인하세요.',
     'auth/invalid_credentials': '아이디 또는 비밀번호가 올바르지 않습니다.',

@@ -323,3 +323,12 @@ describe('tooManyAttemptsText (sign-in rate limit, 429)', () => {
     expect(tooManyAttemptsText(new Error('network'), EN)).toBeNull();
   });
 });
+
+it('says in Korean that all-sys-param does not read a confname', () => {
+  const english = 'confname "cubrid_broker.conf" cannot be read through this endpoint (use cubridconf, cmconf, haconf, databases).';
+  const refused = body('/errors/validation/invalid_field_format',
+    { fieldName: 'confname', confname: 'cubrid_broker.conf', reason: 'CONFNAME_NOT_READABLE' }, english);
+  expect(serverErrorText(refused, KO))
+    .toBe('설정 파일 "cubrid_broker.conf"은(는) 여기서 읽을 수 없습니다(cubridconf, cmconf, haconf, databases만 읽을 수 있음).');
+  expect(serverErrorText(refused, EN)).toBe(english);
+});
