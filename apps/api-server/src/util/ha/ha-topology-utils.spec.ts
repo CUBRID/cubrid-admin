@@ -64,6 +64,31 @@ describe('ha-topology-utils', () => {
       ]);
       expect([...getPerDbHaModeOffDbNames(conf)]).toEqual(['demodb']);
     });
+
+    it('takes every off keyword the engine takes, in any case', () => {
+      const offValues = ['off', 'no', 'n', '0', 'false', 'OFF', 'No', 'FALSE', ' n '];
+      const conf = mockCubridConf([
+        '[common]',
+        'ha_mode=on',
+        ...offValues.flatMap((value, i) => [`[@db${i}]`, `ha_mode=${value}`]),
+      ]);
+      expect([...getPerDbHaModeOffDbNames(conf)]).toEqual(offValues.map((_, i) => `db${i}`));
+    });
+
+    it('counts an empty ha_mode as off, as the host check does', () => {
+      expect([...getPerDbHaModeOffDbNames(mockCubridConf(['[@demodb]', 'ha_mode=']))]).toEqual(['demodb']);
+    });
+
+    it('leaves out databases whose ha_mode is on or replica', () => {
+      const conf = mockCubridConf([
+        '[@a]', 'ha_mode=on',
+        '[@b]', 'ha_mode=yes',
+        '[@c]', 'ha_mode=replica',
+        '[@d]', 'ha_mode=1',
+        '[@e]', 'other=off',
+      ]);
+      expect(getPerDbHaModeOffDbNames(conf).size).toBe(0);
+    });
   });
 
   describe('parseHaDbListDbNamesFromHaConf', () => {
