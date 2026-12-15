@@ -232,7 +232,8 @@ it('names the node and command an undo stopped on, says to undo again after it e
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} sshLabels={CM.haAddSlave.sshLabels} rollbackNodes={nodes} />));
   const box = container.querySelector('[data-testid="ha-job-blocked"]');
   expect(container.querySelector('[data-testid="ha-job-blocked-where"]').textContent).toBe('nodeB · restoreslave -s slave -m nodeA hadb');
-  expect(box.textContent).toContain('Wait until that command ends on the node');
+  expect(box.textContent).toContain('The undo stopped: the node did not answer');
+  expect(box.textContent).toContain('once it has ended (ps -ef on that node), undo again');
   expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('then roll this job back again');
   await act(async () => container.querySelector('[data-testid="ha-job-blocked-undo"]').click());
   expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes, []);
@@ -270,11 +271,19 @@ it('words the stopped undo by why it stopped (CMS blocked_reason), and asks agai
   expect(box().querySelector('h4').textContent).toBe('되돌리기가 멈춤: 노드가 답하지 않음');
   expect(todo()).toContain('ps -ef');
 
-  for (const reason of ['still_running', 'something_new', undefined]) {
+  // a job file from before CMS said why: no answer
+  for (const reason of [undefined, '']) {
     await render({ ...base, blocked_reason: reason }, CM_KO.haSlavePoc);
-    expect(box().querySelector('h4').textContent).toBe(CM_KO.haSlavePoc.blockedTitle);
-    expect(todo()).toBe(CM_KO.haSlavePoc.blockedTodo);
+    expect(box().querySelector('h4').textContent).toBe('되돌리기가 멈춤: 노드가 답하지 않음');
   }
+
+  await render({ ...base, blocked_reason: 'still_running' }, CM_KO.haSlavePoc);
+  expect(box().querySelector('h4').textContent).toBe('되돌리기가 멈춤: 노드에서 명령이 아직 실행 중임');
+  expect(todo()).toBe('그 노드에서 명령이 끝난 뒤(그 노드에서 ps -ef로 확인) 다시 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음');
+
+  await render({ ...base, blocked_reason: 'something_new' }, CM_KO.haSlavePoc);
+  expect(box().querySelector('h4').textContent).toBe(CM_KO.haSlavePoc.blockedTitle);
+  expect(todo()).toBe(CM_KO.haSlavePoc.blockedTodo);
 });
 
 it('says where a failed run stopped, why, what to do, what may still run and what it changed, with no undo in the POC', async () => {

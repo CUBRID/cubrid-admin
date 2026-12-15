@@ -207,9 +207,10 @@ export default function HaJobProgress({
   // An undo stopped on a command that may still run on a node (rollback_blocked): which node and command, and
   // the undo again once it has ended (shown in the POC too: the other HA jobs stay locked until then).
   const blocked = job?.job_status === 'rollback_blocked';
-  // Why it stopped (CMS blocked_reason): the node's connection gone (the job cannot log in again), no answer, or a
-  // command that may still run. Unknown or none: still_running's words.
-  const blockedWhy = blocked ? L.blockedBy?.[job?.blocked_reason] : null;
+  // Why it stopped (CMS blocked_reason): the node's connection gone (the job cannot log in again), no answer (a command
+  // may still run), or a command still running. None (a job file from before CMS said why): no answer. A value not
+  // known here: the general words.
+  const blockedWhy = blocked ? L.blockedBy?.[job?.blocked_reason || 'no_answer'] : null;
   // The undo, without the nodes given (gone for good): their passwords are not asked, nor sent.
   const startUndo = (abandon = []) => {
     setAbandoning(abandon);

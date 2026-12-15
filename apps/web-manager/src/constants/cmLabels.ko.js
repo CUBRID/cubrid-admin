@@ -1893,6 +1893,7 @@ export const CM_KO = {
     autoRollbackNotUndoneCode: {
       master_start_stalled: '전체 재시작에서 옛 Master가 active가 되지 않음: 그 자리에서 멈춤',
       rollback_blocked: '노드에서 아직 실행 중일 수 있는 명령이 있음: 그 명령이 끝날 때까지 되돌리지 않음',
+      connection_gone: '노드와의 연결이 끊김: 자동 되돌리기가 그 노드에 다시 로그인하지 못해, OS 비밀번호를 넣고 하는 되돌리기를 기다림',
       state_write_failed: '이 호스트의 작업 폴더에 쓸 수 없음: 자리가 생길 때까지 되돌리지 않음',
       changed_after_job: '작업이 바꾼 파일이 그 뒤 다시 바뀜: 덮어쓰기에 동의해야 되돌림',
     },
@@ -2206,6 +2207,10 @@ export const CM_KO = {
       connection_gone: {
         title: '되돌리기가 멈춤: 노드에 연결할 수 없음',
         todo: '네트워크와 노드를 확인한 뒤 다시 되돌리기를 누름(그 노드의 OS 비밀번호를 다시 넣음). 그때까지 다른 HA 작업은 막혀 있음',
+      },
+      still_running: {
+        title: '되돌리기가 멈춤: 노드에서 명령이 아직 실행 중임',
+        todo: '그 노드에서 명령이 끝난 뒤(그 노드에서 ps -ef로 확인) 다시 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음',
       },
       no_answer: {
         title: '되돌리기가 멈춤: 노드가 답하지 않음',

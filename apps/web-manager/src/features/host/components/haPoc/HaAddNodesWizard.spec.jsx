@@ -1001,6 +1001,7 @@ it('sends the service heartbeat choice, plans again for a full restart left for 
       supported: true, requested: false, rollback_restarts_group: group, rollback_effect: group ? 'stops every node and starts it again' : 'stops the new nodes',
       not_undone: [
         { code: 'master_start_stalled', why: 'the old master did not become active' }, { code: 'rollback_blocked', why: 'a command may still run' },
+        { code: 'connection_gone', why: 'the job cannot log in again' },
         { code: 'state_write_failed', why: 'the job folder cannot be written' }, { code: 'changed_after_job', why: 'a file was changed again' },
       ],
     });
@@ -1025,6 +1026,8 @@ it('sends the service heartbeat choice, plans again for a full restart left for 
     expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-master_start_stalled"]').textContent)
       .toBe('The old master does not become active in the full restart: the run stops therethe old master did not become active');
     expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-rollback_blocked"]')).not.toBeNull();
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-connection_gone"]').textContent)
+      .toBe('The connection to a node was lost: the undo cannot log in to it again and waits for an undo with the passwordsthe job cannot log in again');
     expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-state_write_failed"]').textContent)
       .toBe('The job folder on this host cannot be written: nothing is undone until there is room againthe job folder cannot be written');
     expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-changed_after_job"]').textContent)
