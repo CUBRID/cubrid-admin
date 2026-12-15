@@ -51,7 +51,6 @@ import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 const PAGE_SIZES = DB_PAGE_SIZES;
 const UNIT_BYTES = { MiB: 1024 * 1024, GiB: 1024 * 1024 * 1024 };
 const BASE_LOCALE_VALUES = ['en_US.iso88591', 'en_US.utf8', 'ko_KR.euckr', 'ko_KR.utf8'];
-// Fixed volume type: segment represents a permanent data volume.
 
 const renameVolumesSequentially = (volumes, dbName) => {
   const typeCounters = {};
@@ -772,9 +771,27 @@ export default function CreateDatabaseModal() {
                         <span className="text-13 font-bold text-slate-700 dark:text-slate-300">
                           {CM.volumeNumberLabel(idx + 1)}
                         </span>
-                        <span className="text-11 font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 dark:border-blue-500/30 px-1.5 py-0.5 rounded-md">
-                          {CM.permanent}
-                        </span>
+                        {/* The extra volume's purpose: permanent data or temp (createdb takes either). */}
+                        <div className="flex items-center gap-1" role="radiogroup" aria-label={CM.volumeType}>
+                          {[{ value: 'data', label: CM.permanent }, { value: 'temp', label: CM.temporary }].map((opt) => {
+                            const active = (vol.type === 'temp' ? 'temp' : 'data') === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                onClick={() => !active && handleVolumeChange(idx, 'type', opt.value)}
+                                data-testid={`create-database-extra-volume-type-${idx}-${opt.value}`}
+                                className={`text-11 font-semibold px-1.5 py-0.5 rounded-md border transition-colors cursor-pointer ${active
+                                  ? typeBadge(opt.value)
+                                  : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                       <button
                         type="button"
@@ -1047,8 +1064,8 @@ export default function CreateDatabaseModal() {
                   <div key={idx} className="flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50/50 dark:hover:bg-white/2 transition-colors">
                     <Icon name="storage" size="15px" weight={300} className="text-slate-400 shrink-0" />
                     <span title={vol.name} className="text-13 font-mono font-bold text-slate-600 dark:text-slate-300 flex-1 truncate">{vol.name}</span>
-                    <span className={`text-11 font-black uppercase tracking-widest px-2 py-0.5 rounded-lg border leading-tight ${typeBadge('data')}`}>
-                      {CM.permanent}
+                    <span className={`text-11 font-black uppercase tracking-widest px-2 py-0.5 rounded-lg border leading-tight ${typeBadge(vol.type === 'temp' ? 'temp' : 'data')}`}>
+                      {vol.type === 'temp' ? CM.temporary : CM.permanent}
                     </span>
                     <span className="text-13 font-black font-mono text-slate-700 dark:text-slate-300 w-16 text-right tabular-nums">{vol.size} MiB</span>
                   </div>
