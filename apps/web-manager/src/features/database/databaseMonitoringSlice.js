@@ -60,12 +60,12 @@ export const fetchDatabaseSpaceInfo = createAsyncThunk(
 );
 
 // Whether a poll should skip a database's files. The running list is only
-// kept fresh while a db: tab is in front (MonitoringProvider), so a database
-// it names as stopped is checked again with start-info, which reads no
-// database files: a database started from outside (the CLI, another user)
-// is polled again from the next tick.
-async function stillStopped(dispatch, getState, hostUid, dbname) {
-  if (!isDatabaseStopped(getState(), hostUid, dbname)) return false;
+// kept fresh while a db: tab is in front and the user is active
+// (MonitoringProvider), so every poll reads start-info first, which reads no
+// database files and joins a read already in flight. A database stopped or
+// started from outside (the CLI, another user) is seen from the next tick.
+// A failed read keeps the last list.
+export async function stillStopped(dispatch, getState, hostUid, dbname) {
   await dispatch(fetchDatabaseStartInfo({ hostUid, isBackground: true }));
   return isDatabaseStopped(getState(), hostUid, dbname);
 }

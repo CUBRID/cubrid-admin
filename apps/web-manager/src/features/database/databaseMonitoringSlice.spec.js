@@ -441,12 +441,31 @@ describe('polls of a stopped database', () => {
     expect(databaseApi.getLockInfo).toHaveBeenCalledTimes(1);
   });
 
-  it('a poll reads a running database, and one whose state is not known yet, without a start-info read', async () => {
+  it('a poll reads a database that start-info shows running', async () => {
+    databaseApi.readStartInfo.mockResolvedValue(startInfoRunning([DB]));
     await storeWithRunning([DB]).dispatch(fetchDashboardData({ hostUid: HOST, dbname: DB, isBackground: true })).unwrap();
-    await storeWithRunning(undefined).dispatch(fetchDashboardData({ hostUid: HOST, dbname: DB, isBackground: true })).unwrap();
 
-    expect(databaseApi.readStartInfo).not.toHaveBeenCalled();
-    expect(databaseApi.getVolumeInfo).toHaveBeenCalledTimes(2);
+    expect(databaseApi.readStartInfo).toHaveBeenCalledTimes(1);
+    expect(databaseApi.getVolumeInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it('a poll skips the files of a database stopped from outside while the list still says running', async () => {
+    const store = storeWithRunning([DB]);
+    await store.dispatch(fetchDashboardData({ hostUid: HOST, dbname: DB, isBackground: true })).unwrap();
+
+    expect(databaseApi.readStartInfo).toHaveBeenCalledTimes(1);
+    expect(databaseApi.getVolumeInfo).not.toHaveBeenCalled();
+    expect(databaseApi.getLockInfo).not.toHaveBeenCalled();
+    expect(databaseApi.getStatDump).not.toHaveBeenCalled();
+  });
+
+  it('a poll reads when start-info fails and the state is not known, and keeps a known list when it fails', async () => {
+    databaseApi.readStartInfo.mockResolvedValue({ ok: false, seq: 1, error: new Error('down') });
+    await storeWithRunning(undefined).dispatch(fetchDashboardData({ hostUid: HOST, dbname: DB, isBackground: true })).unwrap();
+    expect(databaseApi.getVolumeInfo).toHaveBeenCalledTimes(1);
+
+    await storeWithRunning([]).dispatch(fetchDashboardData({ hostUid: HOST, dbname: DB, isBackground: true })).unwrap();
+    expect(databaseApi.getVolumeInfo).toHaveBeenCalledTimes(1);
   });
 
   it('pollDatabaseSpaceInfo skips a poll of a stopped database but not an explicit read', async () => {
