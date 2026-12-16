@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useSelector } from 'react-redux';
 import { acquireStatdumpWatcher, restartFrozenStatdumpWatcher, setStatdumpWatcherPaused } from './statdumpWatcher';
 import { dbKey } from './dbKey';
+import { isDatabaseStopped } from './dbStopped';
 import { useAnyModalOpen } from '../../infrastructure/hooks/useAnyModalOpen';
 import { useLatestRef } from '../../infrastructure/hooks/useLatestRef';
 
@@ -13,7 +14,8 @@ import { useLatestRef } from '../../infrastructure/hooks/useLatestRef';
  *
  * Only while the database is logged in: the watcher is a per-db request the
  * server refuses without a DB login, so a logout (or an expired login)
- * releases it. Its periodic start pauses as the dashboard's own polling
+ * releases it, as does a stop of the database: a start after the database
+ * starts again attaches a new watcher. Its periodic start pauses as the dashboard's own polling
  * does: while the host waits in the reconnect window, and while a modal
  * covers the screen.
  *
@@ -22,9 +24,10 @@ import { useLatestRef } from '../../infrastructure/hooks/useLatestRef';
 export function useStatdumpWatcher(hostUid, dbname, perfSample) {
   const isAuthorized = useSelector((state) => Boolean(hostUid) && state.host.authorizedHosts.includes(hostUid));
   const isLoggedIn = useSelector((state) => Boolean(hostUid && dbname) && state.database.loggedInDatabases.includes(dbKey(hostUid, dbname)));
+  const isStopped = useSelector((state) => isDatabaseStopped(state, hostUid, dbname));
   const isPendingReconnect = useSelector((state) => Boolean(hostUid) && (state.host.reconnectQueue ?? []).includes(hostUid));
   const anyModalOpen = useAnyModalOpen();
-  const canWatch = isAuthorized && isLoggedIn;
+  const canWatch = isAuthorized && isLoggedIn && !isStopped;
   const paused = isPendingReconnect || anyModalOpen;
   // Read at acquire time only; later changes go through the effect below.
   const pausedRef = useLatestRef(paused);
