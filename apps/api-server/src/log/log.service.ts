@@ -1,12 +1,20 @@
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { HostService } from '@host';
 import { ConflictException, Injectable, PayloadTooLargeException } from '@nestjs/common';
+import { ValidationError } from '@error/validation/validation-error';
 import {
   GetBrokerLogListClientResponse,
   ViewLogClientResponse,
   GetDatabaseLogListClientResponse,
   LoadAccessLogClientResponse,
   GetAdminLogInfoClientResponse,
+  EngineLogList,
+  classifyEngineLogFiles,
+  isEngineLogPath,
+  engineLogDbOfPath,
+  ENGINE_LOG_GROUPS,
+  ENGINE_LOG_MAX_VIEW_LINES,
+  VIEWLOG_MAX_LINE,
 } from '@api-interfaces';
 import {
   GetLogFileInfoCmsResponse as LogFileInfoCmsResponse,
@@ -19,6 +27,12 @@ import {
 import { topSqlLimitsFromEnv } from '@config/topsql-limits';
 import { BaseService, HandleCmsErrors } from '@common';
 import { DatabaseUserService } from '@database/user/database-user.service';
+
+/** The note of a failed CMS request (CmsError.RequestFailed keeps the response). */
+const cmsErrorNote = (err: unknown): string => {
+  const data = (err as { additionalData?: { message?: unknown; response?: { note?: unknown } } })?.additionalData;
+  return String(data?.response?.note ?? data?.message ?? '');
+};
 
 @Injectable()
 export class LogService extends BaseService {
@@ -69,6 +83,52 @@ export class LogService extends BaseService {
     return response;
   }
 
+  /**
+   * The engine's logs of a host (copylogdb, applylogdb, cub_master, DDL audit,
+   * utilities and clients): the file names in $CUBRID/log and
+   * $CUBRID/log/ddl_audit (CMS list_dir), with $CUBRID from getenv. A host
+   * without the DDL audit folder (ddl_audit_log never on) has none of those.
+   */
+  @HandleCmsErrors()
+  async getEngineLogList(userId: string, hostUid: string): Promise<EngineLogList> {
+    const env = await this.executeCmsRequest<BaseCmsRequest, BaseCmsRequest & { CUBRID?: string }>(
+      userId, hostUid, { task: 'getenv' }
+    );
+    const logFiles = await this.listDirFiles(userId, hostUid, 'log');
+    let ddlAuditFiles: string[] = [];
+    try {
+      ddlAuditFiles = await this.listDirFiles(userId, hostUid, 'log/ddl_audit');
+    } catch (err) {
+      // Only a missing folder (ddl_audit_log never on) means no DDL audit logs:
+      // ts_list_dir answers "open directory <path> failed!" then.
+      if (!/open directory .* failed/i.test(cmsErrorNote(err))) throw err;
+    }
+    const list = classifyEngineLogFiles(env.CUBRID ?? '', logFiles, ddlAuditFiles);
+    // A database's own logs only while the user is logged in to it, as for
+    // every other database read (ensureDbLogin; a saved profile is not used).
+    const dbs = [...new Set(ENGINE_LOG_GROUPS.flatMap((group) => list[group].map((file) => file.db)).filter((db): db is string => !!db))];
+    const loggedIn = new Set<string>();
+    await Promise.all(dbs.map(async (db) => {
+      try {
+        await this.databaseUserService.ensureDbLogin(userId, hostUid, db);
+        loggedIn.add(db);
+      } catch {
+        // not logged in: its files are left out
+      }
+    }));
+    for (const group of ENGINE_LOG_GROUPS) list[group] = list[group].filter((file) => !file.db || loggedIn.has(file.db));
+    return list;
+  }
+
+  /** The file names list_dir gives for $CUBRID/<path> (its "file" group). */
+  private async listDirFiles(userId: string, hostUid: string, path: string): Promise<string[]> {
+    const response = await this.executeCmsRequest<
+      BaseCmsRequest & { path: string },
+      BaseCmsRequest & { file?: { group?: string | string[] }[] }
+    >(userId, hostUid, { task: 'list_dir', path });
+    return (response.file ?? []).flatMap((entry) => (Array.isArray(entry.group) ? entry.group : entry.group ? [entry.group] : []));
+  }
+
   @HandleCmsErrors()
   async getCMSLogList(userId: string, hostUid: string): Promise<LoadAccessLogClientResponse> {
     const cmsRequest: BaseCmsRequest = {
@@ -108,6 +168,24 @@ export class LogService extends BaseService {
     start: string,
     end: string
   ): Promise<ViewLogClientResponse> {
+    // An engine log is read in pages only: viewlog keeps its whole answer in
+    // cub_manager's memory, and these logs can grow large.
+    if (isEngineLogPath(path)) {
+      // CMS reads both with atoi and answers the whole file when either is
+      // missing or negative, so only plain digits within an int are sent.
+      const digits = (value: unknown) => typeof value === 'string' && /^\d+$/.test(value) && Number(value) <= VIEWLOG_MAX_LINE;
+      const from = Number(start);
+      const to = Number(end);
+      if (!digits(start) || !digits(end) || from < 1 || to < from || to - from + 1 > ENGINE_LOG_MAX_VIEW_LINES) {
+        throw ValidationError.InvalidFieldFormat('end', `start..start+${ENGINE_LOG_MAX_VIEW_LINES - 1}`, {
+          reason: 'LOG_RANGE_TOO_LARGE',
+          maxLines: ENGINE_LOG_MAX_VIEW_LINES,
+          message: `An engine log is read at most ${ENGINE_LOG_MAX_VIEW_LINES} lines at a time (start ${start}, end ${end}).`,
+        });
+      }
+      const db = engineLogDbOfPath(path);
+      if (db) await this.databaseUserService.ensureDbLogin(userId, hostUid, db);
+    }
     const cmsRequest: BaseCmsRequest & { path: string; start: string; end: string } = {
       task: 'viewlog',
       path: path,
@@ -128,6 +206,13 @@ export class LogService extends BaseService {
    * splice a different file's tail into the captured response.
    */
   async captureLogSnapshot(userId: string, hostUid: string, path: string): Promise<ViewLogClientResponse> {
+    // The whole-file capture is for SQL logs; an engine log is read in pages only.
+    if (isEngineLogPath(path)) {
+      throw ValidationError.InvalidFieldFormat('path', 'a broker SQL log', {
+        reason: 'ENGINE_LOG_PAGES_ONLY',
+        message: 'An engine log is read in pages only, not captured whole.',
+      });
+    }
     // cwm.conf TOPSQL_MAX_LOG_LINES / TOPSQL_MAX_LOG_MB, read on every capture.
     const { maxLines, maxMiB, maxBytes, timeoutMs } = topSqlLimitsFromEnv();
     const response = await this.executeCmsRequest<

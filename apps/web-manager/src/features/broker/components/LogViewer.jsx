@@ -12,6 +12,7 @@ import { MenuItem, MenuDivider } from '../../../components/common/DropdownMenu';
 import { menuOffReason } from '../../layout/menuOffReason';
 import { useCM } from '../../../constants/useCM';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
+import { isEngineLogPath } from '@api-interfaces';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const MODE_KEYS = [
@@ -118,7 +119,7 @@ function LogViewer({ hostUid, path }) {
   const [currentPage, setCurrentPage] = useState(1);
   const [viewMode, setViewMode]       = useState('raw');
   const [copying, setCopying]         = useState(false);
-  const [isAll, setIsAll]             = useState(false);
+  const [allLines, setIsAll]          = useState(false);
   const [toolbarMenu, setToolbarMenu] = useState(null);
   const [topRevision, setTopRevision] = useState(0);
   const [topAnalysis, setTopAnalysis] = useState(null);
@@ -129,7 +130,13 @@ function LogViewer({ hostUid, path }) {
   const fileName   = path.split('/').pop();
   const lowerFileName = fileName.toLowerCase();
   const isErrorLogFile = lowerFileName.endsWith('.err') || lowerFileName.endsWith('.error');
-  const isRawOnlyLog = isErrorLogFile || /\.access(?:\.|$)/i.test(lowerFileName);
+  // The engine's own logs (copylogdb, applylogdb, cub_master, DDL audit,
+  // utilities) are read in pages only, never whole: CMS viewlog holds a whole
+  // answer in cub_manager's memory (about 30 times the file), and these can
+  // grow large. The server refuses a longer range too.
+  const pagedOnly = isEngineLogPath(path);
+  const isAll = allLines && !pagedOnly;
+  const isRawOnlyLog = isErrorLogFile || /\.access(?:\.|$)/i.test(lowerFileName) || pagedOnly;
   const activeViewMode = isRawOnlyLog ? 'raw' : viewMode;
   const isTop = activeViewMode === 'top';
   const currentAnalysis = topAnalysis?.hostUid === hostUid && topAnalysis?.path === path
@@ -145,6 +152,7 @@ function LogViewer({ hostUid, path }) {
   const endLine    = isAll ? totalLines : currentPage * pageSize;
   
   const lines      = logState?.data?.log?.[0]?.line || [];
+  const lineNumberWidth = `${String(startLine + Math.max(lines.length, 1) - 1).length + 0.5}ch`;
   const totalPages = Math.max(1, Math.ceil(totalLines / pageSize));
 
   useEffect(() => {
@@ -343,7 +351,21 @@ ${data.map(d => { const numCell = (v) => v === '-' ? `<Cell><Data ss:Type="Strin
             >
               <Icon name="chevron_right" size="19px" />
             </button>
+            {pagedOnly && (
+              <button
+                type="button"
+                data-testid="log-viewer-last-page-btn"
+                onClick={() => setCurrentPage(totalPages)}
+                disabled={currentPage >= totalPages || loading}
+                title={CM.lastPage}
+                aria-label={CM.lastPage}
+                className="p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-700 hover:text-amber-600 dark:hover:text-bk-yellow rounded-md transition-all disabled:opacity-30 disabled:hover:bg-transparent"
+              >
+                <Icon name="last_page" size="19px" />
+              </button>
+            )}
 
+            {!pagedOnly && <>
             <div className="log-toolbar-wide-only w-px h-4 bg-slate-200 dark:bg-white/10 mx-1" />
             <button
               type="button"
@@ -356,6 +378,7 @@ ${data.map(d => { const numCell = (v) => v === '-' ? `<Cell><Data ss:Type="Strin
             >
               {isAll ? CM.paginated : CM.viewAll}
             </button>
+            </>}
           </div>}
 
           <button
@@ -404,7 +427,7 @@ ${data.map(d => { const numCell = (v) => v === '-' ? `<Cell><Data ss:Type="Strin
               }}
             />
           )}
-          {!isTop && <>
+          {!isTop && !pagedOnly && <>
           <MenuDivider />
           <MenuItem
             icon={isAll ? 'view_week' : 'view_stream'}
@@ -440,11 +463,16 @@ ${data.map(d => { const numCell = (v) => v === '-' ? `<Cell><Data ss:Type="Strin
           ) : (
             <div>
               {lines.map((l, i) => (
+                // The number column fits the page's largest number (a million-line log has 7 digits).
                 <div
                   key={i}
                   className="flex gap-4 px-4 py-0.5 border-b border-slate-100 dark:border-white/5 hover:bg-slate-50 dark:hover:bg-white/5 group transition-colors"
                 >
-                  <span className="w-10 shrink-0 text-right text-13 text-slate-300 dark:text-slate-600 group-hover:text-amber-500 select-none font-semibold pt-0.5">
+                  <span
+                    data-testid="log-line-number"
+                    style={{ minWidth: '2.5rem', width: lineNumberWidth }}
+                    className="shrink-0 text-right text-13 tabular-nums text-slate-300 dark:text-slate-600 group-hover:text-amber-500 select-none font-semibold pt-0.5"
+                  >
                     {startLine + i}
                   </span>
                   <div className="text-14 text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-all leading-relaxed">

@@ -4,13 +4,25 @@ import { closeTab } from './layoutSlice';
 import { databaseLoginLost } from '../database/databaseCoreSlice';
 import { dbKey } from '../database/dbKey';
 import { useLatestRef } from '../../infrastructure/hooks/useLatestRef';
+import { engineLogDbOfPath } from '@api-interfaces';
 
 // Tabs that show one database and keep sending its per-db requests while
 // open (dashboard polls, statdump watcher, space/volume info, its logs).
 const DB_TAB_PREFIXES = ['db:', 'db_space:', 'vol_category:', 'vol_info:', 'all_db_logs:'];
 
-/** The (hostUid, dbname) a per-database tab belongs to, or null. */
+/**
+ * The (hostUid, dbname) a per-database tab belongs to, or null. A log tab
+ * (`log:<hostUid>:<path>`, the path may hold ":" on Windows) belongs to a
+ * database when it shows one of the engine logs of that database (a DDL
+ * audit, copylogdb, applylogdb or utility log), which is read only while
+ * logged in to it.
+ */
 export function dbTabScope(tabId) {
+  const log = /^log:([^:]+):(.+)$/.exec(tabId);
+  if (log) {
+    const dbname = engineLogDbOfPath(log[2]);
+    return dbname ? { hostUid: log[1], dbname } : null;
+  }
   if (!DB_TAB_PREFIXES.some((prefix) => tabId.startsWith(prefix))) return null;
   // A legacy `db:<dbname>` id carries no host, so it can't be checked.
   const [, hostUid, dbname] = tabId.split(':');
