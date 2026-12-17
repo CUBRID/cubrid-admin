@@ -8,6 +8,7 @@ import { appSessionKey } from '../../api/apiClient';
 import { createSharedReads } from '../../infrastructure/utils/singleFlight';
 import { dbKey } from '../database/dbKey';
 import { hostKey, deleteHostKeys } from '../host/hostKey';
+import { engineLogDbOfPath } from '@api-interfaces';
 import { isDbLoginGone, dbOfLoginGone } from '../database/dbLoginGone';
 import { requestErrorText } from '../../infrastructure/errors/serverErrorText';
 
@@ -679,13 +680,18 @@ const brokerSlice = createSlice({
           }
         }
       )
-      // A database's log list was read under its login; drop it with the login.
+      // A database's log list, and what was read of its engine logs, came
+      // under its login; drop them with the login.
       .addMatcher(isDbLoginGone, (state, action) => {
         const { hostUid, dbname } = dbOfLoginGone(action);
         if (!hostUid || !dbname) return;
         const key = dbKey(hostUid, dbname);
         delete state.dbLogsByDb[key];
         delete state.dbLogsFailedByDb[key];
+        const prefix = hostKey(hostUid, '');
+        Object.keys(state.viewingLogs).forEach((logKey) => {
+          if (logKey.startsWith(prefix) && engineLogDbOfPath(logKey.slice(prefix.length)) === dbname) delete state.viewingLogs[logKey];
+        });
       })
       .addMatcher(
         (action) => action.type === 'layout/closeHostTabs',
