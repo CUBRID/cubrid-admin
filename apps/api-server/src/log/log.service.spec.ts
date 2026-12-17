@@ -247,5 +247,35 @@ describe('LogService', () => {
       expect(['csql_e2e_main_ddl.log', 'loaddb_hadb_ddl.log', 'broker1_1_ddl.log'].map((name) => engineLogDbOf(name, true)))
         .toEqual(['e2e_main', 'hadb', null]);
     });
+
+    it('takes the database from a name in any case, as a Windows file system opens it, and keeps the case of the database', () => {
+      expect([
+        'hadb_createdb.ERR', 'hadb_createdb.Err.BAK', 'hadb@localhost_BACKUPDB.err', 'hadb_GEN_TZ.ERR', 'hadb_Emergency_Patchlog.err',
+        'hadb@haslave_COPYLOGDB.ERR', 'hadb@localhost_APPLYLOGDB_hadb_haslave.ERR', 'HADB_createdb.err',
+        'CUB_CLIENT.ERR', 'Cub_Server.err.Bak', 'CUBRID_UTILITY.LOG', 'HAMASTER_MASTER.ERR',
+      ].map((name) => engineLogDbOf(name))).toEqual([
+        'hadb', 'hadb', 'hadb', 'hadb', 'hadb', 'hadb', 'hadb', 'HADB', null, null, null, null,
+      ]);
+      expect(['csql_hadb_ddl.LOG', 'CSQL_hadb_DDL.LOG', 'Loaddb_hadb_Ddl.Log.BAK', 'BROKER1_1_DDL.LOG'].map((name) => engineLogDbOf(name, true)))
+        .toEqual(['hadb', 'hadb', 'hadb', null]);
+    });
+
+    it('asks for the database login before reading its log named in another case', async () => {
+      ensureDbLogin.mockRejectedValue(ValidationError.MissingDBCredentials('hadb', ['id', 'password'], { reason: 'notLoggedIn', message: 'Not logged in to database hadb.' }));
+      const paths = [
+        '/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.LOG',
+        'C:\\CUBRID\\LOG\\DDL_AUDIT\\CSQL_hadb_DDL.LOG',
+        'C:\\CUBRID\\log\\ddl_audit\\loaddb_hadb_ddl.log.BAK',
+        'C:\\CUBRID\\LOG\\hadb@haslave_COPYLOGDB.ERR',
+        'C:\\CUBRID\\LOG\\hadb@localhost_APPLYLOGDB_hadb_haslave.ERR',
+        'C:\\CUBRID\\LOG\\hadb_CREATEDB.ERR',
+        'C:\\CUBRID\\LOG\\hadb_GEN_TZ.ERR.BAK',
+      ];
+      for (const path of paths) {
+        await expect(service.viewLog('user', 'host', path, '1', '100')).rejects.toMatchObject({ additionalData: { reason: 'notLoggedIn' } });
+      }
+      expect(ensureDbLogin.mock.calls.map(([, , db]) => db)).toEqual(paths.map(() => 'hadb'));
+      expect(postAuthenticated).not.toHaveBeenCalled();
+    });
   });
 });

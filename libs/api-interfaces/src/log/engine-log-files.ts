@@ -31,37 +31,42 @@ export interface EngineLogFile {
 
 export type EngineLogList = Record<EngineLogGroup, EngineLogFile[]>;
 
+// All compared without regard to case, as isEngineLogPath does: on Windows
+// "csql_hadb_ddl.LOG" opens the same file as "csql_hadb_ddl.log", so its
+// database must be found the same way, or its login check would be skipped.
 const BAK = '(\\.bak)?$';
-const COPYLOGDB = new RegExp(`_copylogdb\\.err${BAK}`);
-const APPLYLOGDB = new RegExp(`_applylogdb_.+\\.err${BAK}`);
-const MASTER = new RegExp(`_master\\.err${BAK}`);
-const CLIENT = new RegExp(`(\\.err|^cubrid_utility\\.log)${BAK}`);
+const COPYLOGDB = new RegExp(`_copylogdb\\.err${BAK}`, 'i');
+const APPLYLOGDB = new RegExp(`_applylogdb_.+\\.err${BAK}`, 'i');
+const MASTER = new RegExp(`_master\\.err${BAK}`, 'i');
+const CLIENT = new RegExp(`(\\.err|^cubrid_utility\\.log)${BAK}`, 'i');
 
 // Host-wide files of the utilities and clients group (no database in the name).
-const HOST_WIDE_CLIENT = /^(cub_client\.err|cub_server\.err|cubrid_utility\.log)(\.bak)?$/;
+const HOST_WIDE_CLIENT = /^(cub_client\.err|cub_server\.err|cubrid_utility\.log)(\.bak)?$/i;
 // Utilities whose command name has a "_" and that write <db>_<command>.err
 // (util_sa.c gen_tz, emergency_patchlog); every other command name has none.
-const UNDERSCORE_COMMANDS = ['_gen_tz.err', '_emergency_patchlog.err'];
+const UNDERSCORE_COMMAND = /(_gen_tz|_emergency_patchlog)\.err$/i;
 // csql_<db>_ddl.log, loaddb_<db>_ddl.log (a broker's is <broker>_<n>_ddl.log)
-const DDL_OF_DB = /^(?:csql|loaddb)_(.+)_ddl\.log(\.bak)?$/;
+const DDL_OF_DB = /^(?:csql|loaddb)_(.+)_ddl\.log(\.bak)?$/i;
 
 /**
  * The database a log file in $CUBRID/log (or ddl_audit, with `ddlAudit`) is
  * about, from its name: `<db>[@host]_<command>.err` (er_init "%s_%s.err" with
  * the database argument, so a "db@host" stays whole; a command name has no
  * "_" except gen_tz and emergency_patchlog), `<db>@<host>_copylogdb.err`, `<db>@localhost_applylogdb_<dir>.err`,
- * csql_/loaddb_<db>_ddl.log. Null for a host-wide file.
+ * csql_/loaddb_<db>_ddl.log. Null for a host-wide file. The name is
+ * matched without regard to case (Windows file names); the database keeps the
+ * case it has in the name, so a login to "hadb" does not open HADB's logs.
  */
 export function engineLogDbOf(name: string, ddlAudit = false): string | null {
-  const plain = name.replace(/\.bak$/, '');
+  const plain = name.replace(/\.bak$/i, '');
   if (ddlAudit) return DDL_OF_DB.exec(name)?.[1] ?? null;
   if (MASTER.test(name) || HOST_WIDE_CLIENT.test(name)) return null;
   let db: string | null = null;
-  if (APPLYLOGDB.test(name)) db = plain.slice(0, plain.indexOf('_applylogdb_'));
+  if (APPLYLOGDB.test(name)) db = plain.slice(0, /_applylogdb_/i.exec(plain)?.index ?? 0);
   else {
-    const command = UNDERSCORE_COMMANDS.find((suffix) => plain.endsWith(suffix));
-    if (command) db = plain.slice(0, plain.length - command.length);
-    else if (/\.err$/.test(plain) && plain.lastIndexOf('_') > 0) db = plain.slice(0, plain.lastIndexOf('_'));
+    const command = UNDERSCORE_COMMAND.exec(plain);
+    if (command) db = plain.slice(0, command.index);
+    else if (/\.err$/i.test(plain) && plain.lastIndexOf('_') > 0) db = plain.slice(0, plain.lastIndexOf('_'));
   }
   if (!db) return null;
   const at = db.indexOf('@');
