@@ -250,7 +250,33 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
         expect(writes()).toHaveLength(1);
       });
 
-      const saveRaw = (lines: string[]) => service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', lines, []);
+      it('checks [common]\'s values only for the hosts that read them: every host overriding them leaves no problem from [common]', async () => {
+        // Both hosts override the single mode with two: each host's final values are fine.
+        await expect(save(['ha_node_list=g@a:b', 'ha_copy_sync_mode=sync', '[%a|*]', 'ha_copy_sync_mode=sync:sync', '[%B|*]', 'ha_copy_sync_mode=sync:sync']))
+          .resolves.toEqual({ success: true });
+        // Only a overrides: b still reads [common]'s single mode.
+        const oneHost = await save(['ha_node_list=g@a:b', 'ha_copy_sync_mode=sync', '[%a|*]', 'ha_copy_sync_mode=sync:sync']).catch((e) => e);
+        expect(codes(oneHost.additionalData.problems)).toEqual([
+          { code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: undefined, params: { nodes: 2, modes: 1, mayBeReplica: false } },
+        ]);
+        expect(oneHost.additionalData.problems[0]).toMatchObject({ lineNo: 3, section: 'common' });
+        // [common] is fine and a's own override is wrong: reported on the override's line, for a.
+        const override = await save(['ha_node_list=g@a:b', 'ha_copy_sync_mode=sync:sync', '[%a|*]', 'ha_copy_sync_mode=sync:snyc', '[%b|*]', 'ha_copy_sync_mode=sync:sync']).catch((e) => e);
+        expect(codes(override.additionalData.problems)).toEqual([
+          { code: 'HA_COPY_SYNC_MODE_WORD', severity: undefined, params: { value: 'snyc', mayBeReplica: false, host: 'a' } },
+        ]);
+        expect(override.additionalData.problems[0]).toMatchObject({ lineNo: 5, section: '%a|*' });
+        // A host overriding ha_node_list with a host that has no section: that host reads [common].
+        const newHost = await save(['ha_node_list=g@a:b', 'ha_copy_sync_mode=sync', '[%a|*]', 'ha_node_list=g@a:b:c', 'ha_copy_sync_mode=sync:sync:sync', '[%b|*]', 'ha_copy_sync_mode=sync:sync']).catch((e) => e);
+        expect(newHost.additionalData.problems).toEqual([expect.objectContaining({ code: 'HA_COPY_SYNC_MODE_TOO_FEW', lineNo: 3, section: 'common' })]);
+        // A malformed [common] list fixed only on a: b, named by a's list, has no section and reads it.
+        const malformed = await save(['ha_node_list=a:b', '[%a|*]', 'ha_node_list=g@a:b']).catch((e) => e);
+        expect(malformed.additionalData.problems).toEqual([expect.objectContaining({ code: 'HA_NODE_LIST_FORMAT', lineNo: 2, section: 'common' })]);
+        await expect(save(['ha_node_list=a:b', '[%a|*]', 'ha_node_list=g@a:b', '[%b|*]', 'ha_node_list=g@a:b'])).resolves.toEqual({ success: true });
+        expect(writes()).toHaveLength(2);
+      });
+
+      const saveRaw =(lines: string[]) => service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', lines, []);
 
       it('applies the lines before any section after [common] and [standalone], as every load stage repeats them', async () => {
         await expect(saveRaw(['ha_copy_sync_mode=sync:sync:sync', '[common]', 'ha_node_list=g@a:b:c', 'ha_copy_sync_mode=sync:sync']))

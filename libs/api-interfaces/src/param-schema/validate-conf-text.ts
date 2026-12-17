@@ -279,7 +279,10 @@ export function cubridConfSetsHaReplicaList(input: string | string[]): boolean {
 // with one gets its [%host|*] over that, and, if the user stage runs, the
 // lines before any section and [%host|user] once more. Which user runs
 // `cubrid heartbeat` is not known here: a problem only some of those orders
-// have is a warning.
+// have is a warning. The values without any host section are reported only
+// when a host named in ha_node_list (as any host reads it) has no section of
+// its own, or when the hosts cannot be told (no group@host list): every host
+// with a section is checked on its own values, common ones included.
 function haNodeListProblems(sections: ConfSections, commonSection: string, mayBeReplica: boolean): ConfTextProblem[] {
   const lastOf = (section: ConfSections[number]) => {
     const values = new Map<string, ConfEntry>();
@@ -290,7 +293,6 @@ function haNodeListProblems(sections: ConfSections, commonSection: string, mayBe
   const named = (name: string) => over(...sections.filter((s) => s.name?.toLowerCase() === name).map(lastOf));
   const noSection = over(...sections.filter((s) => s.name === null).map(lastOf));
   const base = over(named('common'), named('standalone'), noSection);
-  const problems = haNodeListProblemsOf(base, mayBeReplica);
   const hosts = new Map<string, string[]>();
   for (const section of sections) {
     const name = section.name?.toLowerCase() ?? '';
@@ -302,9 +304,16 @@ function haNodeListProblems(sections: ConfSections, commonSection: string, mayBe
     if (user && user !== '*') userSections.push(name);
     hosts.set(host, userSections);
   }
-  for (const [host, userSections] of hosts) {
+  const hostOrders = [...hosts].map(([host, userSections]) => {
     const allUsers = over(base, named(`%${host}|*`));
-    const orders = [allUsers, over(allUsers, noSection), ...userSections.map((name) => over(allUsers, noSection, named(name)))];
+    return { host, orders: [allUsers, over(allUsers, noSection), ...userSections.map((name) => over(allUsers, noSection, named(name)))] };
+  });
+  // The hosts of ha_node_list as [common] or any host section names them.
+  const listed = new Set([base, ...hostOrders.flatMap(({ orders }) => orders)]
+    .flatMap((values) => haGroupHosts(values.get('ha_node_list')?.value ?? '').map((host) => host.toLowerCase())));
+  const baseRead = listed.size === 0 || [...listed].some((host) => !hosts.has(host));
+  const problems = baseRead ? haNodeListProblemsOf(base, mayBeReplica) : [];
+  for (const { host, orders } of hostOrders) {
     const found = orders.map((values) => haNodeListProblemsOf(values, mayBeReplica, host));
     const failing = found.filter((list) => list.length > 0);
     if (failing.length === 0) continue;
