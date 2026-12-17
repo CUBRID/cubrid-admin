@@ -25,11 +25,20 @@ export function noteDbAuthFailure<E>(error: E, userId: string, hostUid: string, 
   if (!(error instanceof CmsError) || typeof dbname !== 'string' || !dbname) return error;
   const data = error.additionalData as Record<string, any> | undefined;
   const note = data?.response?.note ?? data?.message;
-  if (!DB_AUTH_FAILURE.test(String(note ?? ''))) return error;
-  for (const listener of listeners) listener(userId, hostUid, dbname);
+  if (!forgetRefusedDbLogin(note, userId, hostUid, dbname)) return error;
   if (data) {
     data.dbname ??= dbname;
     data.dbLoginCleared = true;
   }
   return error;
+}
+
+/**
+ * When `note` (a CMS failure text) says the database refused the login, the listeners forget that login on
+ * `dbname`. True when it did; a background job uses this for a failure it records instead of throwing.
+ */
+export function forgetRefusedDbLogin(note: unknown, userId: string, hostUid: string, dbname: unknown): boolean {
+  if (typeof dbname !== 'string' || !dbname || !DB_AUTH_FAILURE.test(String(note ?? ''))) return false;
+  for (const listener of listeners) listener(userId, hostUid, dbname);
+  return true;
 }

@@ -1,4 +1,4 @@
-import apiClient from '../../api/apiClient';
+import apiClient, { databaseActions } from '../../api/apiClient';
 import { getCM, getStoredLocale } from '../../constants/useCM';
 import { failureText, warningText } from '../../infrastructure/errors/serverErrorText';
 
@@ -131,6 +131,21 @@ function adaptiveInterval(startedAt) {
   return Math.min(interval, POLL_MAX_INTERVAL_MS);
 }
 
+// A job turned away for its database login (the server had none, MISSING_DB_CREDENTIALS) or refused by the
+// database for it (the server forgot that login, dbLoginCleared): the tree shows the database as not logged in,
+// as apiClient does for a request.
+async function clearGoneDbLogin(job) {
+  const error = job?.error;
+  const dbname = error?.dbname || job?.dbname;
+  if (!(error?.dbLoginCleared || error?.code === 'MISSING_DB_CREDENTIALS') || !job.hostUid || !dbname) return;
+  try {
+    const { store } = await import('../../app/store');
+    store.dispatch(databaseActions.clearDatabaseLogin({ hostUid: job.hostUid, dbname }));
+  } catch (e) {
+    console.error('Failed to dispatch clearDatabaseLogin:', e);
+  }
+}
+
 /**
  * Poll until job reaches succeeded or failed.
  * - Interval adapts: starts at 2s, backs off to 30s over time.
@@ -180,6 +195,7 @@ export function pollCmsJob(jobId, { onUpdate } = {}) {
           return;
         }
         if (status === 'failed') {
+          clearGoneDbLogin(job);
           const terminalErr = new Error(formatCmsJobError(job));
           terminalErr.jobTerminalFailure = true;
           terminalErr.job = job;

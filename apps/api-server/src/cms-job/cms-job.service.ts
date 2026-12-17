@@ -20,6 +20,7 @@ import {
 } from '@api-interfaces';
 import { Warning, extractCmsLongJobFailureMessage, isCmsLongJobFailure, pollCmsAsyncJob, warningFields } from '@common';
 import { cmsFieldsFromPayload, failureDetails } from '@error';
+import { forgetRefusedDbLogin } from '@common/db-auth-failure';
 import { busyDatabase } from '@database/lifecycle/database-action-lock';
 import { DatabaseError } from '@error/database/database-error';
 import { DatabaseManagementService } from '@database/management/database-management.service';
@@ -390,6 +391,11 @@ export class CmsJobService implements OnModuleInit, OnModuleDestroy {
         job.result = getMaintenanceResult(job, cmsResponse, false);
       } else if (job.type === 'load') {
         job.result = getLoadResult(cmsResponse, false);
+      }
+      // The job sends its request without the usual status check, so a database that refused the login is
+      // forgotten here, and the job's error says so for the screen that shows the result.
+      if (forgetRefusedDbLogin(extractCmsLongJobFailureMessage(cmsResponse), job.userId, job.hostUid, job.dbname)) {
+        job.error = { ...job.error, dbname: job.dbname, dbLoginCleared: true };
       }
       return false;
     }

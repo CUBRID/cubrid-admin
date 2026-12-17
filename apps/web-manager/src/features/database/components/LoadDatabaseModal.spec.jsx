@@ -131,6 +131,18 @@ describe('load without logging', () => {
     expect(retryButton()).not.toBeNull();
   });
 
+  it.each([
+    ['the server had no login', { code: 'MISSING_DB_CREDENTIALS' }],
+    ['the database refused the login', { code: 'REQUEST_FAILED', dbLoginCleared: true }],
+  ])('a load turned away before it ran (%s) is not called damaged', async (_why, error) => {
+    mocks.submitLoad.mockRejectedValue(Object.assign(ranAndFailed(), { job: { jobStatus: 'failed', error } }));
+    await render();
+    await click(checkbox('noLog'));
+    await click(runButton());
+    expect(container.textContent).not.toContain(CM.loadNoLogFailedGuidance[0]);
+    expect(retryButton()).not.toBeNull();
+  });
+
   it('a load whose end could not be read is not called damaged', async () => {
     mocks.submitLoad.mockRejectedValue(Object.assign(new Error('Network Error'), { jobStatusUnavailable: true }));
     await render();

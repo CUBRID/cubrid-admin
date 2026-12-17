@@ -7,6 +7,7 @@ jest.mock('@common', () => ({
 }));
 
 import { pollCmsAsyncJob } from '@common';
+import { onDbAuthFailure } from '@common/db-auth-failure';
 
 // The lock a work function gets from withLock; its writes check it is still held.
 const HELD_LOCK = { assertHeld: () => undefined } as any;
@@ -423,5 +424,36 @@ describe('CmsJobService: a create job running when the server restarted', () => 
     expect(job.status).toBe('failed');
     expect(job.error).toMatchObject({ code: 'JOB_INTERRUPTED', reason: 'DATABASE_EXISTS', dbname: 'newdb' });
     expect(lifecycleService.resumeCreateDatabase).not.toHaveBeenCalled();
+  });
+});
+
+describe('CmsJobService: a job the database refused for its login', () => {
+  const service = new CmsJobService({} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+  const unloadJob = (): CmsJobRecord => ({
+    jobId: 'job-3', userId: 'user-1', hostUid: 'host-1', dbname: 'demodb',
+    type: 'unload', status: 'running', createdAt: '2026-12-17T01:00:00Z', payload: {} as any,
+  });
+  let forgotten: string[];
+  let stop: () => void;
+  beforeEach(() => {
+    forgotten = [];
+    stop = onDbAuthFailure((userId, hostUid, dbname) => forgotten.push(`${userId}:${hostUid}:${dbname}`));
+  });
+  afterEach(() => stop());
+
+  it('forgets the login and says so in the job error', () => {
+    const job = unloadJob();
+    expect((service as any).applyCmsOutcome(job, { status: 'failure', note: 'Incorrect or missing password.' })).toBe(false);
+    expect(job.status).toBe('failed');
+    expect(job.error).toEqual(expect.objectContaining({ dbname: 'demodb', dbLoginCleared: true }));
+    expect(forgotten).toEqual(['user-1:host-1:demodb']);
+  });
+
+  it('keeps the login for any other failure', () => {
+    const job = unloadJob();
+    (service as any).applyCmsOutcome(job, { status: 'failure', note: 'Disk is full' });
+    expect(job.status).toBe('failed');
+    expect(job.error?.dbLoginCleared).toBeUndefined();
+    expect(forgotten).toEqual([]);
   });
 });

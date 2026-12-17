@@ -3,6 +3,9 @@ import apiClient from '../../api/apiClient';
 import { LOCALE_STORAGE_KEY } from '../../constants/useCM';
 import { databaseJobApi, pollCmsJob } from './databaseJobApi';
 
+const { dispatch } = vi.hoisted(() => ({ dispatch: vi.fn() }));
+vi.mock('../../app/store', () => ({ store: { dispatch } }));
+
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -50,6 +53,30 @@ describe('pollCmsJob result certainty', () => {
     const result = pollCmsJob('job-1').promise;
     await vi.advanceTimersByTimeAsync(4000);
     expect(await result).toEqual(succeeded);
+  });
+});
+
+describe('a job turned away for its database login', () => {
+  beforeEach(() => dispatch.mockClear());
+  const cleared = () => dispatch.mock.calls.map(([action]) => action)
+    .filter((action) => action.type === 'databaseCore/clearDatabaseLogin').map((action) => action.payload);
+
+  it.each([
+    ['the database refused the login', { code: 'REQUEST_FAILED', dbLoginCleared: true, dbname: 'demodb' }],
+    ['the server had no login', { code: 'MISSING_DB_CREDENTIALS', dbname: 'demodb' }],
+  ])('shows the database as not logged in when %s', async (_why, error) => {
+    vi.spyOn(databaseJobApi, 'getJob').mockResolvedValue({ jobId: 'job-1', jobStatus: 'failed', hostUid: 'h1', dbname: 'demodb', error });
+    await pollCmsJob('job-1').promise.catch(() => {});
+    await vi.waitFor(() => expect(cleared()).toEqual([{ hostUid: 'h1', dbname: 'demodb' }]));
+  });
+
+  it('keeps the login for any other failure', async () => {
+    vi.spyOn(databaseJobApi, 'getJob').mockResolvedValue({
+      jobId: 'job-1', jobStatus: 'failed', hostUid: 'h1', dbname: 'demodb', error: { code: 'REQUEST_FAILED', message: 'Disk is full' },
+    });
+    await pollCmsJob('job-1').promise.catch(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cleared()).toEqual([]);
   });
 });
 

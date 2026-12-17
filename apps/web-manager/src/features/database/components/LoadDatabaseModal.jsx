@@ -26,6 +26,14 @@ import { ModalStatusLoading,
 } from '../../../components/ds/feedback/ActionStatus';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 
+// A load job that failed after loaddb ran: not one the server turned away before sending it
+// (MISSING_DB_CREDENTIALS) or one the database refused for its login (dbLoginCleared).
+const loadRanAndFailed = (err) => {
+  if (!err?.jobTerminalFailure) return false;
+  const error = err.job?.error;
+  return error?.code !== 'MISSING_DB_CREDENTIALS' && !error?.dbLoginCleared;
+};
+
 export default function LoadDatabaseModal() {
   const CM = useCM();
   const dispatch = useDispatch();
@@ -299,9 +307,10 @@ export default function LoadDatabaseModal() {
       if (!wasBackgrounded()) {
         setResultLog(err?.job?.result?.log ?? null);
         // Only a load that ran and failed: one turned away before it started
+        // (the server's login check, or the database refusing the login)
         // left the database as it was, and one whose end could not be read
         // may have succeeded.
-        setFailedWithoutLog(noLog && Boolean(err?.jobTerminalFailure));
+        setFailedWithoutLog(noLog && loadRanAndFailed(err));
         endError(typeof err === 'string' ? err : (err.message || CM.failure));
       }
     }
