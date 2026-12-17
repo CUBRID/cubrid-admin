@@ -40,9 +40,15 @@ export default function EngineLogTree({ hostUid }) {
   const [list, setList] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  // A read in flight, and whether the logins changed while it was: its
+  // answer may then follow the old logins, so the list is read again once it
+  // ends. Refs, not state: the read ends before the next render.
+  const inFlight = useRef(false);
+  const readAgain = useRef(false);
 
   const load = async (open) => {
-    if (open === false || loading || !hostConnected) return;
+    if (open === false || inFlight.current || !hostConnected) return;
+    inFlight.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -50,19 +56,26 @@ export default function EngineLogTree({ hostUid }) {
     } catch (err) {
       setError(requestErrorText(err));
     } finally {
+      inFlight.current = false;
       setLoading(false);
+      if (readAgain.current) {
+        readAgain.current = false;
+        void reload.current(true);
+      }
     }
   };
+  const reload = useLatestRef(load);
 
   // A login or logout changes which databases' files the server lists: read
-  // the list again if it was already shown (not on the first render).
+  // the list again if it was already shown (not on the first render), or
+  // once the read in flight ends.
   const loginKeys = loggedInDatabases.filter((key) => key.startsWith(`${hostUid}:`)).sort().join('|');
   const shownLogins = useRef(loginKeys);
-  const reload = useLatestRef(load);
   useEffect(() => {
     if (shownLogins.current === loginKeys) return;
     shownLogins.current = loginKeys;
-    if (list) void reload.current(true);
+    if (inFlight.current) readAgain.current = true;
+    else if (list) void reload.current(true);
   }, [loginKeys, list, reload]);
 
   const select = (item) => {

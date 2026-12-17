@@ -126,3 +126,54 @@ it('reads the list again when a database is logged in to after it was shown', as
   await settle();
   expect(brokerApi.getEngineLogs).toHaveBeenCalledTimes(2);
 });
+
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+};
+const withClient = (...names) => ({
+  copylogdb: [], applylogdb: [], master: [], ddlAudit: [],
+  client: names.map((name) => file('log', name, name === 'cub_client.err' ? undefined : name.split('_')[0])),
+});
+
+it('reads the list again after the first read when a database is logged in to while it is in flight', async () => {
+  await mount();
+  const first = deferred();
+  brokerApi.getEngineLogs
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(withClient('cub_client.err', 'hadb_createdb.err'));
+  await open('engine-logs');
+  expect(brokerApi.getEngineLogs).toHaveBeenCalledTimes(1);
+  await act(async () => store.dispatch({ type: 'test/logins', payload: ['h1:hadb'] }));
+  await settle();
+  expect(brokerApi.getEngineLogs).toHaveBeenCalledTimes(1);
+  // The first answer was made before the login.
+  await act(async () => first.resolve(withClient('cub_client.err')));
+  await settle();
+  expect(brokerApi.getEngineLogs).toHaveBeenCalledTimes(2);
+  expect(node('engine-logs-client').textContent).toContain('hadb_createdb.err');
+});
+
+it('reads the list again after a refresh when the logins change while it is in flight', async () => {
+  await mount();
+  const refresh = deferred();
+  brokerApi.getEngineLogs
+    .mockResolvedValueOnce(withClient('cub_client.err'))
+    .mockReturnValueOnce(refresh.promise)
+    .mockResolvedValueOnce(withClient('cub_client.err', 'hadb_createdb.err', 'demodb_createdb.err'));
+  await open('engine-logs');
+  await act(async () => store.dispatch({ type: 'test/logins', payload: ['h1:hadb'] }));
+  await settle();
+  expect(brokerApi.getEngineLogs).toHaveBeenCalledTimes(2);
+  await act(async () => store.dispatch({ type: 'test/logins', payload: ['h1:hadb', 'h1:demodb'] }));
+  await settle();
+  expect(brokerApi.getEngineLogs).toHaveBeenCalledTimes(2);
+  await act(async () => refresh.resolve(withClient('cub_client.err', 'hadb_createdb.err')));
+  await settle();
+  expect(brokerApi.getEngineLogs).toHaveBeenCalledTimes(3);
+  expect(node('engine-logs-client').textContent).toContain('demodb_createdb.err');
+  // Nothing more once the logins stay the same.
+  await settle();
+  expect(brokerApi.getEngineLogs).toHaveBeenCalledTimes(3);
+});
