@@ -1558,7 +1558,7 @@ export const CM = {
   brokerConfigSaveConfirmDesc: 'The broker must be restarted for this change to take effect. Save it?',
   cubridConfSaveConfirmDesc: 'The database server must be restarted for this change to take effect; client parameters take effect when clients such as brokers are started again. Save it?',
   cmConfSaveConfirmDesc: 'CMS (cub_manager) must be restarted for this change to take effect. Save it?',
-  haConfSaveConfirmDesc: 'Make the same change on every HA node. The saved values take effect through Apply, by a node restart or a full restart of the group. Save it?',
+  haConfSaveConfirmDesc: 'Make the same change on every HA node. The saved values take effect through Apply, by a full restart of the group. Save it?',
   confSaveNeedsCmsAdminMsg: (file) => `Only a CMS account with admin authority can save ${file}. Connect to this host with such an account and save again.`,
   databasesTxtSaveConfirmDesc: 'databases.txt is used from the next connection or utility run. A wrong database name, path or host in it makes the database fail to start and HA replication fail. Save it?',
   brokerConfigRestartRequiredNotice: 'The broker must be restarted for this change to take effect.',
