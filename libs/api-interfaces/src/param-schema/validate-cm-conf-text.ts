@@ -94,15 +94,16 @@ export function validateCmConfText(input: string | string[], { schema, pending =
     }
     const long = longValues[key.toLowerCase()];
     if (long?.line && byteLength(lines[lineNo - 1]) > long.max) {
-      problems.push({ lineNo, key, code: 'CM_LINE_TOO_LONG', params: { max: long.max }, message: `${key} — the line is longer than ${long.max} characters; CMS ignores the whole line.` });
+      problems.push({ lineNo, key, code: 'CM_LINE_TOO_LONG', params: { max: long.max }, message: `${key} — the line is longer than ${long.max} bytes (UTF-8); CMS ignores the whole line.` });
       continue;
     }
     if (long && !long.line && byteLength(value) > long.max) {
-      problems.push({ lineNo, key, code: 'CM_TOO_LONG', params: { max: long.max }, message: `${key} — longer than ${long.max} characters; CMS truncates it.` });
+      problems.push({ lineNo, key, code: 'CM_TOO_LONG', params: { max: long.max }, message: `${key} — longer than ${long.max} bytes (UTF-8); CMS truncates it.` });
       continue;
     }
-    if (key.length > CMS_MAX_TOKEN || (!long && value.length > CMS_MAX_TOKEN)) {
-      problems.push({ lineNo, key, code: 'CM_TOO_LONG', params: { max: CMS_MAX_TOKEN }, message: `${key} — longer than ${CMS_MAX_TOKEN} characters; CMS truncates it.` });
+    // CMS reads keys and values into byte buffers, so the limit is in bytes like the ones above.
+    if (byteLength(key) > CMS_MAX_TOKEN || (!long && byteLength(value) > CMS_MAX_TOKEN)) {
+      problems.push({ lineNo, key, code: 'CM_TOO_LONG', params: { max: CMS_MAX_TOKEN }, message: `${key} — longer than ${CMS_MAX_TOKEN} bytes (UTF-8); CMS truncates it.` });
       continue;
     }
     const target = (entry ?? pendingEntry) as ParamSchemaEntry;

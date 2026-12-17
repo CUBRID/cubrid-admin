@@ -59,6 +59,10 @@ describe('cm.conf rules (CM_PARAM_SCHEMA)', () => {
       .toEqual([[1, 'CM_LINE_TOO_LONG', { max: 1023 }], [3, 'CM_TOO_LONG', { max: 299 }]]);
     // Bytes, as CMS counts them: 341 three-byte characters.
     expect(blocking(`ssl_cert_san=${'가'.repeat(341)}`, cm115).map(p => p.code)).toEqual(['CM_LINE_TOO_LONG']);
+    // Exactly 1023 bytes still fits: CMS reads 1023 bytes, sees the newline next and takes the line (cm_config.cpp uReadSystemConfig).
+    const fits = `allowed_db_dirs=${'/d'.repeat(503)}x`;
+    expect(new TextEncoder().encode(fits)).toHaveLength(1023);
+    expect(blocking(fits, cm115)).toEqual([]);
   });
   it('a key only another CMS version reads saves, with a warning that it has no effect on this host', () => {
     const develop = 'allowed_db_dirs=/data\nsession_ip_check=enforce\nssl_cert_auto_generate=no\nssl_cert_san=a\nsmtp_server=m\nmax_sessions_per_user=16';
