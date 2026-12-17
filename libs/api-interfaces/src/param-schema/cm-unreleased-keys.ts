@@ -22,6 +22,18 @@ export const CM_PENDING_PARAM_SCHEMA: ParamSchemaEntry[] = [
 ];
 
 /**
+ * Keys whose value CMS develop takes from the rest of the line instead of a 127-character buffer: the most it
+ * keeps. A cm.conf line longer than 1023 characters is ignored whole (cbuf[1024] in uReadSystemConfig), so a
+ * limit of 1023 is checked on the line.
+ */
+export const CM_LONG_VALUE_LIMITS: Record<string, { max: number; line?: boolean }> = {
+  allowed_db_dirs: { max: 1023, line: true },
+  ssl_cert_san: { max: 1023, line: true },
+  // szSmtpServer[300]
+  smtp_server: { max: 299 },
+};
+
+/**
  * Present in the cm.conf template CMS ships (server/cmserver/conf/cm.conf)
  * but read by no CMS code on any checked branch — harmless, no effect.
  */
