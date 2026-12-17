@@ -1111,6 +1111,11 @@ export const CM_KO = {
   backupFailed: '백업 실패',
 
   executeRestore: '복구 실행',
+  restoreConfirmTitle: (dbname) => `Restore ${dbname}?`,
+  restoreConfirmOverwrite: (dbname) => `The current data of ${dbname} will be replaced by the backup. This can't be undone.`,
+  restoreConfirmBackup: 'Backup',
+  restoreConfirmRestoreTo: 'Restore to',
+  restoreConfirmBackupFromInfo: 'L0, as recorded in the backup info file',
   retryRecovery: '복구 재시도',
   restoreSuccessful: '복구 성공',
   retryClone: '다시 시도',

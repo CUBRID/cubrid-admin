@@ -35,6 +35,7 @@ export const ConfirmProvider = ({ children }) => {
           confirmLabel={dialogConfig.confirmLabel}
           cancelLabel={dialogConfig.cancelLabel}
           variant={dialogConfig.variant}
+          testId={dialogConfig.testId}
           onConfirm={handleConfirm}
           onCancel={handleCancel}
         />

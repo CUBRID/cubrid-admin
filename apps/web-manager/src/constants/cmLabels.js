@@ -1035,6 +1035,11 @@ export const CM = {
   backupFailed: 'Backup Failed',
 
   executeRestore: 'Execute Restore',
+  restoreConfirmTitle: (dbname) => `Restore ${dbname}?`,
+  restoreConfirmOverwrite: (dbname) => `The current data of ${dbname} will be replaced by the backup. This can't be undone.`,
+  restoreConfirmBackup: 'Backup',
+  restoreConfirmRestoreTo: 'Restore to',
+  restoreConfirmBackupFromInfo: 'L0, as recorded in the backup info file',
   retryRecovery: 'Retry Recovery',
   restoreSuccessful: 'Restore Successful',
   retryClone: 'Retry',
