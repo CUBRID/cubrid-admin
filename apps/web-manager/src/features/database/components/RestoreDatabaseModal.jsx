@@ -32,6 +32,7 @@ import { DatePicker } from '../../../components/ds/forms/DatePicker';
 import { TimePicker } from '../../../components/ds/forms/TimePicker';
 import { RESTORE_YEAR_MIN } from '@api-interfaces';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
+import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 
 // view states
 const VIEW_FORM    = 'form';
@@ -120,6 +121,7 @@ const NO_BACKUP_DATA = {};
 export default function RestoreDatabaseModal() {
   const CM = useCM();
   const dispatch = useDispatch();
+  const confirm = useConfirm();
   const { isRestoreDatabaseModalOpen } = useSelector((state) => state.databaseUI, shallowEqual);
   const { selectedDatabase, databasesByHost } = useSelector((state) => state.database, shallowEqual);
   const {
@@ -456,6 +458,32 @@ export default function RestoreDatabaseModal() {
     }
     const recoverypathParam = formData.changeRestorePath ? formData.recoveryPath : 'none';
     const partialParam = formData.isPartial ? 'y' : 'n';
+
+    // A restore overwrites the database and can't be undone: confirm first.
+    const accepted = await confirm({
+      title: CM.restoreConfirmTitle(selectedDatabase),
+      description: (
+        <>
+          <span className="block">{CM.restoreConfirmOverwrite(selectedDatabase)}</span>
+          <span className="block mt-3">
+            <span className="font-semibold">{CM.restoreConfirmBackup}:</span>{' '}
+            {formData.selectBackupFilePath ? (
+              <span className="font-mono break-all">{`L${levelVal} · ${pathnameVal}`}</span>
+            ) : (
+              CM.restoreConfirmBackupFromInfo
+            )}
+          </span>
+          <span className="block">
+            <span className="font-semibold">{CM.restoreConfirmRestoreTo}:</span>{' '}
+            {dateParam === 'backuptime' ? CM.backupTimeLabel : `${formData.restoreDateOnly} ${formData.restoreTimeOnly}`}
+          </span>
+        </>
+      ),
+      confirmLabel: CM.executeRestore,
+      variant: 'danger',
+      testId: 'restore-database-confirm',
+    });
+    if (!accepted) return;
 
     startAction();
     try {
