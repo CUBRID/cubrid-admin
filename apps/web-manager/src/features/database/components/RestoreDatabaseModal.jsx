@@ -467,7 +467,11 @@ export default function RestoreDatabaseModal() {
           <span className="block">{CM.restoreConfirmOverwrite(selectedDatabase)}</span>
           <span className="block mt-3">
             <span className="font-semibold">{CM.restoreConfirmBackup}:</span>{' '}
-            {formData.selectBackupFilePath ? `L${levelVal} · ${pathnameVal}` : CM.restoreConfirmBackupFromInfo}
+            {formData.selectBackupFilePath ? (
+              <span className="font-mono break-all">{`L${levelVal} · ${pathnameVal}`}</span>
+            ) : (
+              CM.restoreConfirmBackupFromInfo
+            )}
           </span>
           <span className="block">
             <span className="font-semibold">{CM.restoreConfirmRestoreTo}:</span>{' '}
