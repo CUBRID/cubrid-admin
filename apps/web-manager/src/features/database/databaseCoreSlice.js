@@ -112,9 +112,10 @@ export const runSelectedDatabasesAction = createAsyncThunk(
 export const loginDatabase = createAsyncThunk(
   'database/loginDatabase',
   // promptOnRejected: when CMS rejects the saved password, open the login
-  // dialog for this database (on the selected host) to enter the new one.
-  // The rejected action's meta.loginRejected says it happened.
-  async ({ hostUid, dbname, payload, promptOnRejected }, { rejectWithValue, fulfillWithValue, dispatch }) => {
+  // dialog for this database and host to enter the new one, unless another
+  // host was selected meanwhile. The rejected action's meta.loginRejected
+  // says it happened.
+  async ({ hostUid, dbname, payload, promptOnRejected }, { rejectWithValue, fulfillWithValue, dispatch, getState }) => {
     try {
       const response = payload 
         ? await databaseApi.loginDatabase(hostUid, dbname, payload)
@@ -122,8 +123,8 @@ export const loginDatabase = createAsyncThunk(
       return fulfillWithValue({ dbname, ...response }, { seq: nextSeq() });
     } catch (err) {
       const loginRejected = !payload && isDbLoginRejected(err);
-      if (loginRejected && promptOnRejected) {
-        dispatch(openLoginDatabaseModal({ dbname, loginRejected: true }));
+      if (loginRejected && promptOnRejected && getState().host?.selectedHostUid === hostUid) {
+        dispatch(openLoginDatabaseModal({ hostUid, dbname, loginRejected: true }));
       }
       return rejectWithValue(requestErrorText(err), { loginRejected });
     }

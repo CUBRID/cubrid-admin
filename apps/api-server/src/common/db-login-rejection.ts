@@ -10,7 +10,11 @@ import { isCmsStatusFailure } from './decorators/handle-cms-status-errors.decora
  * MISSING_DB_CREDENTIALS, which the client treats as logged out.
  */
 
-type DbLoginRejectedListener = (userId: string, hostUid: string, dbname: string) => void;
+/**
+ * `requestStartedAt`: when the rejected request was sent. A login CMS accepted
+ * after that is newer than the one it rejected and must be kept.
+ */
+type DbLoginRejectedListener = (userId: string, hostUid: string, dbname: string, requestStartedAt: number) => void;
 
 const listeners = new Set<DbLoginRejectedListener>();
 
@@ -40,8 +44,8 @@ export function dbLoginRejectedError(dbname: string): ValidationError {
 }
 
 /** Tells every listener that the login of `dbname` was rejected. */
-export function noteDbLoginRejected(userId: string, hostUid: string, dbname: string): void {
-  listeners.forEach((listener) => listener(userId, hostUid, dbname));
+export function noteDbLoginRejected(userId: string, hostUid: string, dbname: string, requestStartedAt: number): void {
+  listeners.forEach((listener) => listener(userId, hostUid, dbname, requestStartedAt));
 }
 
 /**
@@ -54,16 +58,26 @@ export function checkDbLoginRejected(
   userId: string,
   hostUid: string,
   request: object,
-  response: unknown
+  response: unknown,
+  requestStartedAt: number
 ): void {
   const dbname = (request as { dbname?: unknown }).dbname;
   if (typeof dbname !== 'string' || !dbname) return;
   if (sendsOwnPassword(request)) return;
   if (!isDbPasswordRejected(response)) return;
-  noteDbLoginRejected(userId, hostUid, dbname);
+  noteDbLoginRejected(userId, hostUid, dbname, requestStartedAt);
   throw dbLoginRejectedError(dbname);
 }
 
+// Tasks that always authenticate with the password they carry, even an empty
+// one (a user without a password): a rejection is about that password.
+const OWN_PASSWORD_TASKS = new Set(['dbmtuserlogin', 'userverify', 'loaddb']);
+
 function sendsOwnPassword(request: object): boolean {
-  return Object.entries(request).some(([key, value]) => /passw/i.test(key) && value !== undefined);
+  const task = (request as { task?: unknown }).task;
+  if (typeof task === 'string' && OWN_PASSWORD_TASKS.has(task)) return true;
+  // Elsewhere an empty password field (gettransactioninfo's legacy dbpasswd,
+  // unloaddb without a typed password) is not used: CMS falls back to the
+  // database login.
+  return Object.entries(request).some(([key, value]) => /passw/i.test(key) && value !== undefined && value !== '');
 }

@@ -21,8 +21,11 @@ import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 export default function LoginDatabaseModal() {
   const CM = useCM();
   const dispatch = useDispatch();
-  const { isLoginDatabaseModalOpen, loginDatabaseName, loginDatabaseRejected } = useSelector((state) => state.databaseUI, shallowEqual);
-  const { selectedHostUid } = useSelector((state) => state.host, shallowEqual);
+  const { isLoginDatabaseModalOpen, loginDatabaseName, loginDatabaseHostUid, loginDatabaseRejected } = useSelector((state) => state.databaseUI, shallowEqual);
+  const { selectedHostUid: currentHostUid } = useSelector((state) => state.host, shallowEqual);
+  // A dialog opened for a database of one host logs in there, whichever host
+  // is selected now.
+  const loginHostUid = loginDatabaseHostUid ?? currentHostUid;
 
   const {
     error,
@@ -64,7 +67,7 @@ export default function LoginDatabaseModal() {
     startAction();
     try {
       await dispatch(loginDatabase({
-        hostUid: selectedHostUid,
+        hostUid: loginHostUid,
         dbname: loginDatabaseName,
         payload: {
           id: formData.dbuser,
@@ -76,7 +79,7 @@ export default function LoginDatabaseModal() {
       if (rememberMe) {
         try {
           await dispatch(registerDatabase({
-            hostUid: selectedHostUid,
+            hostUid: loginHostUid,
             dbname: loginDatabaseName,
             payload: { id: formData.dbuser, password: formData.dbpasswd },
           })).unwrap();
@@ -85,9 +88,9 @@ export default function LoginDatabaseModal() {
         }
       }
 
-      dispatch(fetchDatabaseUsers({ hostUid: selectedHostUid, dbname: loginDatabaseName }));
-      dispatch(fetchBackupSchedule({ hostUid: selectedHostUid, dbname: loginDatabaseName }));
-      dispatch(fetchQueryPlan({ hostUid: selectedHostUid, dbname: loginDatabaseName }));
+      dispatch(fetchDatabaseUsers({ hostUid: loginHostUid, dbname: loginDatabaseName }));
+      dispatch(fetchBackupSchedule({ hostUid: loginHostUid, dbname: loginDatabaseName }));
+      dispatch(fetchQueryPlan({ hostUid: loginHostUid, dbname: loginDatabaseName }));
 
       if (credentialSaveError) {
         endError(credentialSaveError);

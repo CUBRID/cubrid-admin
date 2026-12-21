@@ -6,6 +6,7 @@ import { UserRepositoryService } from '@repository';
 import { DatabaseError } from '@error/database/database-error';
 import { CmsError } from '@error/cms/cms-error';
 import { ValidationError } from '@error/validation/validation-error';
+import { noteDbLoginRejected } from '@common';
 
 describe('DatabaseUserService', () => {
   let service: DatabaseUserService;
@@ -72,7 +73,7 @@ describe('DatabaseUserService', () => {
     loginCache().set(`${mockUserId}:${mockHostUid}:demodb`, { loggedInAt: Date.now(), hostToken: mockHost.token, dbUser: 'dba' });
   });
 
-  const loginCache = () => (service as any).dbLoginCache as Map<string, { loggedInAt: number; hostToken: string; dbUser: string }>;
+  const loginCache = () => (service as any).dbLoginCache as Map<string, { loggedInAt: number; hostToken: string; dbUser: string; confirmedAt?: number }>;
   const notLoggedIn = () => loginCache().clear();
 
   afterEach(() => {
@@ -770,6 +771,32 @@ describe('DatabaseUserService', () => {
       expect(isLoggedIn()).toBe(true);
     });
 
+    it('keeps a login CMS accepted after the rejected request was sent (a late async job failure)', () => {
+      const loggedInAt = Date.now();
+      loginCache().set(`${mockUserId}:${mockHostUid}:demodb`, { loggedInAt, hostToken: mockHost.token, dbUser: 'dba', confirmedAt: loggedInAt });
+
+      noteDbLoginRejected(mockUserId, mockHostUid, 'demodb', loggedInAt - 60_000);
+
+      expect(isLoggedIn()).toBe(true);
+    });
+
+    it('lets a login started after the rejected request finish', async () => {
+      let answer!: (value: unknown) => void;
+      cmsClient.postAuthenticated.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+      const requestStartedAt = Date.now() - 60_000;
+      // The login the rejected request relied on.
+      loginCache().set(`${mockUserId}:${mockHostUid}:demodb`, { loggedInAt: requestStartedAt - 60_000, hostToken: mockHost.token, dbUser: 'dba' });
+
+      const login = service.loginDatabase(mockUserId, mockHostUid, 'demodb', 'dba', 'new-password');
+      await new Promise((r) => setImmediate(r));
+      noteDbLoginRejected(mockUserId, mockHostUid, 'demodb', requestStartedAt);
+      expect(isLoggedIn()).toBe(false);
+      answer({ status: 'success', note: 'none', task: 'dbmtuserlogin' });
+
+      await expect(login).resolves.toBe(true);
+      expect(isLoggedIn()).toBe(true);
+    });
+
     it('keeps the login for any other failure', async () => {
       cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'Database(demodb) is not active state', task: 'userinfo' });
 
@@ -811,7 +838,7 @@ describe('DatabaseUserService', () => {
         expect.objectContaining({ task: 'dbmtuserlogin', dbname: 'demodb', dbuser: 'dba', dbpasswd: 'dba-password', token: 'new-token' }),
         { timeoutMs: 30_000 }
       );
-      expect(loginCache().get(key('demodb'))).toEqual({ loggedInAt: loginAt, hostToken: 'new-token', dbUser: 'dba' });
+      expect(loginCache().get(key('demodb'))).toEqual({ loggedInAt: loginAt, hostToken: 'new-token', dbUser: 'dba', confirmedAt: expect.any(Number) });
     });
 
     it("forgetDbLoginsOfHost drops the host's logins and a re-login still running sets nothing", async () => {
@@ -916,7 +943,7 @@ describe('DatabaseUserService', () => {
       first.resolve(ok);
       await settle();
 
-      expect(loginCache().get(key('demodb'))).toEqual({ loggedInAt: loginAt, hostToken: 'token-c', dbUser: 'dba' });
+      expect(loginCache().get(key('demodb'))).toEqual({ loggedInAt: loginAt, hostToken: 'token-c', dbUser: 'dba', confirmedAt: expect.any(Number) });
       expect(service.isDbLoginActive(mockUserId, mockHostUid, 'demodb', 'token-c')).toBe(true);
     });
 

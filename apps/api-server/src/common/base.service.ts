@@ -99,7 +99,7 @@ export abstract class BaseService {
     );
 
     checkCmsTokenError(response);
-    checkDbLoginRejected(userId, hostUid, cmsRequest, response);
+    checkDbLoginRejected(userId, hostUid, cmsRequest, response, startedAt);
     checkCmsStatusError(response);
 
     return response;
@@ -163,7 +163,7 @@ export abstract class BaseService {
     checkCmsTokenError(response);
     // Before the status check, and whatever skipStatusCheck says: a job's own
     // failure handling must not hide that the database login is gone.
-    checkDbLoginRejected(userId, hostUid, cmsRequest, response);
+    checkDbLoginRejected(userId, hostUid, cmsRequest, response, startedAt);
     if (!options?.skipStatusCheck) {
       checkCmsStatusError(response);
     }
@@ -246,7 +246,7 @@ export abstract class BaseService {
     checkCmsTokenError(response);
     // Before the status check, and whatever skipStatusCheck says: a job's own
     // failure handling must not hide that the database login is gone.
-    checkDbLoginRejected(userId, hostUid, cmsRequest, response);
+    checkDbLoginRejected(userId, hostUid, cmsRequest, response, startedAt);
     if (!options?.skipStatusCheck) {
       checkCmsStatusError(response);
     }

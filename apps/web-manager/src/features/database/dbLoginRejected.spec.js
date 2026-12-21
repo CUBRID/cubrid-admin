@@ -23,7 +23,9 @@ const rejection = (reason) => ({
   },
 });
 
-const makeStore = () => configureStore({ reducer: { database: databaseCore, databaseUI } });
+const makeStore = (selectedHostUid = 'host') => configureStore({
+  reducer: { database: databaseCore, databaseUI, host: (state = { selectedHostUid }) => state },
+});
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -50,8 +52,19 @@ describe('loginDatabase with a rejected saved password', () => {
     expect(store.getState().databaseUI).toMatchObject({
       isLoginDatabaseModalOpen: true,
       loginDatabaseName: 'demodb',
+      loginDatabaseHostUid: 'host',
       loginDatabaseRejected: true,
     });
+  });
+
+  it('opens nothing once another host is selected', async () => {
+    databaseApi.loginDatabaseWithProfile.mockRejectedValue(rejection('credentialsRejected'));
+    const store = makeStore('other-host');
+
+    const action = await store.dispatch(loginDatabase({ hostUid: 'host', dbname: 'demodb', promptOnRejected: true }));
+
+    expect(action.meta.loginRejected).toBe(true);
+    expect(store.getState().databaseUI.isLoginDatabaseModalOpen).toBe(false);
   });
 
   it('opens nothing unless asked to (a login of several databases at once)', async () => {
@@ -80,13 +93,14 @@ describe('loginDatabase with a rejected saved password', () => {
 describe('the login dialog', () => {
   it('opens without the notice for a plain dbname, and closing clears the notice', () => {
     const store = makeStore();
-    store.dispatch(openLoginDatabaseModal({ dbname: 'demodb', loginRejected: true }));
+    store.dispatch(openLoginDatabaseModal({ hostUid: 'host', dbname: 'demodb', loginRejected: true }));
     store.dispatch(closeLoginDatabaseModal());
     store.dispatch(openLoginDatabaseModal('demodb'));
 
     expect(store.getState().databaseUI).toMatchObject({
       isLoginDatabaseModalOpen: true,
       loginDatabaseName: 'demodb',
+      loginDatabaseHostUid: null,
       loginDatabaseRejected: false,
     });
   });

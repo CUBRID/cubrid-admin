@@ -12,7 +12,7 @@ class JobService extends BaseService {
 
 describe('db-login-rejection', () => {
   const rejected = { status: 'failure', note: 'Incorrect or missing password.' };
-  let notified: Array<[string, string, string]>;
+  let notified: Array<[string, string, string, number]>;
   let stopListening: () => void;
 
   beforeEach(() => {
@@ -39,22 +39,37 @@ describe('db-login-rejection', () => {
     it('reports the database and throws MISSING_DB_CREDENTIALS (credentialsRejected)', () => {
       let error: unknown;
       try {
-        checkDbLoginRejected('user-1', 'host-1', { task: 'userinfo', dbname: 'demodb' }, rejected);
+        checkDbLoginRejected('user-1', 'host-1', { task: 'userinfo', dbname: 'demodb' }, rejected, 1000);
       } catch (e) {
         error = e;
       }
 
       expect(error).toBeInstanceOf(ValidationError);
       expect((error as ValidationError).additionalData).toMatchObject({ dbname: 'demodb', reason: 'credentialsRejected' });
-      expect(notified).toEqual([['user-1', 'host-1', 'demodb']]);
+      expect(notified).toEqual([['user-1', 'host-1', 'demodb', 1000]]);
     });
 
     it('ignores a request that sends its own password or names no database', () => {
-      checkDbLoginRejected('user-1', 'host-1', { task: 'userverify', dbname: 'demodb', dbpasswd: 'x' }, rejected);
-      checkDbLoginRejected('user-1', 'host-1', { task: 'killtransaction', dbname: 'demodb', _DBPASSWD: 'x' }, rejected);
-      checkDbLoginRejected('user-1', 'host-1', { task: 'gethoststat' }, rejected);
+      checkDbLoginRejected('user-1', 'host-1', { task: 'userverify', dbname: 'demodb', dbpasswd: 'x' }, rejected, 1000);
+      checkDbLoginRejected('user-1', 'host-1', { task: 'killtransaction', dbname: 'demodb', _DBPASSWD: 'x' }, rejected, 1000);
+      checkDbLoginRejected('user-1', 'host-1', { task: 'gethoststat' }, rejected, 1000);
 
       expect(notified).toEqual([]);
+    });
+
+    it('ignores a login, password check or load that sends an empty password', () => {
+      checkDbLoginRejected('user-1', 'host-1', { task: 'dbmtuserlogin', dbname: 'demodb', dbpasswd: '' }, rejected, 1000);
+      checkDbLoginRejected('user-1', 'host-1', { task: 'userverify', dbname: 'demodb', dbpasswd: '' }, rejected, 1000);
+      checkDbLoginRejected('user-1', 'host-1', { task: 'loaddb', dbname: 'demodb', _DBPASSWD: '' }, rejected, 1000);
+
+      expect(notified).toEqual([]);
+    });
+
+    it('treats an empty password on another task as relying on the database login', () => {
+      expect(() =>
+        checkDbLoginRejected('user-1', 'host-1', { task: 'gettransactioninfo', dbname: 'demodb', dbuser: 'dba', dbpasswd: '' }, rejected, 1000)
+      ).toThrow(ValidationError);
+      expect(notified).toEqual([['user-1', 'host-1', 'demodb', 1000]]);
     });
   });
 
@@ -72,7 +87,7 @@ describe('db-login-rejection', () => {
 
       expect(error).toBeInstanceOf(ValidationError);
       expect(error.additionalData).toMatchObject({ dbname: 'demodb', reason: 'credentialsRejected' });
-      expect(notified).toEqual([['user-1', 'host-1', 'demodb']]);
+      expect(notified).toEqual([['user-1', 'host-1', 'demodb', expect.any(Number)]]);
     });
 
     it('returns any other failure to the job, as before', async () => {
