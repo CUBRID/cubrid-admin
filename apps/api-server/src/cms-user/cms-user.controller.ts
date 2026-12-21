@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Logger, Param, Post, Put, Request } from '@nestjs/common';
 import {
   AddDbmtUserClientResponse,
+  CmsAccountPermissionsClientResponse,
   DeleteDbmtUserClientResponse,
   GetDbmtUserInfoClientResponse,
   SetDbmtPasswdClientResponse,
@@ -8,6 +9,7 @@ import {
 } from '@api-interfaces';
 import { AddDbmtUserDto, UpdateDbmtUserDto, SetDbmtPasswdDto } from '@type/index';
 import { CmsUserService } from './cms-user.service';
+import { CmsAccountPermissionService } from './cms-account-permission.service';
 import { LogAction } from '@api-log/log-action.decorator';
 
 /**
@@ -21,7 +23,10 @@ import { LogAction } from '@api-log/log-action.decorator';
 export class CmsUserController {
   private readonly logger = new Logger(CmsUserController.name);
 
-  constructor(private readonly cmsUserService: CmsUserService) {}
+  constructor(
+    private readonly cmsUserService: CmsUserService,
+    private readonly cmsAccountPermissionService: CmsAccountPermissionService
+  ) {}
 
   /**
    * Add a DBMT (CMS) user. CMS task: adddbmtuser.
@@ -53,6 +58,19 @@ export class CmsUserController {
     const userId = req.user.sub;
     this.logger.debug(`Getting DBMT user info on host: ${hostUid}`);
     return await this.cmsUserService.getDbmtUserInfo(userId, hostUid);
+  }
+
+  /**
+   * The permissions of the CMS account this host is connected with: broker,
+   * DB creation, status monitor and its DB authority list.
+   * @route GET /:hostUid/cms-user/permissions
+   */
+  @Get('permissions')
+  async getAccountPermissions(
+    @Request() req,
+    @Param('hostUid') hostUid: string
+  ): Promise<CmsAccountPermissionsClientResponse> {
+    return await this.cmsAccountPermissionService.getPermissions(req.user.sub, hostUid);
   }
 
   /**

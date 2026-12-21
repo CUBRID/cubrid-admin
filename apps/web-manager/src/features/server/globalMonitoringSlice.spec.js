@@ -113,3 +113,27 @@ describe('fetchHostSummary host figures', () => {
     expect(summary(store)).toMatchObject({ dbOn: 3, dbOff: 1 });
   });
 });
+
+describe('fetchHostSummary without the status-monitor permission', () => {
+  it('reads the rest of the summary instead of reporting the host unreachable', async () => {
+    const store = configureStore({
+      reducer: {
+        globalMonitoring: reducer,
+        host: (s = { cmsPermissions: { h1: { admin: false, casauth: 'none', dbcreate: 'none', statusmonitorauth: 'none', dbnames: [] } } }) => s,
+      },
+    });
+    now.mockReturnValue(100_000);
+    brokerApi.getBrokerList.mockResolvedValueOnce(brokerList(1000, 5000));
+    await store.dispatch(fetchHostSummary('h1')).unwrap();
+
+    expect(monitoringApi.getHostStat).not.toHaveBeenCalled();
+    expect(summary(store)).toMatchObject({ cpu: null, errorQ: 2 });
+  });
+
+  it('still reports the host unreachable when host status fails for another reason', async () => {
+    const store = makeStore();
+    monitoringApi.getHostStat.mockRejectedValueOnce(new Error('timeout'));
+    brokerApi.getBrokerList.mockResolvedValueOnce(brokerList(1000, 5000));
+    await expect(store.dispatch(fetchHostSummary('h1')).unwrap()).rejects.toBeDefined();
+  });
+});

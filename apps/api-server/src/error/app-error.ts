@@ -198,6 +198,8 @@ export class AppError extends Error {
             return 409; // Conflict - resource collision
           case HostErrorCode.CMS_ADMIN_REQUIRED:
             return 403; // Forbidden - the host's CMS account may not manage users
+          case HostErrorCode.CMS_PERMISSION_REQUIRED:
+            return 403; // Forbidden - the host's CMS account lacks the permission
           case HostErrorCode.INTERNAL_ERROR:
           case HostErrorCode.UNKNOWN:
             return 500; // Internal Server Error

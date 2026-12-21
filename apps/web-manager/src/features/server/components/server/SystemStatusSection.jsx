@@ -89,7 +89,7 @@ export default function SystemStatusSection({ hostUid, isTabActive = true, onExp
         memory: currentStatus?.memTotal ? { 
           display: `${formatBytes(currentStatus.memTotal * (averages?.memory || 0) / 100)} / ${formatBytes(currentStatus.memTotal)} (${(averages?.memory || 0).toFixed(1)}%)`,
           pct: averages?.memory || 0 
-        } : { display: `${(averages?.memory || 0).toFixed(1)}%`, pct: averages?.memory || 0 },
+        } : averages?.memory == null ? null : { display: `${averages.memory.toFixed(1)}%`, pct: averages.memory },
         disk: null,
         cpu: cpuCell(averages?.cpu),
         tps: formatRate(averages?.tps),

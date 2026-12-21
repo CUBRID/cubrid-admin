@@ -2,8 +2,7 @@ import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import { hostApi } from '../host/hostApi';
 import { databaseApi } from '../database/databaseApi';
 import { brokerApi } from '../broker/brokerApi';
-import monitoringApi from './monitoringApi';
-import { computeBrokerRates, cpuUsagePercent, extractBrokerList, volumeGroup } from './hostMetrics';
+import { computeBrokerRates, cpuUsagePercent, extractBrokerList, readHostStatIfAllowed, volumeGroup } from './hostMetrics';
 import { getCM, getStoredLocale } from '../../constants/useCM';
 import { requestErrorText } from '../../infrastructure/errors/serverErrorText';
 
@@ -22,14 +21,16 @@ export const fetchHostSummary = createAsyncThunk(
     try {
       // 1. Fetch concurrent data
       const [hostStat, brokersResponse, dbInfo, envInfo] = await Promise.all([
-        monitoringApi.getHostStat(hostUid).catch(() => null),
+        readHostStatIfAllowed(hostUid, getState().host?.cmsPermissions?.[hostUid]).catch(() => undefined),
         brokerApi.getBrokerList(hostUid).catch(() => null),
         // Shares a start-info read already in flight for the host.
         databaseApi.readStartInfo(hostUid).then((r) => (r.ok ? r.value : null)),
         hostApi.getHostEnv(hostUid).catch(() => null),
       ]);
 
-      if (!hostStat) return rejectWithValue(getCM(getStoredLocale()).hostUnreachableMsg);
+      // undefined: the read failed; null: the CMS account may not read host status.
+      if (hostStat === undefined) return rejectWithValue(getCM(getStoredLocale()).hostUnreachableMsg);
+      const stat = hostStat ?? {};
 
       // 2. Fetch Volume data (needed for Permanent/Temp space) only for
       // databases that are running and logged in: volume-info is a per-db
@@ -93,10 +94,10 @@ export const fetchHostSummary = createAsyncThunk(
 
       // 5. CPU % against this host's previous sample (0 until there is one)
       const snapshot = {
-        cpu_user: hostStat.cpu_user,
-        cpu_kernel: hostStat.cpu_kernel,
-        cpu_idle: hostStat.cpu_idle,
-        cpu_iowait: hostStat.cpu_iowait,
+        cpu_user: stat.cpu_user,
+        cpu_kernel: stat.cpu_kernel,
+        cpu_idle: stat.cpu_idle,
+        cpu_iowait: stat.cpu_iowait,
         brokerSample,
       };
       // Null until there are two samples to compare; shown as "-".
@@ -106,8 +107,8 @@ export const fetchHostSummary = createAsyncThunk(
       // running database can be missing from dblist, so both lists count.
       const runningNames = new Set(activeList.map((a) => a?.dbname).filter(Boolean));
       const knownNames = new Set([...(dbInfo?.dblist?.dbs || []).map((d) => d?.dbname).filter(Boolean), ...runningNames]);
-      const memTotal = parseFloat(hostStat.mem_phy_total || 0);
-      const memUsed = memTotal - parseFloat(hostStat.mem_phy_free || 0);
+      const memTotal = parseFloat(stat.mem_phy_total || 0);
+      const memUsed = memTotal - parseFloat(stat.mem_phy_free || 0);
 
       // 6. Build Final Summary Node
       return {
@@ -120,7 +121,7 @@ export const fetchHostSummary = createAsyncThunk(
           memUsed,
           readAt: Date.now(),
           memory: memTotal > 0 ? (memUsed / memTotal) * 100 : 0,
-          disk: hostStat.disk_usage || '0/0',
+          disk: stat.disk_usage || '0/0',
           tps: brokerRates.tps,
           qps: brokerRates.qps,
           errorQ: totalErrorQ,

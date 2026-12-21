@@ -28,6 +28,8 @@ function purgeHostClientState(state, hostUid) {
   state.authorizedHosts = state.authorizedHosts.filter((uid) => uid !== hostUid);
   delete state.haInfo[hostUid];
   delete state.hostEnvs[hostUid];
+  if (state.cmsPermissions) delete state.cmsPermissions[hostUid];
+  if (state.cmsPermissionsReads) delete state.cmsPermissionsReads[hostUid];
   delete state.hostAuthErrors[hostUid];
   if (state.hostNotResponding?.[hostUid]) delete state.hostNotResponding[hostUid];
   state.loggingInHosts = (state.loggingInHosts ?? []).filter((uid) => uid !== hostUid);
@@ -70,6 +72,9 @@ function applyHostGroupsResponse(state, hostGroups) {
   }
   for (const uid of Object.keys(state.hostEnvs)) {
     if (!validUids.has(uid)) delete state.hostEnvs[uid];
+  }
+  for (const uid of Object.keys(state.cmsPermissions ?? {})) {
+    if (!validUids.has(uid)) delete state.cmsPermissions[uid];
   }
   for (const uid of Object.keys(state.hostAuthErrors)) {
     if (!validUids.has(uid)) delete state.hostAuthErrors[uid];
@@ -405,6 +410,21 @@ export const fetchHostEnv = createAsyncThunk(
   }
 );
 
+// The permissions of the CMS account a host is connected with, read once
+// per connection (see cmsPermissions in the state). Skipped while a read is
+// pending or done; a failed read stays `false` until the host reconnects.
+export const fetchCmsPermissions = createAsyncThunk(
+  'host/fetchCmsPermissions',
+  async (hostUid, { rejectWithValue }) => {
+    try {
+      return { hostUid, permissions: await hostApi.getCmsPermissions(hostUid) };
+    } catch (err) {
+      return rejectWithValue(requestErrorText(err));
+    }
+  },
+  { condition: (hostUid, { getState }) => getState().host.cmsPermissions?.[hostUid] === undefined }
+);
+
 export const fetchCmsUsers = createAsyncThunk(
   'host/fetchCmsUsers',
   async (hostUid, { rejectWithValue }) => {
@@ -487,6 +507,11 @@ const initialState = {
   // or a host the user disconnected in this tab would come back as connected.
   authorizedHostsHydrated: false,
   hostEnvs: {}, // Cache of environment info (version, paths, etc) indexed by hostUid
+  // Per hostUid, the CMS account's permissions (cmsPermissions.js): null while
+  // read, false if the read failed, missing until read.
+  cmsPermissions: {},
+  // Per hostUid, the requestId of its pending fetchCmsPermissions.
+  cmsPermissionsReads: {},
   haInfo: JSON.parse(localStorage.getItem('cubrid_ha_info') || '{}'), // Cache of HA info (isHA, currentNodeType, haNodes) indexed by hostUid
   suggestedHaNodes: [],
   suggestedHaGroupId: null,
@@ -578,6 +603,8 @@ const hostSlice = createSlice({
       // Reset specific host data. Its HA role is only known while connected;
       // the next login reads it again.
       delete state.hostEnvs[hostUid];
+      if (state.cmsPermissions) delete state.cmsPermissions[hostUid];
+      if (state.cmsPermissionsReads) delete state.cmsPermissionsReads[hostUid];
       delete state.haInfo[hostUid];
       syncHaInfoStorage(state);
       if (state.hostAuthErrors[hostUid]) delete state.hostAuthErrors[hostUid];
@@ -878,6 +905,9 @@ const hostSlice = createSlice({
         state.reconnectPasswordHosts = (state.reconnectPasswordHosts ?? []).filter((uid) => uid !== hostUid);
         state.haInfo[hostUid] = haInfo;
         localStorage.setItem('cubrid_ha_info', JSON.stringify(state.haInfo));
+        // A new connection, maybe with another CMS account: read them again.
+        if (state.cmsPermissions) delete state.cmsPermissions[hostUid];
+        if (state.cmsPermissionsReads) delete state.cmsPermissionsReads[hostUid];
 
         // If this is the host's first-ever login, queue HA discovery side effects.
         // initialLogin is true in the Redux hosts state (set when host was added) until
@@ -1069,6 +1099,25 @@ const hostSlice = createSlice({
         const hostUid = action.meta.arg;
         if (state.hostEnvs[hostUid] === undefined) state.hostEnvs[hostUid] = null;
       })
+      // Only the host's latest read sets the result: one that ends after a
+      // reconnect cleared the entry (a read refused while the session was
+      // lost, say) would otherwise keep the new connection from reading them.
+      .addCase(fetchCmsPermissions.pending, (state, action) => {
+        state.cmsPermissions = { ...state.cmsPermissions, [action.meta.arg]: null };
+        state.cmsPermissionsReads = { ...state.cmsPermissionsReads, [action.meta.arg]: action.meta.requestId };
+      })
+      .addCase(fetchCmsPermissions.fulfilled, (state, action) => {
+        const hostUid = action.payload.hostUid;
+        if (state.cmsPermissionsReads?.[hostUid] !== action.meta.requestId) return;
+        delete state.cmsPermissionsReads[hostUid];
+        state.cmsPermissions[hostUid] = action.payload.permissions;
+      })
+      .addCase(fetchCmsPermissions.rejected, (state, action) => {
+        const hostUid = action.meta.arg;
+        if (action.meta.condition || state.cmsPermissionsReads?.[hostUid] !== action.meta.requestId) return;
+        delete state.cmsPermissionsReads[hostUid];
+        state.cmsPermissions[hostUid] = false;
+      })
       // CMS Users fetching
       .addCase(fetchCmsUsers.pending, (state, action) => {
         state.cmsUsersLoading[action.meta.arg] = true;
@@ -1098,6 +1147,14 @@ const hostSlice = createSlice({
           state.isBatchHostLogin = false;
           state.isLoggingIntoHost = false;
           state.loading = false;
+        }
+      )
+      // A CMS user changed: any connected account's permissions may have.
+      .addMatcher(
+        (action) => [addCmsUser.fulfilled, updateCmsUser.fulfilled, deleteCmsUser.fulfilled].some((creator) => creator.match(action)),
+        (state) => {
+          state.cmsPermissions = {};
+          state.cmsPermissionsReads = {};
         }
       )
       // CMS Users CRUD operations (all return the updated userlist)

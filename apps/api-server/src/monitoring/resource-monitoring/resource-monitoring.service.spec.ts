@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { CmsAccountPermissionService } from '../../cms-user/cms-account-permission.service';
 import { ResourceMonitoringService } from './resource-monitoring.service';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { HostService } from '@host';
@@ -15,6 +16,7 @@ describe('ResourceMonitoringService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ResourceMonitoringService,
+        { provide: CmsAccountPermissionService, useValue: { getPermissions: jest.fn(), assertBrokerControl: jest.fn(), assertHostStats: jest.fn(), assertDatabaseStartStop: jest.fn() } },
         { provide: CmsHttpsClientService, useValue: client },
         { provide: HostService, useValue: hostService },
       ],

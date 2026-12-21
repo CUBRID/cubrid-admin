@@ -5,6 +5,7 @@ import { ResourceMonitoringController } from './resource-monitoring/resource-mon
 import { ResourceMonitoringService } from './resource-monitoring/resource-monitoring.service';
 import { HostModule } from '@host';
 import { CmsHttpsClientModule } from '@cms-https-client/cms-https-client.module';
+import { CmsUserModule } from '../cms-user/cms-user.module';
 
 /**
  * Module for managing monitoring functionalities.
@@ -14,7 +15,7 @@ import { CmsHttpsClientModule } from '@cms-https-client/cms-https-client.module'
  * @since 1.0.0
  */
 @Module({
-  imports: [HostModule, CmsHttpsClientModule],
+  imports: [HostModule, CmsHttpsClientModule, CmsUserModule],
   controllers: [HaMonitoringController, ResourceMonitoringController],
   providers: [HaMonitoringService, ResourceMonitoringService],
   exports: [HaMonitoringService, ResourceMonitoringService],

@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { CmsAccountPermissionService } from './cms-account-permission.service';
 import { CmsUserController } from './cms-user.controller';
 import { CmsUserService } from './cms-user.service';
 
@@ -19,7 +20,7 @@ describe('CmsUserController', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [CmsUserController],
-      providers: [{ provide: CmsUserService, useValue: mockCmsUserService }],
+      providers: [{ provide: CmsUserService, useValue: mockCmsUserService }, { provide: CmsAccountPermissionService, useValue: { getPermissions: jest.fn(), assertBrokerControl: jest.fn(), assertHostStats: jest.fn(), assertDatabaseStartStop: jest.fn() } }],
     }).compile();
 
     controller = module.get(CmsUserController);

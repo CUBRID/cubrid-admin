@@ -2,6 +2,7 @@ import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.servic
 import { BaseService, HandleCmsErrors } from '@common';
 import { CmsJobLockService } from '@cms-job/cms-job-lock.service';
 import { assertCmsAdminHost } from '../cms-user/cms-admin';
+import { CmsAccountPermissionService } from '../cms-user/cms-account-permission.service';
 import { CmsError } from '@error/cms/cms-error';
 import { CmsErrorCode } from '@error/cms/cms-error-code';
 import { DatabaseError } from '@error/database/database-error';
@@ -60,7 +61,8 @@ export class BrokerService extends BaseService {
   constructor(
     protected readonly hostService: HostService,
     protected readonly cmsClient: CmsHttpsClientService,
-    private readonly cmsJobLockService: CmsJobLockService
+    private readonly cmsJobLockService: CmsJobLockService,
+    private readonly cmsAccountPermissionService: CmsAccountPermissionService
   ) {
     super(hostService, cmsClient);
   }
@@ -164,6 +166,7 @@ export class BrokerService extends BaseService {
     hostUid: string,
     bname: string
   ): Promise<BrokerStartStopClientResponse> {
+    await this.cmsAccountPermissionService.assertBrokerControl(userId, hostUid);
     await this.assertNoActiveJob(userId, hostUid);
 
     const cmsRequest: HandleBrokerCmsRequest = {
@@ -234,6 +237,7 @@ export class BrokerService extends BaseService {
     hostUid: string,
     bname: string
   ): Promise<BrokerStartStopClientResponse> {
+    await this.cmsAccountPermissionService.assertBrokerControl(userId, hostUid);
     await this.assertNoActiveJob(userId, hostUid);
 
     const cmsRequest: HandleBrokerCmsRequest = {
@@ -337,6 +341,7 @@ export class BrokerService extends BaseService {
     userId: string,
     hostUid: string
   ): Promise<StopAllBrokersClientResponse> {
+    await this.cmsAccountPermissionService.assertBrokerControl(userId, hostUid);
     await this.assertNoActiveJob(userId, hostUid);
 
     const cmsRequest: StopAllBrokersCmsRequest = {
@@ -359,6 +364,7 @@ export class BrokerService extends BaseService {
     userId: string,
     hostUid: string
   ): Promise<StartAllBrokersClientResponse> {
+    await this.cmsAccountPermissionService.assertBrokerControl(userId, hostUid);
     await this.assertNoActiveJob(userId, hostUid);
 
     const cmsRequest: StartAllBrokersCmsRequest = {

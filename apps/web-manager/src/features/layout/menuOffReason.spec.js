@@ -37,3 +37,9 @@ it('asks for the CMS admin account after the connection, before anything about a
   expect(KO.cmsAdminRequiredHint).toBe('CMS admin 계정으로 연결한 호스트에서만 CMS 사용자를 관리할 수 있습니다.');
   expect(menuOffReason(KO, { cmsAdmin: true })).toBeUndefined();
 });
+
+it('names the missing CMS permission after the host connection and before the DB login', () => {
+  expect(menuOffReason(KO, { hostConnected: false, cmsPermission: KO.cmsBrokerPermissionHint })).toBe(KO.hostConnectRequiredHint);
+  expect(menuOffReason(KO, { cmsPermission: KO.cmsDbPermissionHint, dbLoggedIn: false })).toBe(KO.cmsDbPermissionHint);
+  expect(menuOffReason(KO, { cmsPermission: undefined, dbLoggedIn: false })).toBe(KO.dbLoginRequiredHint);
+});

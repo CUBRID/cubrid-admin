@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { CmsAccountPermissionService } from '../../cms-user/cms-account-permission.service';
 import { DatabaseLifecycleService, HA_NODE_STEP, STANDALONE_RETRY_DELAY_MS } from './database-lifecycle.service';
 import { busyDatabase } from './database-action-lock';
 import { HostService } from '@host';
@@ -115,6 +116,7 @@ describe('DatabaseLifecycleService', () => {
       providers: [
         DatabaseLifecycleService,
         DatabaseInfoService,
+        { provide: CmsAccountPermissionService, useValue: { getPermissions: jest.fn(), assertBrokerControl: jest.fn(), assertHostStats: jest.fn(), assertDatabaseStartStop: jest.fn() } },
         {
           provide: HostService,
           useValue: mockHostService,
