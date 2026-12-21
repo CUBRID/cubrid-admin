@@ -7,14 +7,19 @@ import {
 import {
   BaseService,
   HandleCmsErrors,
+  dbLoginRejectedError,
+  isDbPasswordRejected,
+  noteDbLoginRejected,
+  onDbLoginRejected,
 } from '@common';
 import { HostService } from '@host';
 import { getHost } from '@host/host-group.util';
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { UserRepositoryService } from '@repository';
 import { DBAuthResolver } from '@util';
 import { ValidationError } from '@error/validation/validation-error';
 import { DatabaseError } from '@error/database/database-error';
+import { CmsError } from '@error/cms/cms-error';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { BaseCmsResponse } from '@type';
 import {
@@ -49,7 +54,7 @@ const DBMT_LOGIN_TTL_MS = 2 * 60 * 60 * 1000;
  * @since 1.0.0
  */
 @Injectable()
-export class DatabaseUserService extends BaseService {
+export class DatabaseUserService extends BaseService implements OnModuleDestroy {
   // In-memory only, keyed by "userId:hostUid:dbname". CMS's own conlist
   // (populated by dbmtuserlogin) has no expiry and is keyed by our outbound
   // ip:port, not by any session we control — we can't ask CMS "is this still
@@ -63,6 +68,8 @@ export class DatabaseUserService extends BaseService {
   // Re-logins started by a host login, same keys; ensureDbLogin waits for
   // its own database's.
   private readonly pendingRelogins = new Map<string, Promise<void>>();
+  // CMS rejected the password of a database's login (db-login-rejection).
+  private readonly stopListeningForRejections: () => void;
 
   constructor(
     private readonly repository: UserRepositoryService,
@@ -70,6 +77,13 @@ export class DatabaseUserService extends BaseService {
     protected readonly hostService: HostService
   ) {
     super(hostService, cmsClient);
+    this.stopListeningForRejections = onDbLoginRejected((userId, hostUid, dbname) =>
+      this.forgetDbLogin(userId, hostUid, dbname)
+    );
+  }
+
+  onModuleDestroy(): void {
+    this.stopListeningForRejections();
   }
 
   /**
@@ -151,6 +165,19 @@ export class DatabaseUserService extends BaseService {
    * or account, where these logins do not exist and the saved DB passwords
    * must not be sent.
    */
+  /**
+   * Drops one database's login because CMS rejected its password: the next
+   * request for it needs a new login. The saved profile is kept, so the user
+   * can see which account it was and replace the password.
+   */
+  forgetDbLogin(userId: string, hostUid: string, dbname: string): void {
+    const key = `${userId}:${hostUid}:${dbname}`;
+    // A re-login still running fails its generation check and sets nothing.
+    this.logoutGenerations.set(key, this.logoutGeneration(userId, hostUid, dbname) + 1);
+    this.dbLoginCache.delete(key);
+    this.pendingRelogins.delete(key);
+  }
+
   forgetDbLoginsOfHost(userId: string, hostUid: string): void {
     const prefix = `${userId}:${hostUid}:`;
     const keys = new Set([...this.dbLoginCache.keys(), ...this.pendingRelogins.keys()].filter((key) => key.startsWith(prefix)));
@@ -324,11 +351,22 @@ export class DatabaseUserService extends BaseService {
       dbpasswd: dbAuth.password,
     };
 
-    await this.executeCmsRequest<LoginDBCmsRequest, BaseCmsResponse>(
-      userId,
-      hostUid,
-      cmsRequest
-    );
+    try {
+      await this.executeCmsRequest<LoginDBCmsRequest, BaseCmsResponse>(
+        userId,
+        hostUid,
+        cmsRequest
+      );
+    } catch (error) {
+      // The saved password no longer works (changed outside Admin). A password
+      // the user just typed being wrong stays an ordinary login failure.
+      const usedSavedLogin = clientId == null || clientPassword == null;
+      if (usedSavedLogin && error instanceof CmsError && isDbPasswordRejected(error.additionalData?.response)) {
+        noteDbLoginRejected(userId, hostUid, dbname);
+        throw dbLoginRejectedError(dbname);
+      }
+      throw error;
+    }
 
     if (this.logoutGeneration(userId, hostUid, dbname) !== generation) {
       throw DatabaseError.LoginDatabaseFailed({ dbname, reason: 'LOGGED_OUT_WHILE_LOGGING_IN', message: 'Logged out while logging in.' });

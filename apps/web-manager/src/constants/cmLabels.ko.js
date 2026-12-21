@@ -85,6 +85,8 @@ export const CM_KO = {
 
   loginDatabase: '데이터베이스 로그인',
   loginDatabaseMsg: '선택한 데이터베이스에 로그인합니다.',
+  // TODO(ko): English placeholder until Korean staff provide the translation.
+  dbLoginRejectedMsg: (db) => `The password for ${db} no longer works. Enter the new one.`,
   loggingInto: (db) => `"${db}" 데이터베이스에 로그인 중...`,
   connectionSuccessful: '연결에 성공했습니다.',
   userName: '사용자 이름',
@@ -1952,6 +1954,8 @@ export const CM_KO = {
     'validation/missing_db_credentials': (d) => {
       if (d.reason === 'loggedOut') return `데이터베이스 ${d.dbname}에서 로그아웃했습니다. 먼저 로그인하세요.`;
       if (d.reason === 'notLoggedIn') return `데이터베이스 ${d.dbname}에 로그인하지 않았습니다. 먼저 로그인하세요.`;
+      // TODO(ko): English placeholder until Korean staff provide the translation.
+      if (d.reason === 'credentialsRejected') return `The password for database ${d.dbname} no longer works. Log in again.`;
       return d.dbname ? `데이터베이스 ${d.dbname}의 로그인 정보가 필요합니다.` : '데이터베이스 로그인 정보가 필요합니다.';
     },
     'validation/invalid_field_format': '입력 형식이 올바르지 않습니다.',

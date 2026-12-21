@@ -21,7 +21,7 @@ import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 export default function LoginDatabaseModal() {
   const CM = useCM();
   const dispatch = useDispatch();
-  const { isLoginDatabaseModalOpen, loginDatabaseName } = useSelector((state) => state.databaseUI, shallowEqual);
+  const { isLoginDatabaseModalOpen, loginDatabaseName, loginDatabaseRejected } = useSelector((state) => state.databaseUI, shallowEqual);
   const { selectedHostUid } = useSelector((state) => state.host, shallowEqual);
 
   const {
@@ -133,7 +133,7 @@ export default function LoginDatabaseModal() {
       isOpen={isLoginDatabaseModalOpen}
       onClose={handleClose}
       title={CM.loginDatabase}
-      subtitle={CM.loginDatabaseMsg}
+      subtitle={loginDatabaseRejected ? CM.dbLoginRejectedMsg(loginDatabaseName) : CM.loginDatabaseMsg}
       icon="lock"
       maxWidth="440px"
       testId="login-database"

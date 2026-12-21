@@ -723,6 +723,63 @@ describe('DatabaseUserService', () => {
     });
   });
 
+  describe('a database password CMS rejects (RND-2942)', () => {
+    const rejected = { status: 'failure', note: 'Incorrect or missing password.' };
+    const isLoggedIn = () => service.isDbLoginActive(mockUserId, mockHostUid, 'demodb', mockHost.token);
+
+    it('answers a task that used the login with MISSING_DB_CREDENTIALS (credentialsRejected) and drops the login', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({ ...rejected, task: 'userinfo' });
+
+      const error = await service.getUserInfo(mockUserId, mockHostUid, 'demodb').catch((e) => e);
+
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error.code).toBe('MISSING_DB_CREDENTIALS');
+      expect(error.additionalData).toMatchObject({ dbname: 'demodb', reason: 'credentialsRejected' });
+      expect(isLoggedIn()).toBe(false);
+      await expect(service.ensureDbLogin(mockUserId, mockHostUid, 'demodb')).rejects.toMatchObject({
+        additionalData: { reason: 'notLoggedIn' },
+      });
+    });
+
+    it('answers a login with the saved password the same way, keeping the saved profile', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'ERROR: Incorrect or missing password.<end>', task: 'dbmtuserlogin' });
+
+      const error = await service.loginDatabase(mockUserId, mockHostUid, 'demodb').catch((e) => e);
+
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error.additionalData).toMatchObject({ dbname: 'demodb', reason: 'credentialsRejected' });
+      expect(isLoggedIn()).toBe(false);
+      expect(mockHost.dbProfiles.demodb).toBeDefined();
+    });
+
+    it('leaves a wrong password typed at login an ordinary login failure, keeping the current login', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'ERROR: Incorrect or missing password.<end>', task: 'dbmtuserlogin' });
+
+      const error = await service.loginDatabase(mockUserId, mockHostUid, 'demodb', 'dba', 'typo').catch((e) => e);
+
+      expect(error).toBeInstanceOf(CmsError);
+      expect(isLoggedIn()).toBe(true);
+    });
+
+    it('leaves a request that sends its own password alone: CMS rejected that password, not the login', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({ ...rejected, task: 'userverify' });
+
+      const error = await service.userVerify(mockUserId, mockHostUid, 'demodb', 'dba', 'typo').catch((e) => e);
+
+      expect(error).toBeInstanceOf(CmsError);
+      expect(isLoggedIn()).toBe(true);
+    });
+
+    it('keeps the login for any other failure', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'Database(demodb) is not active state', task: 'userinfo' });
+
+      const error = await service.getUserInfo(mockUserId, mockHostUid, 'demodb').catch((e) => e);
+
+      expect(error).toBeInstanceOf(CmsError);
+      expect(isLoggedIn()).toBe(true);
+    });
+  });
+
   describe('restoreDbLoginsAfterHostLogin', () => {
     const ok = { __EXEC_TIME: '10 ms', note: 'none', status: 'success', task: 'dbmtuserlogin' };
     const deferred = <T,>() => {

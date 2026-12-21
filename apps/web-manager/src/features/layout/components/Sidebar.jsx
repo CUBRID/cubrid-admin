@@ -1691,17 +1691,22 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                 if (databases.find((d) => d.dbname === dbname)?.isProfileExists) {
                   setLoadingText(`${CM.loggingInto(dbname)} ...`);
                   startAction();
-                  dispatch(loginDatabase({ hostUid: selectedHostUid, dbname }))
-                    .unwrap()
-                    .then(() => {
-                      resetAction();
-                      dispatch(showStatusModal({
-                        type: 'success',
-                        title: CM.loginDatabase,
-                        message: CM.connectionSuccessful,
-                      }));
-                    })
-                    .catch((err) => failAction(CM.loginDatabase, dbname, err));
+                  dispatch(loginDatabase({ hostUid: selectedHostUid, dbname, promptOnRejected: true }))
+                    .then((action) => {
+                      if (loginDatabase.fulfilled.match(action)) {
+                        resetAction();
+                        dispatch(showStatusModal({
+                          type: 'success',
+                          title: CM.loginDatabase,
+                          message: CM.connectionSuccessful,
+                        }));
+                      } else if (action.meta?.loginRejected) {
+                        // The login dialog is open, saying why.
+                        resetAction();
+                      } else {
+                        failAction(CM.loginDatabase, dbname, action.payload ?? action.error?.message);
+                      }
+                    });
                 } else {
                   dispatch(setSelectedDatabase(dbname));
                   dispatch(openLoginDatabaseModal(dbname));

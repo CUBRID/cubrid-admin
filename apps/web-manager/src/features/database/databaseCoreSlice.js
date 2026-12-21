@@ -4,6 +4,8 @@ import { isAmbiguousFailure } from '../../api/isAmbiguousFailure';
 import { dbKey } from './dbKey';
 import { nextSeq } from '../../infrastructure/utils/singleFlight';
 import { requestErrorText } from '../../infrastructure/errors/serverErrorText';
+import { isDbLoginRejected } from './dbLoginRejected';
+import { openLoginDatabaseModal } from './databaseUISlice';
 
 export const fetchDatabaseStartInfo = createAsyncThunk(
   'database/fetchDatabaseStartInfo',
@@ -109,14 +111,21 @@ export const runSelectedDatabasesAction = createAsyncThunk(
 
 export const loginDatabase = createAsyncThunk(
   'database/loginDatabase',
-  async ({ hostUid, dbname, payload }, { rejectWithValue, fulfillWithValue }) => {
+  // promptOnRejected: when CMS rejects the saved password, open the login
+  // dialog for this database (on the selected host) to enter the new one.
+  // The rejected action's meta.loginRejected says it happened.
+  async ({ hostUid, dbname, payload, promptOnRejected }, { rejectWithValue, fulfillWithValue, dispatch }) => {
     try {
       const response = payload 
         ? await databaseApi.loginDatabase(hostUid, dbname, payload)
         : await databaseApi.loginDatabaseWithProfile(hostUid, dbname);
       return fulfillWithValue({ dbname, ...response }, { seq: nextSeq() });
     } catch (err) {
-      return rejectWithValue(requestErrorText(err));
+      const loginRejected = !payload && isDbLoginRejected(err);
+      if (loginRejected && promptOnRejected) {
+        dispatch(openLoginDatabaseModal({ dbname, loginRejected: true }));
+      }
+      return rejectWithValue(requestErrorText(err), { loginRejected });
     }
   }
 );

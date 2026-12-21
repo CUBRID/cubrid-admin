@@ -2,6 +2,7 @@ import { HostService } from '@host';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { checkCmsStatusError } from './decorators/handle-cms-status-errors.decorator';
 import { checkCmsTokenError } from './decorators/handle-cms-token-errors.decorator';
+import { checkDbLoginRejected } from './db-login-rejection';
 import { Logger } from '@nestjs/common';
 import { BaseCmsRequest } from '@type/cms-request/base-cms-request';
 import { formatAuditLog, hostConfigKey, withHostConfigQueue } from '@util';
@@ -98,6 +99,7 @@ export abstract class BaseService {
     );
 
     checkCmsTokenError(response);
+    checkDbLoginRejected(userId, hostUid, cmsRequest, response);
     checkCmsStatusError(response);
 
     return response;
@@ -159,6 +161,9 @@ export abstract class BaseService {
     );
 
     checkCmsTokenError(response);
+    // Before the status check, and whatever skipStatusCheck says: a job's own
+    // failure handling must not hide that the database login is gone.
+    checkDbLoginRejected(userId, hostUid, cmsRequest, response);
     if (!options?.skipStatusCheck) {
       checkCmsStatusError(response);
     }
@@ -239,6 +244,9 @@ export abstract class BaseService {
     );
 
     checkCmsTokenError(response);
+    // Before the status check, and whatever skipStatusCheck says: a job's own
+    // failure handling must not hide that the database login is gone.
+    checkDbLoginRejected(userId, hostUid, cmsRequest, response);
     if (!options?.skipStatusCheck) {
       checkCmsStatusError(response);
     }
