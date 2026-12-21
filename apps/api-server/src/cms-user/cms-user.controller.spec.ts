@@ -6,6 +6,7 @@ import { CmsUserService } from './cms-user.service';
 describe('CmsUserController', () => {
   let controller: CmsUserController;
   let service: jest.Mocked<CmsUserService>;
+  const forgetServerOf = jest.fn();
 
   const mockReq = { user: { sub: 'user-123' } };
 
@@ -20,7 +21,7 @@ describe('CmsUserController', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [CmsUserController],
-      providers: [{ provide: CmsUserService, useValue: mockCmsUserService }, { provide: CmsAccountPermissionService, useValue: { getPermissions: jest.fn(), assertBrokerControl: jest.fn(), assertHostStats: jest.fn(), assertDatabaseStartStop: jest.fn() } }],
+      providers: [{ provide: CmsUserService, useValue: mockCmsUserService }, { provide: CmsAccountPermissionService, useValue: { getPermissions: jest.fn(), forgetServerOf, assertBrokerControl: jest.fn(), assertHostStats: jest.fn(), assertDatabaseStartStop: jest.fn() } }],
     }).compile();
 
     controller = module.get(CmsUserController);
@@ -29,6 +30,16 @@ describe('CmsUserController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  it.each([
+    ['adds', () => controller.addDbmtUser(mockReq, 'host-uid-1', { targetid: 'u' } as never)],
+    ['changes', () => controller.updateDbmtUser(mockReq, 'host-uid-1', { targetid: 'u' } as never)],
+    ['deletes', () => controller.deleteDbmtUser(mockReq, 'host-uid-1', 'u')],
+  ])('forgets the server\'s cached account permissions after it %s a CMS user', async (_name, run) => {
+    forgetServerOf.mockClear();
+    await run();
+    expect(forgetServerOf).toHaveBeenCalledWith('user-123', 'host-uid-1');
   });
 
   describe('addDbmtUser', () => {

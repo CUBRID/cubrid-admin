@@ -107,8 +107,9 @@ export const fetchHostSummary = createAsyncThunk(
       // running database can be missing from dblist, so both lists count.
       const runningNames = new Set(activeList.map((a) => a?.dbname).filter(Boolean));
       const knownNames = new Set([...(dbInfo?.dblist?.dbs || []).map((d) => d?.dbname).filter(Boolean), ...runningNames]);
-      const memTotal = parseFloat(stat.mem_phy_total || 0);
-      const memUsed = memTotal - parseFloat(stat.mem_phy_free || 0);
+      // Unknown (null), not 0, when the account may not read host status.
+      const memTotal = hostStat === null ? null : parseFloat(stat.mem_phy_total || 0);
+      const memUsed = hostStat === null ? null : memTotal - parseFloat(stat.mem_phy_free || 0);
 
       // 6. Build Final Summary Node
       return {
@@ -120,7 +121,7 @@ export const fetchHostSummary = createAsyncThunk(
           memTotal,
           memUsed,
           readAt: Date.now(),
-          memory: memTotal > 0 ? (memUsed / memTotal) * 100 : 0,
+          memory: memTotal === null ? null : memTotal > 0 ? (memUsed / memTotal) * 100 : 0,
           disk: stat.disk_usage || '0/0',
           tps: brokerRates.tps,
           qps: brokerRates.qps,

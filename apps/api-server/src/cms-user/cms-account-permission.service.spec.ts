@@ -132,6 +132,32 @@ describe('CmsAccountPermissionService', () => {
   });
 
   it.each([
+    ['another server (Edit Host)', { address: '10.0.0.2' }],
+    ['another port', { port: 8002 }],
+    ['a new CMS session', { token: 'tok-2' }],
+  ])('asks CMS again when the host entry points at %s', async (_name, change) => {
+    await service.getPermissions(userId, hostUid);
+    findHostInternal.mockResolvedValue({ ...host, ...change });
+    await service.getPermissions(userId, hostUid);
+    expect(client.postAuthenticated).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgetServerOf drops every entry on that server, for any host entry, and keeps other servers', async () => {
+    const sameServer = { ...host, uid: 'host-2' };
+    const otherServer = { ...host, uid: 'host-3', address: '10.0.0.9' };
+    const hosts: Record<string, typeof host> = { [hostUid]: host, 'host-2': sameServer, 'host-3': otherServer };
+    findHostInternal.mockImplementation(async (_user: string, uid: string) => hosts[uid]);
+    for (const uid of Object.keys(hosts)) await service.getPermissions(userId, uid);
+    expect(client.postAuthenticated).toHaveBeenCalledTimes(3);
+
+    await service.forgetServerOf(userId, 'host-2');
+    for (const uid of Object.keys(hosts)) await service.getPermissions(userId, uid);
+
+    // host-1 and host-2 read again; host-3 (another server) still cached.
+    expect(client.postAuthenticated).toHaveBeenCalledTimes(5);
+  });
+
+  it.each([
     ['assertBrokerControl', 'broker', () => service.assertBrokerControl(userId, hostUid)],
     ['assertDatabaseStartStop', 'database', () => service.assertDatabaseStartStop(userId, hostUid, 'otherdb')],
   ])('%s refuses with CMS_PERMISSION_REQUIRED (403)', async (_name, permission, run) => {

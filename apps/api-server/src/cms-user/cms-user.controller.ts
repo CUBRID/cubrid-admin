@@ -43,7 +43,9 @@ export class CmsUserController {
   ): Promise<AddDbmtUserClientResponse> {
     const userId = req.user.sub;
     this.logger.log(`Adding DBMT user: ${body.targetid} on host: ${hostUid}`);
-    return await this.cmsUserService.addDbmtUser(userId, hostUid, body);
+    const result = await this.cmsUserService.addDbmtUser(userId, hostUid, body);
+    await this.cmsAccountPermissionService.forgetServerOf(userId, hostUid);
+    return result;
   }
 
   /**
@@ -86,7 +88,10 @@ export class CmsUserController {
   ): Promise<UpdateDbmtUserClientResponse> {
     const userId = req.user.sub;
     this.logger.log(`Updating DBMT user: ${body.targetid} on host: ${hostUid}`);
-    return await this.cmsUserService.updateDbmtUser(userId, hostUid, body);
+    const result = await this.cmsUserService.updateDbmtUser(userId, hostUid, body);
+    // Other host entries on this server may be connected as that account.
+    await this.cmsAccountPermissionService.forgetServerOf(userId, hostUid);
+    return result;
   }
 
   /**
@@ -102,7 +107,9 @@ export class CmsUserController {
   ): Promise<DeleteDbmtUserClientResponse> {
     const userId = req.user.sub;
     this.logger.log(`Deleting DBMT user: ${targetid} on host: ${hostUid}`);
-    return await this.cmsUserService.deleteDbmtUser(userId, hostUid, targetid);
+    const result = await this.cmsUserService.deleteDbmtUser(userId, hostUid, targetid);
+    await this.cmsAccountPermissionService.forgetServerOf(userId, hostUid);
+    return result;
   }
 
   /**

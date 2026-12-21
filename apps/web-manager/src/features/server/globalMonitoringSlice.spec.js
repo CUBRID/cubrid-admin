@@ -127,7 +127,8 @@ describe('fetchHostSummary without the status-monitor permission', () => {
     await store.dispatch(fetchHostSummary('h1')).unwrap();
 
     expect(monitoringApi.getHostStat).not.toHaveBeenCalled();
-    expect(summary(store)).toMatchObject({ cpu: null, errorQ: 2 });
+    // Memory is unknown (shown as "—"), not 0 B / 0 B.
+    expect(summary(store)).toMatchObject({ cpu: null, memTotal: null, memUsed: null, memory: null, errorQ: 2 });
   });
 
   it('still reports the host unreachable when host status fails for another reason', async () => {

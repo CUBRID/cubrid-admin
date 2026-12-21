@@ -73,6 +73,10 @@ export function permissionsFromUserInfo(
   };
 }
 
+/** The CMS server a host entry points at. */
+const serverOf = (host: { address: string; port: number | string }): string =>
+  `${String(host.address).trim().toLowerCase()}:${host.port}`;
+
 const adminPermissions = (username: string): CmsAccountPermissions => ({
   username,
   admin: true,
@@ -86,11 +90,13 @@ const adminPermissions = (username: string): CmsAccountPermissions => ({
  * What the CMS account a host is connected with may do, enforced here because
  * CMS does not: it lets broker tasks through on DB-create authority and asks
  * nothing for host status. The account's own row comes from getdbmtuserinfo,
- * which CMS answers for every account, and is reused for CMS_PERMISSION_TTL_MS.
+ * which CMS answers for every account, and is reused for CMS_PERMISSION_TTL_MS
+ * on the same server and CMS session: a host moved to another server, or
+ * logged in again, reads them again.
  */
 @Injectable()
 export class CmsAccountPermissionService extends BaseService {
-  private readonly cache = new Map<string, { at: number; permissions: CmsAccountPermissions }>();
+  private readonly cache = new Map<string, { at: number; server: string; permissions: CmsAccountPermissions }>();
 
   constructor(
     protected readonly hostService: HostService,
@@ -104,7 +110,8 @@ export class CmsAccountPermissionService extends BaseService {
     const host = await this.hostService.findHostInternal(userId, hostUid);
     if (isCmsAdminHost(host)) return adminPermissions(host.id);
 
-    const key = `${userId}\u0000${hostUid}\u0000${host.id}`;
+    const server = serverOf(host);
+    const key = [userId, hostUid, server, host.id, host.token ?? ''].join('\u0000');
     const cached = this.cache.get(key);
     if (cached && Date.now() - cached.at < CMS_PERMISSION_TTL_MS) return cached.permissions;
 
@@ -114,8 +121,20 @@ export class CmsAccountPermissionService extends BaseService {
       { task: 'getdbmtuserinfo' }
     );
     const permissions = permissionsFromUserInfo(host.id, response);
-    this.cache.set(key, { at: Date.now(), permissions });
+    this.cache.set(key, { at: Date.now(), server, permissions });
     return permissions;
+  }
+
+  /**
+   * Forgets every account's permissions on the server `hostUid` points at,
+   * whichever host entry or user read them: a CMS user was added, changed or
+   * removed there, so the next check reads them again.
+   */
+  async forgetServerOf(userId: string, hostUid: string): Promise<void> {
+    const server = serverOf(await this.hostService.findHostInternal(userId, hostUid));
+    for (const [key, entry] of this.cache) {
+      if (entry.server === server) this.cache.delete(key);
+    }
   }
 
   async assertBrokerControl(userId: string, hostUid: string): Promise<void> {
