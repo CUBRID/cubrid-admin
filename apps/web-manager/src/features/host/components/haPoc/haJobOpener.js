@@ -1,13 +1,13 @@
 import { useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { haRunResumed, openHaAddNodes } from '../../haAddNodesSlice';
-import { haApplyRunResumed, openHaApplyConfig } from '../../haApplyConfigSlice';
+import { haRestartRunResumed, openHaRestart } from '../../haRestartSlice';
 
 // How each kind of job (CMS's `job`) is opened: going on, its window shows it (and locks); stopped, the window of its host
 // lists it with the other unfinished runs.
 export const HA_JOB_OPENERS = {
   add_nodes: (live, hostUid, uuid) => (live ? haRunResumed({ hostUid, uuid }) : openHaAddNodes(hostUid)),
-  restart: (live, hostUid, uuid) => (live ? haApplyRunResumed({ hostUid, uuid }) : openHaApplyConfig({ hostUid })),
+  restart: (live, hostUid, uuid) => (live ? haRestartRunResumed({ hostUid, uuid }) : openHaRestart({ hostUid })),
 };
 
 /**

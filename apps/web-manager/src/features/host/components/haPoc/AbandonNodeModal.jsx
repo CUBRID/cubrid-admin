@@ -4,7 +4,7 @@ import { Button } from '../../../../components/ds/foundation/Button';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 
 /**
- * POC (HA node add, HA settings apply): the undo without a node gone for good (abandon_nodes), agreed
+ * POC (HA node add, HA group restart): the undo without a node gone for good (abandon_nodes), agreed
  * first: nothing is undone on that node (CMS does not log in to it), and what is known to be left there
  * (`items`: the job's unrestored lines of that node; the full list comes with the result). `master`: the
  * node is the old master, so the undo does not start the group again.

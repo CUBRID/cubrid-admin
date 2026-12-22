@@ -21,7 +21,7 @@ const writeHint = (key, hint) => {
 };
 
 /**
- * POC (HA node add, HA settings apply): the run kept in this browser (`key` in localStorage:
+ * POC (HA node add, HA group restart): the run kept in this browser (`key` in localStorage:
  * { hostUid, uuid }), so that a reload, the app opened again, or another tab of it knows of a run that
  * may still go on. While one is kept and this tab does not watch it (`running` empty), it is locked
  * (`pending`) until CMS says it ended; it is dropped only then, or when the tab that ran it forgets it

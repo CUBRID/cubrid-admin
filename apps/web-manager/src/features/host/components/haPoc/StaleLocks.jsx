@@ -7,7 +7,7 @@ const cell = 'py-1 pr-6 align-top';
 const LOST_OWNER = 'owner_unreachable';
 
 /**
- * POC (HA node add, HA settings apply): the HA group lock other jobs left on nodes (the plan's
+ * POC (HA node add, HA group restart): the HA group lock other jobs left on nodes (the plan's
  * stale_locks: node, holder_host, uuid, task, status): of ended jobs, or of a job whose host does not
  * answer (status owner_unreachable). Each kind is taken over by the run only when agreed, with the
  * confirmation the plan asks for it (`required`: clear_stale_locks, take_over_lost_owner).

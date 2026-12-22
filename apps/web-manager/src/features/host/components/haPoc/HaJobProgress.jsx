@@ -17,7 +17,7 @@ import OldRecords, { OldRecordsRemoved } from './OldRecords';
 import BusyOwner from './BusyOwner';
 import ReplicationChecks from './ReplicationChecks';
 
-// The job's task: node add by default; the HA settings apply passes its own.
+// The job's task: node add by default; the HA group restart passes its own.
 const ADD_NODES_API = { status: hostApi.haAddNodesStatus, cancel: hostApi.haAddNodesCancel, rollback: hostApi.haAddNodesRollback, forceUnlock: hostApi.haAddNodesForceUnlock, forceUnlockLine: hostApi.haAddNodesForceUnlockLine };
 // The job stopped over what an earlier node of the same name left (its list is shown with the failure).
 const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_needed', 'dba_login_failed', 'old_records_in_use', 'old_records_failed', 'no_pty_tool']);
@@ -29,11 +29,10 @@ const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_
  * again). `promoting`: a single server's promotion is part of the run.
  * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY). `api`: { status, cancel, rollback, forceUnlock }
  * of the job's task. `stalledNote`: what the undo of a stalled full restart does, when not the node add's.
- * `pendingTitle`, `pendingNote`: the box of the restarts left (restart_pending), when not the node add's.
  */
 export default function HaJobProgress({
   hostUid, job, setJob, L, W, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
-  recovery = POC_RECOVERY, api = ADD_NODES_API, stalledNote, pendingTitle, pendingNote,
+  recovery = POC_RECOVERY, api = ADD_NODES_API, stalledNote,
 }) {
   const [cleanup, setCleanup] = useState(null);
   const [relogOpen, setRelogOpen] = useState(false);
@@ -629,8 +628,8 @@ export default function HaJobProgress({
       )}
       {restartPending.length > 0 && (
         <div className="flex flex-col gap-1 text-13 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-job-restart-pending">
-          <Typography variant="label">{pendingTitle ?? L.restartPendingTitle}</Typography>
-          <span className="text-amber-700 dark:text-amber-300">{pendingNote ?? L.restartPendingNote}</span>
+          <Typography variant="label">{L.restartPendingTitle}</Typography>
+          <span className="text-amber-700 dark:text-amber-300">{L.restartPendingNote}</span>
           {restartPending.map((r) => (
             <span key={r.host} data-testid={`ha-job-restart-pending-${r.host}`}>
               <b className="font-mono">{r.host}</b>: {(Array.isArray(r.reasons) ? r.reasons : []).map((code) => L.restartReason[code] ?? code).join(', ')}

@@ -2,7 +2,7 @@ import React from 'react';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 
 /**
- * POC (HA node add, HA settings apply): the run's automatic undo (auto_rollback), off by default, offered
+ * POC (HA node add, HA group restart): the run's automatic undo (auto_rollback), off by default, offered
  * when the plan says CMS has it (`info`: plan.auto_rollback {supported, rollback_restarts_group,
  * rollback_effect, not_undone[{code, why}]}). When on: what an undo stops (a second interruption of the
  * group first), and the failures that are not undone by themselves, with CMS's reason.

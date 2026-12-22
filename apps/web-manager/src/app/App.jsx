@@ -23,7 +23,7 @@ import VolumeCategoryMonitor from '../features/database/components/VolumeCategor
 import CubridConfigEditor from '../features/server/components/CubridConfigEditor';
 import BrokerConfigEditor from '../features/server/components/BrokerConfigEditor';
 import HaAddNodesModal from '../features/host/components/haPoc/HaAddNodesModal';
-import HaApplyConfigModal from '../features/host/components/haApply/HaApplyConfigModal';
+import HaRestartModal from '../features/host/components/haRestart/HaRestartModal';
 import { SplitPane } from '../components/ds/layout/SplitPane';
 import UnloadDatabaseModal from '../features/database/components/UnloadDatabaseModal';
 import LoadDatabaseModal from '../features/database/components/LoadDatabaseModal';
@@ -482,7 +482,7 @@ function DashboardLayout() {
         <ServerVersionModal />
         <ImportExportHostModal />
         <HaAddNodesModal />
-        <HaApplyConfigModal />
+        <HaRestartModal />
         <ReconnectHostModal />
 
         <UnloadDatabaseModal />

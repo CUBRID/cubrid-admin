@@ -4,11 +4,11 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { STATE_STYLE, rollbackNotStarted } from './haPocShared';
 
 /**
- * POC (HA node add, HA settings apply): this host's runs that still go on or hold the HA lock until they
+ * POC (HA node add, HA group restart): this host's runs that still go on or hold the HA lock until they
  * are undone: { record, status, task? } each (CMS's held jobs, with NCA's record of the run when there is
  * one: record.noRecord when not, so its undo cannot be asked from here), opened with `onOpen(item)` when
  * `canOpen(item)`. `nodesOf(record)`: the nodes named per run (the new ones for a node add, the others for
- * a settings apply). A rollback that did not start is said so. `title`, `note`, `openLabel`: for another list of
+ * a group restart). A rollback that did not start is said so. `title`, `note`, `openLabel`: for another list of
  * jobs (the recently ended ones).
  */
 export default function UnfinishedJobs({

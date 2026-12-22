@@ -4,7 +4,7 @@ import { Button } from '../../../../components/ds/foundation/Button';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 
 /**
- * POC (HA node add, HA settings apply): the HA lock of a stopped job let go by force (CMS force_unlock), agreed
+ * POC (HA node add, HA group restart): the HA lock of a stopped job let go by force (CMS force_unlock), agreed
  * first: HA is started by hand after it; nothing of the job is undone; only this host's lock lines go.
  */
 export default function ForceUnlockModal({ L, lines = [], onCancel, onConfirm }) {

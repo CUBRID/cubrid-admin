@@ -1,5 +1,5 @@
-// POC (HA node add, HA settings apply): while a run goes on, the app may read but not change
-// anything on any host (the run restarts servers and rewrites HA settings on
+// POC (HA node add, HA group restart): while a run goes on, the app may read but not change
+// anything on any host (the run restarts servers, and the node add rewrites HA settings, on
 // nodes the app cannot map to its hosts). apiClient refuses the requests that
 // change something; reads go through. Most reads are GET; the few POST reads
 // are listed here, so a request not listed is refused (a new route is
@@ -8,7 +8,7 @@
 import { CM as CM_EN } from '../constants/cmLabels';
 import { CM_KO } from '../constants/cmLabels.ko';
 
-// The running job of each kind (addNodes, applyConfig): { hostUid, uuid } or none. Both restart servers, so
+// The running job of each kind (addNodes, restart): { hostUid, uuid } or none. Both restart servers, so
 // either one locks; each window sets and clears only its own.
 const locks = {};
 const active = () => Object.values(locks).filter(Boolean);
@@ -58,11 +58,11 @@ const ALLOWED_WHILE_RUNNING = [
   new RegExp(`^${HOST}/cms-config/stat-dump/${HOST}/watcher/(start|stop)$`),
   // Reading runs (not a second start).
   new RegExp(`^${HOST}/ha/add-nodes/(check-connection|jobs|held|status)$`),
-  new RegExp(`^${HOST}/ha/apply-config/(jobs|status)$`),
+  new RegExp(`^${HOST}/ha/restart/(jobs|status)$`),
 ];
 
 // What the run itself may do to its own job (on its host, with its uuid): stop it, undo it, clean up after it, let go of its lock.
-const RUN_OWN = /^([^/]+)\/ha\/(?:add-nodes|apply-config)\/(cancel|rollback|cleanup|force-unlock)$/;
+const RUN_OWN = /^([^/]+)\/ha\/(?:add-nodes|restart)\/(cancel|rollback|cleanup|force-unlock)$/;
 
 const pathOf = (url) => (url || '')
   .replace(/^https?:\/\/[^/]+/i, '')

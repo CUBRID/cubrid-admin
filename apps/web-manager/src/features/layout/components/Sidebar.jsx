@@ -112,6 +112,7 @@ import { useHostConnectionStatus } from '../../host/useHostConnectionStatus';
 import EditCMSUserModal from '../../host/components/EditCMSUserModal';
 import { openCreateGroupModal, openDeleteGroupModal, openRenameGroupModal, openAddHostModal, openManageGroupMembersModal } from '../../host/hostSlice';
 import { openHaAddNodes } from '../../host/haAddNodesSlice';
+import { openHaRestart } from '../../host/haRestartSlice';
 import { getUnauthorizedHostUids, UNGROUPED_GROUP_ID, HOST_DRAG_MIME, orderedGroupEntries } from '../../host/hostGroupUtils';
 import { useHostActivation } from '../../host/useHostActivation';
 import { useRefillNavigatorLists } from '../sidebar/useRefillNavigatorLists';
@@ -1451,6 +1452,18 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
               const hostUid = contextMenu.hostUid;
               setContextMenu(null);
               dispatch(openHaAddNodes(hostUid));
+            }}
+          />
+          {/* POC (HA group restart): every node of the host's HA group stops, then starts again from the old Master. */}
+          <MenuItem
+            icon="restart_alt"
+            label={CM.haRestart.menu}
+            disabled={!authorizedHosts.includes(contextMenu.hostUid)}
+            title={hostOffReason(contextMenu.hostUid)}
+            onClick={() => {
+              const hostUid = contextMenu.hostUid;
+              setContextMenu(null);
+              dispatch(openHaRestart({ hostUid }));
             }}
           />
         </ContextMenuWrapper>

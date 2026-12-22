@@ -11,10 +11,8 @@ const list = (names, none = '-') => (Array.isArray(names) && names.length ? name
  * in a running group: why, the stop and start order and what restarts on each node. The job does it once
  * the user agrees: the new nodes' first log copy needs the master to have read the new names, so it cannot
  * be left for later (CMS refuses restart_later and start_ha=no then: restart_needed_for_names).
- * `note`, `startNote(master)`: why it restarts and the start order in words, when not for new host names (the HA
- * settings apply, which chooses now or later on its own and has no first log copy).
  */
-export default function FullRestartBox({ fullRestart, masterHost, W, L, agreed, onAgree, note, startNote }) {
+export default function FullRestartBox({ fullRestart, masterHost, W, L, agreed, onAgree }) {
   if (!fullRestart?.needed) return null;
   const master = masterHost || '-';
   const nodes = rowsOf(fullRestart.nodes);
@@ -22,7 +20,7 @@ export default function FullRestartBox({ fullRestart, masterHost, W, L, agreed, 
   return (
     <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-plan-full-restart">
       <Typography variant="h4">{W.fullRestartTitle}</Typography>
-      <span className="text-amber-700 dark:text-amber-300">{note ?? W.fullRestartNote}</span>
+      <span className="text-amber-700 dark:text-amber-300">{W.fullRestartNote}</span>
       {reasons.length > 0 && (
         <div className="flex flex-col gap-0.5" data-testid="ha-plan-full-restart-reasons">
           <span className="font-medium">{W.fullRestartReasons}</span>
@@ -33,11 +31,11 @@ export default function FullRestartBox({ fullRestart, masterHost, W, L, agreed, 
           ))}
         </div>
       )}
-      {!note && <span data-testid="ha-full-restart-in-job">{W.fullRestartInJob}</span>}
+      <span data-testid="ha-full-restart-in-job">{W.fullRestartInJob}</span>
       <span data-testid="ha-full-restart-stop">{W.fullRestartStopOrder(list(fullRestart.stop_order))}</span>
       <span className="text-slate-500">{W.fullRestartStopEach}</span>
       <span data-testid="ha-full-restart-start">{W.fullRestartStartOrder(list(fullRestart.start_order))}</span>
-      <span className="text-slate-500">{(startNote ?? W.fullRestartStartNote)(master)}</span>
+      <span className="text-slate-500">{W.fullRestartStartNote(master)}</span>
       {nodes.length > 0 && (
         <table className="w-fit border-collapse" data-testid="ha-full-restart-nodes">
           <thead>

@@ -748,7 +748,7 @@ it('lists the other nodes keeping the job\'s lock line in the force unlock windo
   expect(CM_KO.haSlavePoc.lineUnregistered).toBe('보내지 못함: NCA에 등록되지 않은 호스트');
 });
 
-it('removes the lines of a settings apply job through its own calls', async () => {
+it('removes the lines of a group restart job through its own calls', async () => {
   const api = { status: vi.fn(), cancel: vi.fn(), rollback: vi.fn(), forceUnlock: vi.fn().mockResolvedValue({ uuid: 'a5', job_status: 'force_unlocked', lock_removed: true }), forceUnlockLine: vi.fn().mockResolvedValue({ job_status: 'group_lock_line_removed', group_lock_removed: true }) };
   let job = { uuid: 'a5', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', lock_held: true, nodes: [{ host: 'hamaster', local: true }, { host: 'hasl1' }] };
   const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };

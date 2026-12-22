@@ -1,4 +1,5 @@
-// POC (HA settings apply): the keys a save changed, for ha_apply_config's changed_keys.
+// POC (HA settings): the keys a save of cubrid_ha.conf or databases.txt changed, kept for a notice after the save
+// that names them (not used yet).
 
 const lines = (text) => String(text ?? '').split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
 
