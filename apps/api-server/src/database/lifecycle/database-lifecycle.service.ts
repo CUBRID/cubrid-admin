@@ -44,7 +44,9 @@ import {
 } from '@type/cms-response';
 import {
   convertExvolArrayToCmsFormat,
+  flattenHanodelist,
   isHostHaModeOnFromCubridConf,
+  resolveCurrentNodeRole,
   getPerDbHaModeOffDbNames,
   mapWithConcurrency,
 } from '@util';
@@ -104,6 +106,21 @@ export type ServiceRestartResult = {
   /** Running before, stopped by the restart and not started again (not in the autostart list, or no server in `service=`). */
   leftStopped: string[];
 };
+
+/**
+ * What restartHaNode reports. `refused`: nothing was done; MASTER_NOT_AGREED when the node is the Master (or its
+ * role could not be read) and the failover was not agreed, NOT_HA_NODE when cubrid.conf has ha_mode off. Otherwise
+ * `stop` and `start` are the node-wide HA steps (one HA_NODE_STEP entry each, judged by the running list read after
+ * them); `start` is null when it was not sent, `stopNotFinished` saying why: HA databases still ran after the wait.
+ * `role` is the node's role read before, `roleAfter` after (null when it could not be read).
+ */
+export type HaNodeRestartResult =
+  | { refused: 'MASTER_NOT_AGREED' | 'NOT_HA_NODE'; role: string }
+  | { role: string; stop: BulkDatabaseActionResult; start: BulkDatabaseActionResult | null; stopNotFinished?: true; roleAfter: string | null };
+
+/** How long restartHaNode waits after its stop for the HA databases to be down, and how often it looks. */
+export const HA_NODE_STOP_WAIT_MS = 60_000;
+export const HA_NODE_STOP_POLL_MS = 2_000;
 
 /**
  * Name of the one result entry for a whole-service start or stop's HA step
@@ -1174,6 +1191,72 @@ export class DatabaseLifecycleService extends BaseService {
       }
       return { stopFailed, startFailed, skipped, leftStopped };
     });
+  }
+
+  /**
+   * Restart HA on one node: the node-wide `ha_stop` (`cubrid heartbeat stop`), a wait until none of its
+   * `ha_db_list` databases runs (HA_NODE_STOP_WAIT_MS at most, read every HA_NODE_STOP_POLL_MS), then the node-wide
+   * `ha_start`, each judged as runHaNodeAction does. cub_master is not restarted, so keys it reads only when it
+   * starts (HA_MASTER_START_KEYS) do not take effect. On the Master this is a failover: another node becomes Master
+   * and this one comes back as Slave; it is done only with `agreeMasterFailover`, the role being read now, not taken
+   * from the client. The start is not sent when the wait ends with HA databases still running. Refused while a job
+   * runs on the host or an HA job holds the node; the HA databases are held for the whole sequence.
+   */
+  @HandleCmsErrors()
+  async restartHaNode(userId: string, hostUid: string, agreeMasterFailover: boolean): Promise<HaNodeRestartResult> {
+    await this.assertNoActiveJob(userId, hostUid);
+    const role = await this.readHaRole(userId, hostUid);
+    const haNode = await this.databaseInfoService.getHaNodeState(userId, hostUid);
+    if (!haNode.haNode) return { refused: 'NOT_HA_NODE', role: role ?? 'unknown' };
+    if ((role === null || role === 'master') && !agreeMasterFailover) return { refused: 'MASTER_NOT_AGREED', role: role ?? 'unknown' };
+    // An HA job holding the node refuses the whole restart here (LockError), not only its stop.
+    await this.haService.haJobGate(userId, hostUid);
+    return this.holdingDatabases(userId, hostUid, [...haNode.haDbNames], 'restartHaNode', async () => {
+      const stop: BulkDatabaseActionResult = { succeeded: [], failed: [], skipped: [] };
+      await this.runHaNodeAction(userId, hostUid, haNode, 'stop', stop);
+      // The stop step failed (or was not sent, an HA job holding the node): nothing is started.
+      if (!stop.succeeded.includes(HA_NODE_STEP) && !(await this.haDatabasesDown(userId, hostUid, haNode.haDbNames))) {
+        return { role: role ?? 'unknown', stop, start: null, stopNotFinished: true as const, roleAfter: await this.readHaRole(userId, hostUid) };
+      }
+      const start: BulkDatabaseActionResult = { succeeded: [], failed: [], skipped: [] };
+      await this.runHaNodeAction(userId, hostUid, haNode, 'start', start);
+      return { role: role ?? 'unknown', stop, start, roleAfter: await this.readHaRole(userId, hostUid) };
+    });
+  }
+
+  /** The node's HA role from the heartbeat list (master, slave, replica, ...), or null when it can't be read. */
+  private async readHaRole(userId: string, hostUid: string): Promise<string | null> {
+    try {
+      const hb = await this.haService.heartbeatlistInternal(userId, hostUid, 'n');
+      const role = resolveCurrentNodeRole(hb?.currentnode, hb?.currentnodestate, flattenHanodelist(hb?.hanodelist)).toLowerCase();
+      return role || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Waits (HA_NODE_STOP_WAIT_MS at most) until none of `haDbNames` runs; false if some still run, or the list can't
+   * be read. Without the names (ha_db_list empty or unreadable) there is nothing to wait for: true.
+   */
+  private async haDatabasesDown(userId: string, hostUid: string, haDbNames: Set<string>): Promise<boolean> {
+    if (haDbNames.size === 0) return true;
+    const deadline = Date.now() + HA_NODE_STOP_WAIT_MS;
+    for (;;) {
+      try {
+        const running = await this.readActiveDbnames(userId, hostUid);
+        if (![...haDbNames].some((dbname) => running.has(dbname))) return true;
+      } catch {
+        // Read again until the deadline.
+      }
+      if (Date.now() >= deadline) return false;
+      await this.pause(HA_NODE_STOP_POLL_MS);
+    }
+  }
+
+  /** A pause between reads (replaced in tests). */
+  protected pause(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /**

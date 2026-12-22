@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { DatabaseLifecycleService, HA_NODE_STEP } from './database-lifecycle.service';
+import { DatabaseLifecycleService, HA_NODE_STEP, HA_NODE_STOP_POLL_MS, HA_NODE_STOP_WAIT_MS } from './database-lifecycle.service';
 import { busyDatabase } from './database-action-lock';
 import { HostService } from '@host';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
@@ -1049,6 +1049,100 @@ describe('DatabaseLifecycleService', () => {
         if (task === 'stopdb') running.delete(dbname as string);
         if (task === 'startdb') running.add(dbname as string);
         return { status: 'success', task } as any;
+      });
+    });
+
+    describe('restartHaNode', () => {
+      // The node's role the heartbeat list gives, or an error reading it.
+      let role: string | Error;
+      // How many running-list reads after the stop still show the HA databases.
+      let stillRunningReads: number;
+      beforeEach(() => {
+        role = 'slave';
+        stillRunningReads = 0;
+        running = new Set(['db1', 'hadb1', 'hadb2']);
+        jest.spyOn(service as any, 'pause').mockResolvedValue(undefined);
+        const send = cmsClient.postAuthenticated.getMockImplementation()!;
+        cmsClient.postAuthenticated.mockImplementation(async (url, body) => {
+          const { task } = body as { task: string };
+          if (task === 'heartbeatlist') {
+            if (role instanceof Error) throw role;
+            return { status: 'success', task, currentnode: 'nodeA', currentnodestate: role, hanodelist: [] } as any;
+          }
+          if (task === 'ha_stop' && stillRunningReads > 0) return { status: 'success', task } as any;
+          return send(url, body);
+        });
+        const startInfo = (databaseInfoService.startInfo as jest.Mock).getMockImplementation()!;
+        (databaseInfoService.startInfo as jest.Mock).mockImplementation(async (...args: unknown[]) => {
+          if (haTasks().some((c) => c.task === 'ha_stop') && stillRunningReads > 0 && --stillRunningReads === 0) {
+            ['hadb1', 'hadb2'].forEach((d) => running.delete(d));
+          }
+          return startInfo(...args);
+        });
+      });
+
+      it('on a Slave: stops HA on the node, then starts it, both without a dbname, and reports the role after', async () => {
+        const result = await service.restartHaNode(mockUserId, mockHostUid, false);
+
+        expect(haTasks().map((c) => c.task)).toEqual(['ha_stop', 'ha_start']);
+        haTasks().forEach((c) => expect(c).not.toHaveProperty('dbname'));
+        expect(result).toEqual({
+          role: 'slave',
+          stop: { succeeded: [HA_NODE_STEP], failed: [], skipped: [] },
+          start: { succeeded: [HA_NODE_STEP], failed: [], skipped: [] },
+          roleAfter: 'slave',
+        });
+        expect(calls().filter((c) => c.task === 'stopdb' || c.task === 'startdb')).toEqual([]);
+      });
+
+      it.each([['master'], [new Error('heartbeat not running')]])('on a Master (or an unread role: %s) does nothing without the failover agreed', async (r) => {
+        role = r;
+        const result = await service.restartHaNode(mockUserId, mockHostUid, false);
+        expect(result).toEqual({ refused: 'MASTER_NOT_AGREED', role: r instanceof Error ? 'unknown' : 'master' });
+        expect(haTasks()).toEqual([]);
+      });
+
+      it('on a Master with the failover agreed: restarts', async () => {
+        role = 'master';
+        const result = await service.restartHaNode(mockUserId, mockHostUid, true);
+        expect(haTasks().map((c) => c.task)).toEqual(['ha_stop', 'ha_start']);
+        expect(result).toMatchObject({ role: 'master', start: { succeeded: [HA_NODE_STEP] } });
+      });
+
+      it('does nothing on a host whose cubrid.conf has ha_mode off', async () => {
+        conf = ['[common]', 'ha_mode=off'];
+        const result = await service.restartHaNode(mockUserId, mockHostUid, true);
+        expect(result).toEqual({ refused: 'NOT_HA_NODE', role: 'slave' });
+        expect(haTasks()).toEqual([]);
+      });
+
+      it('waits for the HA databases to be down before the start', async () => {
+        stillRunningReads = 3;
+        const result = await service.restartHaNode(mockUserId, mockHostUid, false);
+        expect(haTasks().map((c) => c.task)).toEqual(['ha_stop', 'ha_start']);
+        expect(result).toMatchObject({ start: { succeeded: [HA_NODE_STEP] } });
+      });
+
+      it('does not start when the HA databases still run after the wait', async () => {
+        stillRunningReads = Number.MAX_SAFE_INTEGER;
+        // Each pause moves the clock on by one poll.
+        let now = 1_000_000;
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        const pause = jest.spyOn(service as any, 'pause').mockImplementation(async () => { now += HA_NODE_STOP_POLL_MS; });
+        try {
+          const result = await service.restartHaNode(mockUserId, mockHostUid, false);
+          expect(haTasks().map((c) => c.task)).toEqual(['ha_stop']);
+          expect(result).toMatchObject({ start: null, stopNotFinished: true, stop: { failed: [expect.objectContaining({ dbname: HA_NODE_STEP })] } });
+          expect(pause).toHaveBeenCalledTimes(HA_NODE_STOP_WAIT_MS / HA_NODE_STOP_POLL_MS);
+        } finally {
+          clock.mockRestore();
+        }
+      });
+
+      it('is refused whole while an HA job holds the node', async () => {
+        (service as any).haService.haJobGate.mockRejectedValue(new Error('HA job running'));
+        await expect(service.restartHaNode(mockUserId, mockHostUid, false)).rejects.toThrow();
+        expect(haTasks()).toEqual([]);
       });
     });
 
