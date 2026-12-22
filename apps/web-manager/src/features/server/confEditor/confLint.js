@@ -7,9 +7,10 @@ const SCHEMA_OF = { cubridconf: 'database', brokerconf: 'broker', cmconf: 'cm' }
  * Underlines for a conf text: the same check the server runs on save
  * (validateConfText — unknown keys, values out of range, a key twice in a
  * section, ...), only shown, never blocking the save. Each problem marks
- * its key on its line, or the whole line when it names no key.
+ * its key on its line, or the whole line when it names no key. Every problem
+ * is a warning: the file is saved with it, for the user to check.
  *
- * @returns {{ from: number, to: number, severity: 'error'|'warning', message: string }[]}
+ * @returns {{ from: number, to: number, severity: 'warning', message: string }[]}
  */
 export function confDiagnostics(CM, doc, kind, paramSchemas) {
   if (!paramSchemas) return [];
@@ -26,7 +27,7 @@ export function confDiagnostics(CM, doc, kind, paramSchemas) {
     return {
       from,
       to: Math.max(to, from),
-      severity: problem.severity === 'warning' ? 'warning' : 'error',
+      severity: 'warning',
       // The underline is on the line already; leave out the "Line N:" prefix.
       message: confProblemText({ ...problem, lineNo: undefined }, CM),
     };

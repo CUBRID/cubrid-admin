@@ -1623,6 +1623,7 @@ export const CM_KO = {
   brokerConfigRetrieveError: '브로커 설정을 가져올 수 없습니다.',
   configSaved: '설정 저장됨',
   confSavedUnverifiedMsg: '확인되지 않는 파라미터가 있습니다. 아래 줄의 이름과 값을 다시 확인하세요.',
+  paramWarningCount: (n) => `경고 ${n}개`,
   brokerConfigSaveSuccess: '브로커 설정을 저장했습니다.',
   saveConfigConfirmTitle: '설정 저장',
   brokerConfigSaveConfirmDesc: '이 변경 사항을 적용하려면 브로커를 재시작해야 합니다. 저장하시겠습니까?',

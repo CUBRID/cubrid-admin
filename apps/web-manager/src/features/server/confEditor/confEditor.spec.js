@@ -95,15 +95,15 @@ describe('confParams', () => {
 });
 
 describe('confDiagnostics', () => {
-  it('underlines what the server would refuse, on its key, in the UI language', () => {
+  it('underlines each problem as a warning, on its key, in the UI language', () => {
     // A key twice: the engine uses the last one, so only that one's value is checked.
     const text = '[common]\ncubrid_port_id=1523\nno_such_param=1\ncubrid_port_id=99999';
     const marks = confDiagnostics(KO, doc(text), 'cubridconf', schemas);
     const where = (m) => [doc(text).lineAt(m.from).number, text.slice(m.from, m.to), m.severity];
     expect(marks.map(where)).toEqual(expect.arrayContaining([
       [2, 'cubrid_port_id', 'warning'],
-      [3, 'no_such_param', 'error'],
-      [4, 'cubrid_port_id', 'error'],
+      [3, 'no_such_param', 'warning'],
+      [4, 'cubrid_port_id', 'warning'],
     ]));
     // On the line already, so without the "N번째 줄: " prefix of the save dialog.
     expect(marks.every((m) => !/^\d+번째 줄: /.test(m.message))).toBe(true);
