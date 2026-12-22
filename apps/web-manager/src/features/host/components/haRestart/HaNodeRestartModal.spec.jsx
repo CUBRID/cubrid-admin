@@ -76,6 +76,7 @@ it.each([['master', N.masterWarn], [null, N.unknownWarn]])('role %s: the failove
   await click(q('ha-node-restart-run'));
   expect(mocks.restart).toHaveBeenCalledWith('h1', true);
   expect(q('ha-node-restart-done')).not.toBeNull();
+  expect(q('ha-node-restart-role').textContent).toBe(N.role('Slave'));
 });
 
 it('asks for the agreement when the node became the Master after the window opened', async () => {

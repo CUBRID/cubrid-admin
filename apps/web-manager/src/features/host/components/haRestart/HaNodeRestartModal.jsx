@@ -60,6 +60,8 @@ function NodeRestartWindow({ hostUid }) {
         setRole(res.role === 'unknown' ? null : res.role);
         setAgreed(false);
       }
+      // The role read after the restart (a Master comes back as Slave).
+      else if (res && !res.refused && res.roleAfter) setRole(res.roleAfter);
       setResult(res);
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || String(err));
