@@ -7,7 +7,7 @@ import { LockError } from '@error/lock/lock-error';
 import { HaJobNode, HaJobRegistry } from './ha-job-registry';
 import { HaGroupGuard, HaJobKind, holdsLock, kindOfJob } from './ha-group-guard';
 import { Injectable } from '@nestjs/common';
-import { HaAddNodesCleanupDto, HaAddNodesDto, HaApplyConfigDto, HaApplyConfigRollbackDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
+import { HaAddNodesCleanupDto, HaAddNodesDto, HaRestartDto, HaRestartRollbackDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
 import {
   HaReloadCmsRequest,
   HaStartDatabaseCmsRequest,
@@ -625,35 +625,27 @@ export class HaService extends BaseService {
   }
 
   /**
-   * POC: applies the HA settings saved on a running group (CMS ha_apply_config, the same job form as
-   * ha_add_nodes): `plan` says what each changed key needs, `run` does it. The restart confirmations go only
-   * with run; restart_later (apply nothing, leave the restarts) too.
+   * POC (HA restart): plans or runs the full restart of the HA group (CMS ha_task, job restart, scope group). `plan`
+   * checks every node (checks, node_checks) and changes nothing; `run` stops every node, starts the old Master first
+   * and then the others, and checks the replication. Nothing of the settings is written: what the user saved is read
+   * by the restart. The full stop is agreed with run (confirm_full_restart).
    */
-  @HandleCmsErrors()
-  async applyConfig(userId: string, hostUid: string, request: HaApplyConfigDto) {
+  async restartGroup(userId: string, hostUid: string, request: HaRestartDto) {
     const run = request.action === 'run';
     const yes = (on?: boolean) => (run && on ? 'yes' : undefined);
-    const num = (n?: number) => (n === undefined ? undefined : String(n));
     // Another job on this group (this host, or one of these nodes) first: refused as data, with that job.
     const nodeNames = request.existingNodes.map((n) => n.host);
     const busy = await this.groupGuard.check(userId, hostUid, nodeNames, (u, h, id, kind) => this.jobState(u, h, id, kind));
     if (busy) return busy;
-    const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
-      action: request.action,
+    const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest(request.action, {
+      job: CMS_JOB.restart,
+      scope: 'group',
       existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
-      db_names: request.dbNames?.length ? request.dbNames.join(',') : undefined,
-      changed_keys: request.changedKeys?.length ? request.changedKeys.map((k) => ({ host: k.host, file: k.file, key: k.key })) : undefined,
-      master_active_idle_sec: num(request.masterActiveIdleSec),
-      repl_verify_sec: num(request.replVerifySec),
-      confirm_node_restart: yes(request.confirmNodeRestart),
+      repl_verify_sec: request.replVerifySec === undefined ? undefined : String(request.replVerifySec),
       confirm_full_restart: yes(request.confirmFullRestart),
-      // Later goes with the plan too, so that its order is the run's (nothing restarts, the restarts are recorded).
-      restart_later: request.restartLater ? 'yes' : undefined,
       clear_stale_locks: yes(request.clearStaleLocks),
       take_over_lost_owner: yes(request.takeOverLostOwner),
       auto_rollback: request.autoRollback ? 'yes' : 'no',
-      // The run held to the plan the user saw: refused (plan_changed) when the nodes to restart differ now.
-      plan_uuid: run && request.planUuid ? request.planUuid : undefined,
     })));
     if ((res as { busy?: unknown })?.busy) return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, true);
     // A run is kept (without passwords) so it can be found again after the browser closed, apart from node add runs.
@@ -665,48 +657,48 @@ export class HaService extends BaseService {
         startedAt: new Date().toISOString(),
         newNodes: [],
         existingNodes: request.existingNodes.map((n) => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint, ...(n.ip ? { ip: n.ip } : {}) })),
-      }, 'apply-config');
-      this.groupGuard.started(userId, hostUid, 'apply-config', uuid, nodeNames);
+      }, 'restart');
+      this.groupGuard.started(userId, hostUid, 'restart', uuid, nodeNames);
     }
     return res;
   }
 
-  /** POC: the HA settings apply runs started on this host (newest first), with the nodes' logins but no password. */
-  async applyConfigJobs(userId: string, hostUid: string) {
-    return this.jobRegistry.list(userId, hostUid, 'apply-config');
+  /** POC: the HA restart runs started on this host (newest first), with the nodes' logins but no password. */
+  async restartJobs(userId: string, hostUid: string) {
+    return this.jobRegistry.list(userId, hostUid, 'restart');
   }
 
-  /** POC: an apply job's state, its steps, the plan and the log after `offset` (ha_apply_config, action status). */
+  /** POC: a restart job's state, its steps, its checks and the log after `offset` (ha_task, action status). */
   @HandleCmsErrors()
-  async applyConfigStatus(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    const res = await this.withJobGone(userId, hostUid, request.uuid, 'apply-config', () => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
-      action: 'status',
+  async restartStatus(userId: string, hostUid: string, request: HaAddNodesJobDto) {
+    const res = await this.withJobGone(userId, hostUid, request.uuid, 'restart', () => this.pocCall(userId, hostUid, this.taskRequest('status', {
       uuid: request.uuid,
       offset: String(request.offset ?? 0),
     })));
     return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, false);
   }
 
-  /** POC: cancels the running apply job (ha_apply_config, action cancel). */
+  /** POC: cancels the running restart job (ha_task, action cancel). */
   @HandleCmsErrors()
-  async cancelApplyConfig(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    return this.withJobGone(userId, hostUid, request.uuid, 'apply-config', () => this.withRefusal(['job_not_running', 'cancel_failed'], () => (
-      this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, { action: 'cancel', uuid: request.uuid }))
+  async cancelRestart(userId: string, hostUid: string, request: HaAddNodesJobDto) {
+    return this.withJobGone(userId, hostUid, request.uuid, 'restart', () => this.withRefusal(['job_not_running', 'cancel_failed'], () => (
+      this.pocCall(userId, hostUid, this.taskRequest('cancel', { uuid: request.uuid }))
     )));
   }
 
-  /** POC: undoes what a stopped apply job changed (ha_apply_config, action rollback, same uuid). */
+  /**
+   * POC: undoes a stopped restart job (ha_task, action rollback, same uuid): the nodes it stopped are started again,
+   * the old Master first. No file is changed. Needs the other nodes' logins again.
+   */
   @HandleCmsErrors()
-  async rollbackApplyConfig(userId: string, hostUid: string, request: HaApplyConfigRollbackDto) {
-    return this.withJobGone(userId, hostUid, request.uuid, 'apply-config', () => this.withRefusal(['abandon_node_alive', 'abandon_node_unchecked'], () => (
-      this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
-        action: 'rollback',
+  async rollbackRestart(userId: string, hostUid: string, request: HaRestartRollbackDto) {
+    return this.withJobGone(userId, hostUid, request.uuid, 'restart', () => this.withRefusal(['abandon_node_alive', 'abandon_node_unchecked'], () => (
+      this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest('rollback', {
         uuid: request.uuid,
         existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
         abandon_nodes: request.abandonNodes?.length ? request.abandonNodes : undefined,
         // Agreed again for each undo: CMS does not keep the run's agreement for it.
         take_over_lost_owner: request.takeOverLostOwner ? 'yes' : undefined,
-        overwrite_changed: request.overwriteChanged ? 'yes' : undefined,
         confirm_abandon_unchecked: request.confirmAbandonUnchecked ? 'yes' : undefined,
       })))
     )));

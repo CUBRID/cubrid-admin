@@ -1,7 +1,7 @@
 import { Body, Controller, Logger, Param, Post, Request } from '@nestjs/common';
 import { HeartbeatListClientResponse } from '@api-interfaces';
 import { HaReloadCmsResponse } from '@type/cms-response';
-import { HaAddNodesCleanupDto, HaAddNodesDto, HaApplyConfigDto, HaApplyConfigRollbackDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaSshCheckDto, HeartbeatListDto } from '@type/index';
+import { HaAddNodesCleanupDto, HaAddNodesDto, HaRestartDto, HaRestartRollbackDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaSshCheckDto, HeartbeatListDto } from '@type/index';
 import { HaService } from './ha.service';
 import { LogAction, SkipActionLog } from '@api-log/log-action.decorator';
 
@@ -166,86 +166,85 @@ export class HaController {
   }
 
   /**
-   * POC (HA settings apply): plan or run the apply of the saved HA settings.
+   * POC (HA restart): plan or run the full restart of the HA group.
    *
-   * @route POST /:hostUid/ha/apply-config/start
+   * @route POST /:hostUid/ha/restart/start
    */
-  @LogAction('ha.apply_config')
-  @Post('apply-config/start')
-  async applyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaApplyConfigDto) {
-    this.logger.log(`HA settings apply POC: ${body.action} on host ${hostUid}`);
-    return await this.haService.applyConfig(req.user.sub, hostUid, body);
+  @LogAction('ha.restart')
+  @Post('restart/start')
+  async restartGroup(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaRestartDto) {
+    this.logger.log(`HA restart POC: ${body.action} on host ${hostUid}`);
+    return await this.haService.restartGroup(req.user.sub, hostUid, body);
   }
 
   /**
-   * POC: the HA settings apply runs started on this host.
+   * POC: the HA restart runs started on this host.
    *
-   * @route POST /:hostUid/ha/apply-config/jobs
-   */
-  @SkipActionLog()
-  @Post('apply-config/jobs')
-  async applyConfigJobs(@Request() req, @Param('hostUid') hostUid: string) {
-    return await this.haService.applyConfigJobs(req.user.sub, hostUid);
-  }
-
-  /**
-   * POC: an apply job's state, steps, plan and log.
-   *
-   * @route POST /:hostUid/ha/apply-config/status
+   * @route POST /:hostUid/ha/restart/jobs
    */
   @SkipActionLog()
-  @Post('apply-config/status')
-  async applyConfigStatus(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    return await this.haService.applyConfigStatus(req.user.sub, hostUid, body);
+  @Post('restart/jobs')
+  async restartJobs(@Request() req, @Param('hostUid') hostUid: string) {
+    return await this.haService.restartJobs(req.user.sub, hostUid);
   }
 
   /**
-   * POC: lets go of the HA lock of a stopped apply job whose undo cannot finish, after HA was brought back by hand
-   * (nothing of the job is undone).
+   * POC: a restart job's state, steps, checks and log.
    *
-   * @route POST /:hostUid/ha/apply-config/force-unlock
+   * @route POST /:hostUid/ha/restart/status
+   */
+  @SkipActionLog()
+  @Post('restart/status')
+  async restartStatus(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
+    return await this.haService.restartStatus(req.user.sub, hostUid, body);
+  }
+
+  /**
+   * POC: lets go of the HA lock of a stopped restart job whose undo cannot finish, after HA was brought back by hand.
+   *
+   * @route POST /:hostUid/ha/restart/force-unlock
    */
   @LogAction('ha.force_unlock')
-  @Post('apply-config/force-unlock')
-  async forceUnlockApplyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA settings apply POC: force unlock on host ${hostUid}`);
-    return await this.haService.forceUnlock(req.user.sub, hostUid, body, 'apply-config');
+  @Post('restart/force-unlock')
+  async forceUnlockRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
+    this.logger.log(`HA restart POC: force unlock on host ${hostUid}`);
+    return await this.haService.forceUnlock(req.user.sub, hostUid, body, 'restart');
   }
 
   /**
-   * POC: removes a settings apply job's HA group lock line from this node (another node of the job), after the job
-   * was let go by force on its host.
+   * POC: removes a restart job's HA group lock line from this node (another node of the job), after the job was let
+   * go by force on its host.
    *
-   * @route POST /:hostUid/ha/apply-config/force-unlock-line
+   * @route POST /:hostUid/ha/restart/force-unlock-line
    */
   @LogAction('ha.force_unlock_line')
-  @Post('apply-config/force-unlock-line')
-  async forceUnlockLineApplyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA settings apply POC: force unlock line on host ${hostUid}`);
-    return await this.haService.forceUnlockLine(req.user.sub, hostUid, body, 'apply-config');
+  @Post('restart/force-unlock-line')
+  async forceUnlockLineRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
+    this.logger.log(`HA restart POC: force unlock line on host ${hostUid}`);
+    return await this.haService.forceUnlockLine(req.user.sub, hostUid, body, 'restart');
   }
 
   /**
-   * POC: cancels the running apply job.
+   * POC: cancels the running restart job.
    *
-   * @route POST /:hostUid/ha/apply-config/cancel
+   * @route POST /:hostUid/ha/restart/cancel
    */
-  @LogAction('ha.cancel_apply_config')
-  @Post('apply-config/cancel')
-  async cancelApplyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA settings apply POC: cancel on host ${hostUid}`);
-    return await this.haService.cancelApplyConfig(req.user.sub, hostUid, body);
+  @LogAction('ha.cancel_restart')
+  @Post('restart/cancel')
+  async cancelRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
+    this.logger.log(`HA restart POC: cancel on host ${hostUid}`);
+    return await this.haService.cancelRestart(req.user.sub, hostUid, body);
   }
 
   /**
-   * POC: undoes what a stopped apply job changed.
+   * POC: starts again the nodes a stopped restart job stopped.
    *
-   * @route POST /:hostUid/ha/apply-config/rollback
+   * @route POST /:hostUid/ha/restart/rollback
    */
-  @LogAction('ha.rollback_apply_config')
-  @Post('apply-config/rollback')
-  async rollbackApplyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaApplyConfigRollbackDto) {
-    this.logger.log(`HA settings apply POC: rollback on host ${hostUid}`);
-    return await this.haService.rollbackApplyConfig(req.user.sub, hostUid, body);
+  @LogAction('ha.rollback_restart')
+  @Post('restart/rollback')
+  async rollbackRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaRestartRollbackDto) {
+    this.logger.log(`HA restart POC: rollback on host ${hostUid}`);
+    return await this.haService.rollbackRestart(req.user.sub, hostUid, body);
   }
 }
