@@ -55,6 +55,7 @@ beforeEach(() => {
     }, action) => {
       if (action.type === 'status') return { ...current, lastStatus: action.payload };
       if (action.type === 'haRestart/openHaRestart') return { ...current, lastRestart: action.payload };
+      if (action.type === 'haRestart/openHaNodeRestart') return { ...current, lastRestart: { node: action.payload } };
       return current;
     },
   });
@@ -367,4 +368,20 @@ describe('cubrid_ha.conf compared with the other HA nodes', () => {
     expect(hostApi.getHostConfig).toHaveBeenCalledTimes(1);
     expect(q('ha-common-compare')).toBeNull();
   });
+});
+
+it('offers the restart of this node only when every changed key takes effect with it', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on\nha_copy_sync_mode=async'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_sync_mode=sync');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-node-restart-btn').textContent).toBe(CM.haSaved.nodeButton);
+  await act(async () => q('ha-saved-node-restart-btn').click());
+  expect(store.getState().lastRestart).toEqual({ node: { hostUid: 'host' } });
+
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_sync_mode=sync\nha_port_id=59902');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-node-restart-btn')).toBeNull();
 });

@@ -5,7 +5,8 @@ import { createSlice } from '@reduxjs/toolkit';
 // app opened).
 // running: { hostUid, uuid } while its run (or its undo) goes on; changes are refused meanwhile.
 // minimized: the window put aside during the run (a bar at the bottom brings it back).
-const initialState = { session: null, running: null, minimized: false, seq: 0 };
+// nodeHostUid: the host whose one-node HA restart window is open (HaNodeRestartModal), or null.
+const initialState = { session: null, running: null, minimized: false, seq: 0, nodeHostUid: null };
 
 const haRestartSlice = createSlice({
   name: 'haRestart',
@@ -34,6 +35,12 @@ const haRestartSlice = createSlice({
       state.session = { hostUid, seq: state.seq, resumeUuid: uuid };
       state.minimized = false;
     },
+    openHaNodeRestart(state, action) {
+      state.nodeHostUid = action.payload.hostUid;
+    },
+    closeHaNodeRestart(state) {
+      state.nodeHostUid = null;
+    },
     haRestartRunChanged(state, action) {
       state.running = action.payload ? { hostUid: action.payload.hostUid, uuid: action.payload.uuid } : null;
       if (!state.running) state.minimized = false;
@@ -41,5 +48,5 @@ const haRestartSlice = createSlice({
   },
 });
 
-export const { openHaRestart, closeHaRestart, minimizeHaRestart, haRestartRunResumed, haRestartRunChanged } = haRestartSlice.actions;
+export const { openHaRestart, closeHaRestart, minimizeHaRestart, haRestartRunResumed, haRestartRunChanged, openHaNodeRestart, closeHaNodeRestart } = haRestartSlice.actions;
 export default haRestartSlice.reducer;

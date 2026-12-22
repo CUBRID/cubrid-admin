@@ -112,7 +112,7 @@ import { useHostConnectionStatus } from '../../host/useHostConnectionStatus';
 import EditCMSUserModal from '../../host/components/EditCMSUserModal';
 import { openCreateGroupModal, openDeleteGroupModal, openRenameGroupModal, openAddHostModal, openManageGroupMembersModal } from '../../host/hostSlice';
 import { openHaAddNodes } from '../../host/haAddNodesSlice';
-import { openHaRestart } from '../../host/haRestartSlice';
+import { openHaNodeRestart, openHaRestart } from '../../host/haRestartSlice';
 import { getUnauthorizedHostUids, UNGROUPED_GROUP_ID, HOST_DRAG_MIME, orderedGroupEntries } from '../../host/hostGroupUtils';
 import { useHostActivation } from '../../host/useHostActivation';
 import { useRefillNavigatorLists } from '../sidebar/useRefillNavigatorLists';
@@ -1464,6 +1464,18 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
               const hostUid = contextMenu.hostUid;
               setContextMenu(null);
               dispatch(openHaRestart({ hostUid }));
+            }}
+          />
+          {/* HA on this one node: heartbeat stop and start (the Master only with the failover agreed). */}
+          <MenuItem
+            icon="restart_alt"
+            label={CM.haNodeRestart.menu}
+            disabled={!authorizedHosts.includes(contextMenu.hostUid) || !haInfo?.[contextMenu.hostUid]?.isHA}
+            title={hostOffReason(contextMenu.hostUid)}
+            onClick={() => {
+              const hostUid = contextMenu.hostUid;
+              setContextMenu(null);
+              dispatch(openHaNodeRestart({ hostUid }));
             }}
           />
         </ContextMenuWrapper>

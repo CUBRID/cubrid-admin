@@ -24,6 +24,7 @@ import CubridConfigEditor from '../features/server/components/CubridConfigEditor
 import BrokerConfigEditor from '../features/server/components/BrokerConfigEditor';
 import HaAddNodesModal from '../features/host/components/haPoc/HaAddNodesModal';
 import HaRestartModal from '../features/host/components/haRestart/HaRestartModal';
+import HaNodeRestartModal from '../features/host/components/haRestart/HaNodeRestartModal';
 import { SplitPane } from '../components/ds/layout/SplitPane';
 import UnloadDatabaseModal from '../features/database/components/UnloadDatabaseModal';
 import LoadDatabaseModal from '../features/database/components/LoadDatabaseModal';
@@ -483,6 +484,7 @@ function DashboardLayout() {
         <ImportExportHostModal />
         <HaAddNodesModal />
         <HaRestartModal />
+        <HaNodeRestartModal />
         <ReconnectHostModal />
 
         <UnloadDatabaseModal />

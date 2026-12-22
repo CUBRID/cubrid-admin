@@ -7,7 +7,7 @@ import { Icon } from '../../../components/ds/foundation/Icon';
 import { Spinner } from '../../../components/ds/foundation/Spinner';
 import { StatusBadge } from '../../../components/ds/foundation/StatusBadge';
 import { PageToolbar } from '../../../components/ds/layout/PageToolbar';
-import { openHaRestart } from '../../host/haRestartSlice';
+import { openHaNodeRestart, openHaRestart } from '../../host/haRestartSlice';
 import { useCM } from '../../../constants/useCM';
 import { createSingleFlight } from '../../../infrastructure/utils/singleFlight';
 import { confSaveProblems, confSaveWarnings, isConfChangedSinceLoaded, isConfSaveAdminRequired } from '../confSaveProblems';
@@ -296,6 +296,8 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       <HaSavedNotice
         changes={haSaved}
         onGroupRestart={() => dispatch(openHaRestart({ hostUid }))}
+        // Only when every changed key takes effect with a restart of this node.
+        onNodeRestart={haSaved && haSaved.group.length === 0 && haSaved.groupOnly.length === 0 ? () => dispatch(openHaNodeRestart({ hostUid })) : undefined}
         onClose={() => setHaSaved(null)}
       />
 
