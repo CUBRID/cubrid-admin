@@ -140,7 +140,7 @@ it('undoes again with the lost host\'s takeover agreed after CMS refused the und
 
 it('offers the undo again a moment later when another job holds the lock, refused at once or by the undo job', async () => {
   mocks.rollback.mockReset();
-  const owner = { host: 'nodeB', uuid: 'o1', task: 'ha_apply_config', status: 'running' };
+  const owner = { host: 'nodeB', uuid: 'o1', task: 'ha_task', job: 'restart', status: 'running' };
   mocks.rollback.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held by o1 (port 8001 accepts connections)', lock_owner: owner });
   mocks.rollback.mockResolvedValueOnce({ uuid: 'u1', job_status: 'running' });
   let job = { uuid: 'u1', action: 'run', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
@@ -190,8 +190,8 @@ it('says a rollback that did not start, keeps the job as it was, and offers the 
   // CMS's own fields (c4919ac): the reason alone, and the job that refused it to open (not the job's own lock owner).
   const hosted = configureStore({ reducer: { host: () => ({ hosts: [{ uid: 'h3', alias: 'apply-host' }] }), user: () => ({ preferences: { uiLocale: 'en' } }) } });
   const refused = {
-    ...job, rollback_not_started_message: 'nodeC holds it', lock_owner: { host: 'self', uuid: 'own', task: 'ha_add_nodes', hostUid: 'h3' },
-    rollback_lock_owner: { host: 'nodeC', uuid: 'j3', task: 'ha_add_nodes', status: 'running', hostUid: 'h3' },
+    ...job, rollback_not_started_message: 'nodeC holds it', lock_owner: { host: 'self', uuid: 'own', task: 'ha_task', job: 'add_nodes', hostUid: 'h3' },
+    rollback_lock_owner: { host: 'nodeC', uuid: 'j3', task: 'ha_task', job: 'add_nodes', status: 'running', hostUid: 'h3' },
   };
   await act(async () => root.render(<Provider store={hosted}><HaJobProgress hostUid="h1" setJob={setJob} L={CM.haSlavePoc} W={CM.haAddSlave} causes={CM.haAddSlave.sshCauses} rollbackNodes={nodes} job={refused} /></Provider>));
   const box = container.querySelector('[data-testid="ha-job-busy"]');

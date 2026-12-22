@@ -13,7 +13,7 @@ describe('HaGroupGuard', () => {
     guard.started('u1', 'hA', 'add-nodes', 'r1', ['nodeS']);
     const statusOf = jest.fn().mockResolvedValue({ job_status: 'running', nodes: [{ host: 'nodeM' }, { host: 'nodeS' }] });
     expect(await guard.check('u2', 'hA', [], statusOf)).toMatchObject({
-      busy: true, error: 'busy', lock_owner: { hostUid: 'hA', uuid: 'r1', task: 'ha_add_nodes', status: 'running' },
+      busy: true, error: 'busy', lock_owner: { hostUid: 'hA', uuid: 'r1', task: 'ha_task', job: 'add_nodes', status: 'running' },
     });
     expect(statusOf).toHaveBeenCalledWith('u1', 'hA', 'r1', 'add-nodes');
     // Another NCA host of the same group: its request names the master, which only the status lists.
@@ -44,12 +44,12 @@ describe('HaGroupGuard', () => {
   });
 
   it('counts a stopped job that keeps its lock, and after a restart this user\'s kept runs of either kind', async () => {
-    registry.recent.mockResolvedValue([{ hostUid: 'hA', kind: 'apply-config', record: { uuid: 'a1', newNodes: [], existingNodes: [{ host: 'nodeS' }] } }]);
+    registry.recent.mockResolvedValue([{ hostUid: 'hA', kind: 'restart', record: { uuid: 'a1', newNodes: [], existingNodes: [{ host: 'nodeS' }] } }]);
     const statusOf = jest.fn().mockResolvedValue({ job_status: 'rollback_blocked' });
     expect(await guard.check('u1', 'hB', ['nodeS'], statusOf)).toMatchObject({
-      lock_owner: { hostUid: 'hA', uuid: 'a1', task: 'ha_apply_config', status: 'rollback_blocked' },
+      lock_owner: { hostUid: 'hA', uuid: 'a1', task: 'ha_task', job: 'restart', status: 'rollback_blocked' },
     });
-    expect(statusOf).toHaveBeenCalledWith('u1', 'hA', 'a1', 'apply-config');
+    expect(statusOf).toHaveBeenCalledWith('u1', 'hA', 'a1', 'restart');
     expect(registry.recent).toHaveBeenCalledWith('u1', expect.any(Number));
   });
 
@@ -62,7 +62,7 @@ describe('HaGroupGuard', () => {
   it('finds the NCA host of a job by its uuid: one it started, or one of this user\'s kept runs', async () => {
     guard.started('u1', 'hA', 'add-nodes', 'r1', []);
     expect(await guard.hostOf('u1', 'r1')).toBe('hA');
-    registry.recent.mockResolvedValue([{ hostUid: 'hB', kind: 'apply-config', record: { uuid: 'a1' } }]);
+    registry.recent.mockResolvedValue([{ hostUid: 'hB', kind: 'restart', record: { uuid: 'a1' } }]);
     expect(await guard.hostOf('u1', 'a1')).toBe('hB');
     expect(registry.recent).toHaveBeenCalledWith('u1', 0);
     expect(await guard.hostOf('u1', 'zz')).toBeUndefined();

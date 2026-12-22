@@ -31,7 +31,7 @@ export function convertPlan({ picked, running, all }) {
 }
 
 /**
- * ha_add_nodes (action plan or run): the new nodes with their roles, the
+ * ha_task (action plan or run, job add_nodes): the new nodes with their roles, the
  * existing nodes (CMS takes their roles from this host's settings), the
  * options; for a single server also the databases to put in HA. The
  * restart confirmations go only with run: the ones the plan asked for

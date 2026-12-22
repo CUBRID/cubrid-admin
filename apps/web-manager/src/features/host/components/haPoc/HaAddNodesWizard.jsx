@@ -36,7 +36,7 @@ import { buildAddNodesRequest, convertPlan, hostsEntriesFrom, newNodesProblem, s
 // gets the new ones registered. A wizard: target, nodes to add, existing
 // nodes, options, summary, progress. Each step's checks must pass before
 // Next; passwords stay in this state and go only into the requests.
-// CMS (ha_add_nodes: a script and the API that runs it) first makes a plan
+// CMS (ha_task, job add_nodes: a script and the API that runs it) first makes a plan
 // (every node checked, the roles, what changes, the databases that restart,
 // the steps), changing nothing; the summary shows it with the confirmations
 // it asks for, and only then the run starts.
@@ -187,11 +187,11 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   }, [hostUid]);
   const opener = useHaJobOpener();
   // A job of the other kind opens in its own window; this kind's here.
-  const otherKind = (u) => Boolean(u.task) && u.task !== 'ha_add_nodes';
+  const otherKind = (u) => Boolean(u.job) && u.job !== 'add_nodes';
   const openItem = (u) => (otherKind(u)
-    ? opener({ hostUid, uuid: u.record.uuid, task: u.task, status: u.status?.job_status })?.()
+    ? opener({ hostUid, uuid: u.record.uuid, job: u.job, status: u.status?.job_status })?.()
     : openUnfinished(u));
-  const canOpenItem = (u) => !otherKind(u) || Boolean(opener({ hostUid, uuid: u.record.uuid, task: u.task, status: u.status?.job_status }));
+  const canOpenItem = (u) => !otherKind(u) || Boolean(opener({ hostUid, uuid: u.record.uuid, job: u.job, status: u.status?.job_status }));
 
   // The run found going on when the app opened (or this window mounted again): shown at once, its log
   // coming with the polling. Its own state decides; this host's list of runs only adds the nodes an undo
@@ -415,7 +415,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     const look = async () => {
       const held = await hostApi.haHeldJobs(hostUid).catch(() => null);
       if (stopped) return;
-      const found = lateStartedJob(held, 'ha_add_nodes', startLate.action);
+      const found = lateStartedJob(held, 'add_nodes', startLate.action);
       if (found) {
         setStartLate(null);
         startedRef.current(startLate.action, { uuid: found.uuid, job_status: 'running' }, startLate.optionsNow);

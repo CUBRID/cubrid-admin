@@ -38,7 +38,7 @@ export default function UnfinishedJobs({
           <span className="font-mono">{u.record.uuid.slice(0, 8)}</span>
           <span>{when(u.record.startedAt)}</span>
           <span>{(Array.isArray(nodesOf(u.record)) ? nodesOf(u.record) : []).map((n) => n?.host).filter(Boolean).join(', ')}</span>
-          {u.task && <span>{W.busyTask[u.task] ?? String(u.task)}</span>}
+          {u.job && <span>{W.busyTask[u.job] ?? String(u.job)}</span>}
           <span className={STATE_STYLE[u.status?.job_status] ?? ''}>{stateText(u.status)}</span>
           {notStartedText(u.status) && <span className="text-rose-600 dark:text-rose-300" data-testid={`${testId}-${u.record.uuid}-not-started`}>{notStartedText(u.status)}</span>}
           {u.status?.group_down === true && <span className="text-rose-600 dark:text-rose-300">{W.unfinishedGroupDown}</span>}

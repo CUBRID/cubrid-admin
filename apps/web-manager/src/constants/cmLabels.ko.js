@@ -1660,7 +1660,7 @@ export const CM_KO = {
     recentEndedOpen: '결과 보기',
     pendingCheck: '다시 확인',
     busyTitle: '다른 HA 작업이 이 그룹을 쓰고 있음',
-    busyTask: { ha_add_nodes: 'HA 노드 추가', ha_apply_config: 'HA 설정 적용' },
+    busyTask: { add_nodes: 'HA 노드 추가', restart: 'HA 재시작' },
     busyOpen: '그 작업 열기',
     staleLocksTitle: '끝난 작업이 남긴 HA 그룹 잠금',
     staleLocksNote: '끝난 작업의 HA 그룹 잠금이 이 노드들에 남아 있음. 확인해야 실행이 넘겨받음',
@@ -2498,7 +2498,6 @@ export const CM_KO = {
     [/^CUBRID is not set for the manager, or its path has characters this feature does not support$/, () => 'CMS의 CUBRID 경로가 없거나 지원하지 않는 글자가 있음'],
     [/^invalid or missing new_nodes \(at least one\)$/, () => '새 노드가 없음'],
     [/^invalid or missing (new_nodes|existing_nodes)/, () => '노드 목록 값이 잘못되었거나 없음'],
-    [/^invalid new_nodes \(ha_apply_config adds no node\)$/, () => '설정 적용에는 새 노드를 넣지 않음'],
     [/^invalid action \(/, () => '요청한 동작 값이 잘못됨'],
     [/^invalid (\S+) \(listed twice\)$/, (m) => `같은 노드가 두 번 들어 있음: ${m[1]}`],
     [/^invalid changed_keys/, () => '바뀐 키 목록 값이 잘못됨'],
@@ -2666,7 +2665,7 @@ export const CM_KO = {
     // An HA job (node add, settings apply) holds the node: HA start, stop, reload, startdb, stopdb, conf save not sent.
     'lock/lock_already_held:HA_JOB': (d) => {
       const j = d.haJob ?? {};
-      return `HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다(잠금 강제 해제로 풂): ${[j.task, j.uuid].filter(Boolean).join(' ')}${j.status ? ` (${j.status})` : ''}${j.host ? `, ${j.host}` : ''}`;
+      return `HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다(잠금 강제 해제로 풂): ${[j.job || j.task, j.uuid].filter(Boolean).join(' ')}${j.status ? ` (${j.status})` : ''}${j.host ? `, ${j.host}` : ''}`;
     },
     'lock/stale_lock': '잠금이 만료되었습니다. 다시 시도하세요.',
     'lock/unknown': '파일 잠금 작업이 실패했습니다.',
