@@ -7,7 +7,7 @@ const lines = (text) => String(text ?? '').split(/\r?\n/).map((line) => line.tri
  * cubrid_ha.conf (and cubrid.conf) as { key: value }: `key=value` lines; a key under a section other than
  * [common] is named `[section] key`. The last value of a key counts, as the engine reads it.
  */
-function confValues(text) {
+export function confValues(text) {
   const values = new Map();
   let section = '';
   for (const line of lines(text)) {

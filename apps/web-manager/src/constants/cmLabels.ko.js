@@ -1652,6 +1652,17 @@ export const CM_KO = {
     replicaAsync: 'Replica 노드는 ha_copy_sync_mode 값과 관계없이 async로 동작함',
     nodeButton: '이 노드 재시작',
   },
+  haCommonCompare: {
+    title: '다른 HA 노드와 공통 파라미터 비교',
+    allSame: '모든 HA 노드의 공통 파라미터 값이 같음',
+    same: '같음',
+    different: (keys) => `다름: ${keys}`,
+    reading: '읽는 중…',
+    notCompared: (why) => `비교 안 함(${why})`,
+    unregistered: '등록되지 않은 호스트',
+    notConnected: '연결되지 않은 호스트',
+    readFailed: '파일을 읽지 못함',
+  },
   haRestart: {
     menu: 'HA 그룹 전체 재시작',
     groupButton: '그룹 전체 재시작',

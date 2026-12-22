@@ -1581,6 +1581,17 @@ export const CM = {
     replicaAsync: 'Replica nodes run async whatever ha_copy_sync_mode says',
     nodeButton: 'Restart this node',
   },
+  haCommonCompare: {
+    title: 'Common parameters compared with the other HA nodes',
+    allSame: 'The common parameters are the same on every HA node',
+    same: 'same',
+    different: (keys) => `different: ${keys}`,
+    reading: 'reading…',
+    notCompared: (why) => `not compared (${why})`,
+    unregistered: 'host not registered',
+    notConnected: 'host not connected',
+    readFailed: 'could not read the file',
+  },
   haRestart: {
     menu: 'Restart the whole HA group',
     groupButton: 'Restart the whole group',

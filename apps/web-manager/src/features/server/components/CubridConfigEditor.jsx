@@ -16,6 +16,8 @@ import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 import EditorLoadBoundary from '../../../components/domain/EditorLoadBoundary';
 import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 import HaSavedNotice from './HaSavedNotice';
+import HaCommonCompare from './HaCommonCompare';
+import { commonKeysDiffering, haPeersToCompare } from '../haCommonCompare';
 import { haSaveChanges } from '../haSaveChanges';
 
 // The editor (CodeMirror) is loaded only when a conf file is opened.
@@ -59,6 +61,31 @@ export default function CubridConfigEditor({ hostUid, confname }) {
   const [hasChanges, setHasChanges] = useState(false);
   // The HA settings the last save changed, until the notice is closed or the file is read again.
   const [haSaved, setHaSaved] = useState(null);
+  // cubrid_ha.conf of an HA host: its common keys compared with the other nodes' files, after each read and save.
+  const [compareRows, setCompareRows] = useState(null);
+  const compareVersion = useRef(0);
+  const haNodes = useSelector((state) => state.host.haInfo?.[hostUid]?.haNodes);
+  const peersRef = useLatestRef({ hosts, authorizedHosts, haNodes, isHa });
+  const compareWithPeers = useCallback(async (ownText) => {
+    const version = ++compareVersion.current;
+    const { hosts: allHosts, authorizedHosts: connected, haNodes: nodes, isHa: ha } = peersRef.current;
+    if (confname !== 'haconf' || !ha) { setCompareRows(null); return; }
+    const peers = haPeersToCompare({ hostUid, hosts: allHosts, authorizedHosts: connected ?? [], haNodes: nodes });
+    const rowOf = (peer, status, keys) => ({ name: peer.name, status, keys });
+    setCompareRows(peers.map((p) => rowOf(p, p.status === 'compare' ? 'reading' : p.status)));
+    const rows = await Promise.all(peers.map(async (p) => {
+      if (p.status !== 'compare') return rowOf(p, p.status);
+      try {
+        const lines = (await hostApi.getHostConfig(p.hostUid, 'haconf'))?.conflist?.[0]?.confdata;
+        if (!Array.isArray(lines)) return rowOf(p, 'readFailed');
+        const keys = commonKeysDiffering(ownText, lines.join('\n'));
+        return rowOf(p, keys.length > 0 ? 'different' : 'same', keys);
+      } catch {
+        return rowOf(p, 'readFailed');
+      }
+    }));
+    if (version === compareVersion.current) setCompareRows(rows);
+  }, [confname, hostUid, peersRef]);
 
   useEffect(() => {
     // undefined = not read yet; a failed read leaves null and is not retried here.
@@ -86,6 +113,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       setContent(joined);
       setHasChanges(false);
       setLoaded(true);
+      void compareWithPeers(joined);
       dispatch(setTabDirty({ tabId, isDirty: false }));
     } catch (err) {
       if (version !== loadVersion.current) return;
@@ -99,14 +127,15 @@ export default function CubridConfigEditor({ hostUid, confname }) {
     } finally {
       if (version === loadVersion.current) setLoading(false);
     }
-  }, [hostUid, confname, dispatch, tabId, cmRef]);
+  }, [hostUid, confname, dispatch, tabId, cmRef, compareWithPeers]);
 
   useEffect(() => {
     const read = async () => { await fetchConfig(); };
     void read();
     // The counter of this editor's reads, bumped on unmount so a late answer is dropped.
     const loadVersions = loadVersion;
-    return () => { ++loadVersions.current; };
+    const compareVersions = compareVersion;
+    return () => { ++loadVersions.current; ++compareVersions.current; };
   }, [fetchConfig]);
 
   useEffect(() => {
@@ -151,6 +180,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       const warnings = confSaveWarnings(result);
       setHaSaved(haSaveChanges(confname, originalContentRef.current, content, { isHa }));
       originalContentRef.current = content;
+      void compareWithPeers(content);
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));
       dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confFileName(confname)), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
@@ -268,6 +298,8 @@ export default function CubridConfigEditor({ hostUid, confname }) {
         onGroupRestart={() => dispatch(openHaRestart({ hostUid }))}
         onClose={() => setHaSaved(null)}
       />
+
+      <HaCommonCompare rows={compareRows} />
 
       {/* ── Content ──────────────────────────────────────────────────────────── */}
       <div className="flex-1 flex flex-col overflow-hidden relative bg-slate-100 dark:bg-black/20">
