@@ -10,15 +10,8 @@ import { refreshHaInfo } from '../../hostSlice';
 import { databaseApi } from '../../../database/databaseApi';
 import { fetchDatabaseStartInfo } from '../../../database/databaseCoreSlice';
 import { monitoringApi } from '../../../server/monitoringApi';
+import { nodeRoleOf } from './nodeRole';
 
-/** The node's role in a heartbeat list answer (its own entry in hanodelist, else currentnodestate), lower case; null if none. */
-export function nodeRoleOf(hb) {
-  const current = hb?.currentnode?.trim();
-  const nodes = (Array.isArray(hb?.hanodelist) ? hb.hanodelist : []).flatMap((block) => (Array.isArray(block?.node) ? block.node : []));
-  const own = current ? nodes.find((n) => n?.hostname === current)?.state : undefined;
-  const role = String(own || hb?.currentnodestate || '').trim().toLowerCase();
-  return role || null;
-}
 
 const stepErrors = (step) => (step?.failed ?? []).map((f) => f.error).filter(Boolean);
 
@@ -28,10 +21,15 @@ const stepErrors = (step) => (step?.failed ?? []).map((f) => f.error).filter(Boo
  * reads the role again and refuses without the agreement, which this window then asks for.
  */
 export default function HaNodeRestartModal() {
+  const hostUid = useSelector((state) => state.haRestart?.nodeHostUid ?? null);
+  // A window per host opened: its state starts anew.
+  return hostUid ? <NodeRestartWindow key={hostUid} hostUid={hostUid} /> : null;
+}
+
+function NodeRestartWindow({ hostUid }) {
   const CM = useCM();
   const N = CM.haNodeRestart;
   const dispatch = useDispatch();
-  const hostUid = useSelector((state) => state.haRestart?.nodeHostUid ?? null);
   const host = useSelector((state) => (state.host.hosts ?? []).find((h) => h.uid === hostUid));
   const [role, setRole] = useState(undefined); // undefined: reading; null: could not be read
   const [agreed, setAgreed] = useState(false);
@@ -40,19 +38,13 @@ export default function HaNodeRestartModal() {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (!hostUid) return undefined;
     let gone = false;
-    setRole(undefined);
-    setAgreed(false);
-    setResult(null);
-    setError(null);
     monitoringApi.getHaHeartbeatList(hostUid, { nodesOnly: true })
       .then((hb) => { if (!gone) setRole(nodeRoleOf(hb)); })
       .catch(() => { if (!gone) setRole(null); });
     return () => { gone = true; };
   }, [hostUid]);
 
-  if (!hostUid) return null;
   const hostName = host?.alias || host?.address || hostUid;
   const roleName = (r) => ({ master: CM.haAddSlave.roleMaster, slave: CM.haAddSlave.roleSlave, replica: CM.haAddSlave.roleReplica }[r] ?? (r && r !== 'unknown' ? r : N.roleUnknown));
   const needsAgreement = role !== undefined && (role === null || role === 'master');
@@ -73,10 +65,8 @@ export default function HaNodeRestartModal() {
       setError(err?.response?.data?.message || err?.message || String(err));
     } finally {
       setRunning(false);
-      if (hostUid) {
-        dispatch(fetchDatabaseStartInfo(hostUid));
-        dispatch(refreshHaInfo(hostUid));
-      }
+      dispatch(fetchDatabaseStartInfo(hostUid));
+      dispatch(refreshHaInfo(hostUid));
     }
   };
 

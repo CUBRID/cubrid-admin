@@ -14,7 +14,8 @@ vi.mock('../../hostSlice', () => ({ refreshHaInfo: (hostUid) => ({ type: 'refres
 vi.mock('../../../database/databaseCoreSlice', () => ({ fetchDatabaseStartInfo: (hostUid) => ({ type: 'startInfo', payload: hostUid }) }));
 import haRestartReducer, { openHaNodeRestart } from '../../haRestartSlice';
 import { CM } from '../../../../constants/cmLabels';
-import HaNodeRestartModal, { nodeRoleOf } from './HaNodeRestartModal';
+import HaNodeRestartModal from './HaNodeRestartModal';
+import { nodeRoleOf } from './nodeRole';
 
 const N = CM.haNodeRestart;
 const STEP = 'HA databases (heartbeat)';
