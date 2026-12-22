@@ -37,4 +37,28 @@ describe('refreshing the host list', () => {
     expect(database.navigatorDatabasesByHost.live).toEqual([{ dbname: 'demodb' }]);
     expect(database.navigatorActiveDatabasesByHost.live).toEqual(['demodb']);
   });
+
+  it('keeps the tree a host last gave when its read fails', async () => {
+    const now = Date.now();
+    hostApi.getHosts.mockResolvedValue({ host_groups: groups(host('live', now + 60_000)) });
+    hostApi.getHaInfo.mockResolvedValue({ success: true, isHA: false });
+    hostApi.getHostEnv.mockResolvedValue({});
+    databaseApi.readStartInfo.mockReset();
+    databaseApi.readStartInfo
+      .mockResolvedValueOnce({
+        ok: true,
+        value: { dblist: { dbs: [{ dbname: 'demodb' }] }, activelist: { active: [{ dbname: 'demodb' }] } },
+        seq: 1,
+      })
+      .mockResolvedValueOnce({ ok: false, error: new Error('timeout of 30000ms exceeded'), seq: 2 });
+    const store = configureStore({ reducer: { host: reducer, database: databaseReducer } });
+
+    await store.dispatch(refreshServerList());
+    await store.dispatch(refreshServerList());
+
+    const { database } = store.getState();
+    expect(database.navigatorDatabasesByHost.live).toEqual([{ dbname: 'demodb' }]);
+    expect(database.navigatorActiveDatabasesByHost.live).toEqual(['demodb']);
+    expect(database.databasesByHost.live).toEqual([{ dbname: 'demodb' }]);
+  });
 });
