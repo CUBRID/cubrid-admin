@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { useDispatch } from 'react-redux';
 import { fetchDatabaseSpaceInfo } from '../../databaseSlice';
 import { Icon } from '../../../../components/ds/foundation/Icon';
@@ -16,7 +16,7 @@ export default function DBVolumesSection({ volumes, volumesStatus, pollingProps 
   const CM = useCM();
   const dispatch = useDispatch();
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const { hostUid, dbname, isTabActive, autoRefresh, refreshInterval } = pollingProps;
+  const { hostUid, dbname, isTabActive, refreshInterval } = pollingProps;
 
   // The same read as the file-space section's; its result fills both.
   const refresh = useCallback(() => {
@@ -24,16 +24,6 @@ export default function DBVolumesSection({ volumes, volumesStatus, pollingProps 
   }, [dispatch, hostUid, dbname]);
 
   useRefreshWhenShown({ hostUid, dbname, isTabActive, isCollapsed, refreshInterval, collapsedSectionsRef: pollingProps.collapsedSections, section: 'volumes' }, refresh);
-
-  useEffect(() => {
-    let interval;
-    if (isTabActive && !isCollapsed && autoRefresh && hostUid && dbname) {
-      interval = setInterval(refresh, refreshInterval * 1000);
-    }
-    return () => clearInterval(interval);
-  }, [isTabActive, isCollapsed, autoRefresh, refreshInterval, hostUid, dbname, refresh]);
-
-
 
 
   const columns = useMemo(() => [
