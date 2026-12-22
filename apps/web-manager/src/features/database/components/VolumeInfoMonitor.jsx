@@ -1,7 +1,7 @@
 import { usePollingRefresh } from '../../../infrastructure/hooks/usePollingRefresh';
 import React, { useMemo } from 'react';
-import { useDispatch, useSelector, shallowEqual } from 'react-redux';
-import { fetchDatabaseSpaceInfo } from '../databaseSlice';
+import { useSelector, shallowEqual } from 'react-redux';
+import { pollDatabaseSpaceInfo } from '../databaseSlice';
 import { volumeDirectory } from '../volumePath';
 import MonitoringSettingsPopover from '../../user/components/MonitoringSettingsPopover';
 
@@ -29,7 +29,6 @@ const clampPercent = (value) => Math.min(100, Math.max(0, value));
 
 export default function VolumeInfoMonitor({ tabId }) {
   const CM = useCM();
-  const dispatch = useDispatch();
   const { preferences } = useSelector((state) => state.user, shallowEqual);
   const [, hostUid, dbname, volname] = tabId.split(':');
 
@@ -47,7 +46,7 @@ export default function VolumeInfoMonitor({ tabId }) {
     dbname,
     tabId,
     pollingIntervalSeconds: preferences.dashboardInterval,
-    onFetch: () => () => dispatch(fetchDatabaseSpaceInfo({ hostUid, dbname }))
+    onFetch: (silent) => pollDatabaseSpaceInfo({ hostUid, dbname, isBackground: silent })
   });
 
   const volume = useMemo(() => {
