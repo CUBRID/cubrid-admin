@@ -5,7 +5,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -87,7 +87,10 @@ export default function HaJobProgress({
     }
     return false;
   };
+  // A cancel during the undo is asked again first: the undo stops where it is, and what it has not undone stays.
+  const [cancelUndoAsk, setCancelUndoAsk] = useState(false);
   const cancel = async () => {
+    setCancelUndoAsk(false);
     try {
       const res = await hostApi.haAddNodesCancel(hostUid, job.uuid);
       if (tookAnswer(res)) return;
@@ -307,6 +310,7 @@ export default function HaJobProgress({
   const where = [job.step_node, job.step_db].filter(Boolean).join(' · ');
   const phases = fullRestartPhases(steps);
   const warnings = rollbackWarnings(job);
+  const undoCancelled = rollbackCancelInfo(job);
   const leftovers = live ? NO_LEFTOVERS : endLeftovers(job);
   const findings = nodeFindings(job);
   const notes = jobNotes(job);
@@ -319,13 +323,42 @@ export default function HaJobProgress({
           {L.status}: <span className={STATE_STYLE[job.job_status] ?? ''}>{job.job_status}</span>
           {job.phase ? ` · ${L.phase}: ${job.phase}` : ''}
         </span>
-        <Button size="sm" variant="secondary" onClick={cancel} disabled={!live || job.phase === 'rollback'}>{L.cancel}</Button>
+        <Button size="sm" variant="secondary" onClick={() => (job.phase === 'rollback' ? setCancelUndoAsk(true) : cancel())} disabled={!live || cancelUndoAsk} data-testid="ha-job-cancel">{L.cancel}</Button>
         {canUndo && !blocked && !stalled && (
           <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || Boolean(undoLate) || (lostOwnerUndo && !takeOverAgreed) || (changedFiles.length > 0 && !overwriteAgreed)} data-testid="ha-job-undo">
             {busyUndo || undoBusy ? L.undoAgainLater : L.rollback}
           </Button>
         )}
       </div>
+      {cancelUndoAsk && live && job.phase === 'rollback' && (
+        <div className={box} data-testid="ha-job-cancel-undo-ask">
+          <span>{L.cancelUndoAsk}</span>
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setCancelUndoAsk(false)} data-testid="ha-job-cancel-undo-keep">{L.cancelUndoKeep}</Button>
+            <Button size="sm" variant="danger" onClick={cancel} data-testid="ha-job-cancel-undo-go">{L.cancelUndoGo}</Button>
+          </div>
+        </div>
+      )}
+      {undoCancelled && (
+        <div className={box} data-testid="ha-job-undo-cancelled">
+          <Typography variant="label">{L.undoCancelledTitle}</Typography>
+          {(undoCancelled.step || undoCancelled.node) && (
+            <span data-testid="ha-job-undo-cancelled-at">{L.undoCancelledAt([undoCancelled.step, undoCancelled.node].filter(Boolean).join(' · '))}</span>
+          )}
+          {undoCancelled.remaining.length > 0 && (
+            <div className="flex flex-col gap-0.5" data-testid="ha-job-undo-cancelled-remaining">
+              <span className="font-semibold">{L.undoCancelledRemaining}</span>
+              {undoCancelled.remaining.map((r) => <span key={r} className="font-mono break-all">{r}</span>)}
+            </div>
+          )}
+          {undoCancelled.leftStarting.length > 0 && (
+            <div className="flex flex-col gap-0.5 text-rose-700 dark:text-rose-300" data-testid="ha-job-undo-cancelled-starting">
+              <span className="font-semibold">{L.undoCancelledStarting}</span>
+              {undoCancelled.leftStarting.map((r) => <span key={r} className="font-mono break-all">{r}</span>)}
+            </div>
+          )}
+        </div>
+      )}
       {changedFiles.length > 0 && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-changed-files">
           <Typography variant="label">{L.changedFilesTitle}</Typography>

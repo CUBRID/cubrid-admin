@@ -998,3 +998,46 @@ it('says when a job\'s lock was let go by force and from which state, as CMS\'s 
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, force_unlocked_from: undefined, force_unlocked_at: undefined }} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toMatch(/^The lock was let go by force\. /);
 });
+
+it('takes a cancel during the undo, after asking again, and can be kept undoing', async () => {
+  mocks.cancel.mockReset().mockResolvedValue({ phase: 'rollback' });
+  const job = { uuid: 'u1', job_status: 'running', phase: 'rollback', step_no: 2, step_count: 5, steps: [], log: '' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  expect(q('ha-job-cancel').disabled).toBe(false);
+
+  await act(async () => q('ha-job-cancel').click());
+  expect(q('ha-job-cancel-undo-ask').textContent).toContain(CM.haSlavePoc.cancelUndoAsk);
+  expect(mocks.cancel).not.toHaveBeenCalled();
+  await act(async () => q('ha-job-cancel-undo-keep').click());
+  expect(q('ha-job-cancel-undo-ask')).toBeNull();
+  expect(mocks.cancel).not.toHaveBeenCalled();
+
+  await act(async () => q('ha-job-cancel').click());
+  await act(async () => q('ha-job-cancel-undo-go').click());
+  expect(mocks.cancel).toHaveBeenCalledWith('h1', 'u1');
+  expect(q('ha-job-cancel-undo-ask')).toBeNull();
+});
+
+it('cancels a run (not an undo) at once, as before', async () => {
+  mocks.cancel.mockReset().mockResolvedValue({ phase: 'run' });
+  const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 2, step_count: 5, steps: [], log: '' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  await act(async () => container.querySelector('[data-testid="ha-job-cancel"]').click());
+  expect(mocks.cancel).toHaveBeenCalledWith('h1', 'u1');
+  expect(container.querySelector('[data-testid="ha-job-cancel-undo-ask"]')).toBeNull();
+});
+
+it('after an undo was cancelled: where it stopped, what it left, and the processes that were starting', async () => {
+  const job = {
+    uuid: 'u1', job_status: 'rollback_cancelled', phase: 'rollback', steps: [], log: '',
+    rollback_stopped_step: 'Restore cubrid_ha.conf', rollback_stopped_node: 'nodeS1',
+    rollback_remaining: 'nodeS1: cubrid_ha.conf; nodeS1: databases.txt', rollback_left_starting: 'nodeS1: cub_server hadb',
+  };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  expect(q('ha-job-undo-cancelled-at').textContent).toBe('멈춘 곳: Restore cubrid_ha.conf · nodeS1');
+  expect(q('ha-job-undo-cancelled-remaining').textContent).toContain('nodeS1: databases.txt');
+  expect(q('ha-job-undo-cancelled-starting').textContent).toContain('nodeS1: cub_server hadb');
+  expect(q('ha-job-cancel').disabled).toBe(true);
+});
