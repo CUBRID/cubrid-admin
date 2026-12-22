@@ -157,6 +157,23 @@ describe('HostService', () => {
       expect(groups['g-prod'].name).toBe('production');
     });
 
+    it('markGroupHa renames the group with the same checks: not another group\'s name, not Ungrouped', async () => {
+      user.host_groups!['g-dev'].hosts = { 'host-b': { ...existingHost, uid: 'host-b', alias: 'B' } };
+      const dup = await refusal(service.markGroupHa('u1', 'host-b', 'production'));
+      expect(dup.additionalData).toMatchObject({ field: 'name', reason: 'DUPLICATED_GROUP_NAME', groupName: 'production' });
+      expect(user.host_groups!['g-dev'].name).toBe('Dev');
+      const ungrouped = await refusal(service.markGroupHa('u1', 'host-a', 'HA'));
+      expect(ungrouped.additionalData).toMatchObject({ field: 'name', reason: 'CANNOT_RENAME_UNGROUPED' });
+      expect(user.host_groups![UNGROUPED_GROUP_ID].name).toBe('');
+    });
+
+    it('markGroupHa keeps or takes a name no other group has', async () => {
+      user.host_groups!['g-dev'].hosts = { 'host-b': { ...existingHost, uid: 'host-b', alias: 'B' } };
+      expect((await service.markGroupHa('u1', 'host-b', ' Dev '))['g-dev'].name).toBe('Dev');
+      expect((await service.markGroupHa('u1', 'host-b', 'HA cluster'))['g-dev'].name).toBe('HA cluster');
+      expect((await service.markGroupHa('u1', 'host-a'))[UNGROUPED_GROUP_ID].name).toBe('');
+    });
+
     it('createHostGroup still takes a new name', async () => {
       const groups = await service.createHostGroup('u1', 'Staging');
       expect(Object.values(groups).map((g) => g.name)).toContain('Staging');
