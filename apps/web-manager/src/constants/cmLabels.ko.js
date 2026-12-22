@@ -2111,6 +2111,7 @@ export const CM_KO = {
     stalledConfirm: '확인함, 되돌리면 실행 중인 노드를 모두 다시 중지한 뒤 옛 Master부터 시작하므로 서비스가 한 번 더 중단됨',
     stalledUndo: '되돌리기',
     stepOf: (no, count) => `단계 ${no} / ${count}`,
+    waitingFor: { master_db_start: (min) => `Master DB 시작 대기 중(경과 ${min}분)` },
     promoteGroup: '싱글 DB → HA Master 승격',
     rollback: '되돌리기',
     failedTitle: '실패: 여기서 멈춤',

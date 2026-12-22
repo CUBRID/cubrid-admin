@@ -52,6 +52,16 @@ it('names the node and database of each step, and lists what could not be undone
     .toBe('Not undone (check these by hand)nodeS1 · config · /home/cubrid/CUBRID/conf/cubrid_ha.conf');
 });
 
+it('says what a running job waits for and for how long, and nothing once it ended', async () => {
+  const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 5, step_count: 9, waiting_for: 'master_db_start', waiting_sec: 754, steps: [], log: '' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-waiting"]').textContent).toBe('Master DB 시작 대기 중(경과 12분)');
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, job_status: 'cancelled' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-waiting"]')).toBeNull();
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, waiting_for: 'other' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-waiting"]')).toBeNull();
+});
+
 it('tags the promotion steps on a single server, and leaves them out on an HA host', async () => {
   const job = {
     uuid: 'u1', job_status: 'success', phase: 'done', step_no: 2, step_count: 2,

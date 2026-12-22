@@ -2002,6 +2002,7 @@ export const CM = {
     stalledConfirm: 'I understand; the undo stops every running node again and starts from the old master: a second service interruption',
     stalledUndo: 'Undo',
     stepOf: (no, count) => `Step ${no} / ${count}`,
+    waitingFor: { master_db_start: (min) => `Waiting for the Master DB to start (${min} min so far)` },
     promoteGroup: 'Single DB → promote to HA master',
     rollback: 'Undo',
     failedTitle: 'Failed: stopped here',
