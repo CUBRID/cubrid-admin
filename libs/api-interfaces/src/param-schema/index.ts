@@ -18,3 +18,4 @@ export * from './validate-conf-text';
 export * from './deprecated-param-replacements';
 export * from './validate-cm-conf-text';
 export * from './cm-unreleased-keys';
+export * from './ha-key-roles';

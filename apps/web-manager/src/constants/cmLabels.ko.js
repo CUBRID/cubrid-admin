@@ -1643,6 +1643,15 @@ export const CM_KO = {
   initializingEditor: '편집기 초기화 중...',
   brokerConfig: '브로커 설정',
   // POC(HA 그룹 전체 재시작: 모든 노드를 중지한 뒤 옛 Master부터 다시 시작), 최종 문구 아님.
+  haSaved: {
+    title: '저장한 HA 설정은 재시작해야 반영됨',
+    group: (keys) => `공통 파라미터 바뀜(${keys}): 모든 노드에 같은 값을 저장한 뒤 그룹 전체 재시작`,
+    groupOnly: (keys) => `${keys} 바뀜: 그룹 전체 재시작으로 반영(이 노드 재시작으로는 반영 안 됨)`,
+    node: (keys) => `${keys} 바뀜: 이 노드 재시작 또는 그룹 전체 재시작으로 반영`,
+    notWhileRunning: (keys) => `${keys}: HA 그룹 운영 중에는 바꿀 수 없음`,
+    replicaAsync: 'Replica 노드는 ha_copy_sync_mode 값과 관계없이 async로 동작함',
+    nodeButton: '이 노드 재시작',
+  },
   haRestart: {
     menu: 'HA 그룹 전체 재시작',
     groupButton: '그룹 전체 재시작',

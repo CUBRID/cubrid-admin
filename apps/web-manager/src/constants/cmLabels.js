@@ -1572,6 +1572,15 @@ export const CM = {
   initializingEditor: 'Initializing Editor...',
   brokerConfig: 'Broker Config',
   // POC (HA group restart: every node stops, then starts again from the old Master); not final wording.
+  haSaved: {
+    title: 'The saved HA settings take effect after a restart',
+    group: (keys) => `Common parameters changed (${keys}): save the same values on every node, then restart the whole group`,
+    groupOnly: (keys) => `${keys} changed: takes effect with a restart of the whole group, not with a restart of this node`,
+    node: (keys) => `${keys} changed: takes effect with a restart of this node or of the whole group`,
+    notWhileRunning: (keys) => `${keys}: not to be changed while the HA group runs`,
+    replicaAsync: 'Replica nodes run async whatever ha_copy_sync_mode says',
+    nodeButton: 'Restart this node',
+  },
   haRestart: {
     menu: 'Restart the whole HA group',
     groupButton: 'Restart the whole group',

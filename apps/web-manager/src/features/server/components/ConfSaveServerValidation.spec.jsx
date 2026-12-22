@@ -247,3 +247,63 @@ it('offers the group restart on the HA files only', async () => {
   await settle();
   expect(q('cubrid-config-ha-restart-btn')).toBeNull();
 });
+
+it('after saving cubrid_ha.conf, says how each changed key takes effect and offers the group restart', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_port_id=59901\nha_mode=on'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  expect(q('ha-saved-notice')).toBeNull();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_port_id=59902\nha_mode=on\nha_copy_sync_mode=sync:sync\nha_max_heartbeat_gap=6');
+  await act(async () => q('cubrid-config-save-btn').click());
+
+  expect(q('ha-saved-group').textContent).toBe(CM.haSaved.group('ha_port_id'));
+  expect(q('ha-saved-group-only').textContent).toBe(CM.haSaved.groupOnly('ha_max_heartbeat_gap'));
+  expect(q('ha-saved-node').textContent).toBe(CM.haSaved.node('ha_copy_sync_mode'));
+  expect(q('ha-saved-sync-mode').textContent).toBe(CM.haSaved.replicaAsync);
+  expect(q('ha-saved-not-while-running')).toBeNull();
+  expect(q('ha-saved-node-restart-btn')).toBeNull();
+
+  await act(async () => q('ha-saved-group-restart-btn').click());
+  expect(store.getState().lastRestart).toEqual({ hostUid: 'host' });
+  await act(async () => q('ha-saved-close-btn').click());
+  expect(q('ha-saved-notice')).toBeNull();
+});
+
+it('after saving cubrid_ha.conf, names the keys that cannot change while the group runs', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on\nha_db_list=a'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_db_list=a,b');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-group').textContent).toBe(CM.haSaved.group('ha_db_list'));
+  expect(q('ha-saved-not-while-running').textContent).toBe(CM.haSaved.notWhileRunning('ha_db_list'));
+});
+
+it('shows no HA notice when a save changes nothing or fails', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on'));
+  hostApi.setHostConfig.mockRejectedValue(rejected400([{ lineNo: 2, key: 'ha_port_id', message: 'ha_port_id — bad' }]));
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_port_id=x');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-notice')).toBeNull();
+});
+
+it('cubrid.conf: shows the HA notice only on an HA host, for its HA keys', async () => {
+  const render = async (isHA) => {
+    store = configureStore({ reducer: (current = { host: { hosts: [], haInfo: { host: { isHA } } }, layout: { refreshCounter: 0 }, user: { preferences: { uiLocale: 'en' } }, lastStatus: null, lastRestart: null }) => current });
+    hostApi.getHostConfig.mockResolvedValue(config('[common]\ncubrid_port_id=1523\nuse_user_hosts=no'));
+    hostApi.setHostConfig.mockResolvedValue({ success: true });
+    await act(async () => root.render(<Provider store={store}><CubridConfigEditor key={String(isHA)} hostUid="host" confname="cubridconf" /></Provider>));
+    await settle();
+    await edit(q('cubrid-config-textarea'), '[common]\ncubrid_port_id=1524\nuse_user_hosts=yes');
+    await act(async () => q('cubrid-config-save-btn').click());
+  };
+  await render(false);
+  expect(q('ha-saved-notice')).toBeNull();
+  await render(true);
+  expect(q('ha-saved-group-only').textContent).toBe(CM.haSaved.groupOnly('use_user_hosts'));
+  expect(q('ha-saved-node')).toBeNull();
+});
