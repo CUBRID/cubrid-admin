@@ -457,8 +457,10 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
       if (confname === 'cmconf') {
         warnings = this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
       } else if (confname === 'haconf') {
+        // Saved with every problem as a warning (an unknown key, a bad HA value): the user checks them; the
+        // HA group reads the file only when it is restarted.
         const replicaListElsewhere = await this.cubridConfMaySetReplicaList(userId, hostUid);
-        warnings = this.assertValidConfText(paramSchemas.database, confdata, 'haconf', paramSchemas.knownKeys, { replicaListElsewhere });
+        warnings = validateConfText(paramSchemas.database, confdata, 'haconf', paramSchemas.knownKeys, { replicaListElsewhere });
       } else {
         warnings = this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys);
       }
