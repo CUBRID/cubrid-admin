@@ -144,3 +144,33 @@ it('lets an extra volume be Temp as well as Permanent, and names it for its type
   expect(choice('data').getAttribute('aria-checked')).toBe('false');
   expect(name()).toBe('newdb_temp_001');
 });
+
+it('keeps a volume name the user typed when the volumes are numbered again', async () => {
+  await render([]);
+  await typeName('newdb');
+  await act(async () => next().click());
+  const addBtn = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent.trim().endsWith('Add Volume'));
+  await act(async () => addBtn().click());
+  await act(async () => addBtn().click());
+  const nameInput = (i) => document.body.querySelector(`[data-testid="create-database-extra-volume-size-${i}"]`).closest('div.grid').querySelector('input');
+  const typeVolumeName = (i, value) => act(async () => {
+    const input = nameInput(i);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const choice = (i, value) => document.body.querySelector(`[data-testid="create-database-extra-volume-type-${i}-${value}"]`);
+
+  await typeVolumeName(0, 'archive');
+  await act(async () => choice(1, 'temp').click());
+  expect(nameInput(0).value).toBe('archive');
+  expect(nameInput(1).value).toBe('newdb_temp_001');
+
+  await act(async () => addBtn().click());
+  expect(nameInput(0).value).toBe('archive');
+  expect(nameInput(2).value).toBe('newdb_data_002');
+
+  // Emptied, the name is automatic again.
+  await typeVolumeName(0, '');
+  await act(async () => choice(1, 'data').click());
+  expect(nameInput(0).value).toBe('newdb_data_001');
+});

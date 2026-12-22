@@ -52,11 +52,15 @@ const PAGE_SIZES = DB_PAGE_SIZES;
 const UNIT_BYTES = { MiB: 1024 * 1024, GiB: 1024 * 1024 * 1024 };
 const BASE_LOCALE_VALUES = ['en_US.iso88591', 'en_US.utf8', 'ko_KR.euckr', 'ko_KR.utf8'];
 
+// Numbers the extra volumes per type (<db>_<type>_001, ...). A name the user
+// typed (nameTyped) stays as it is; it still takes its number, so the others
+// keep theirs.
 const renameVolumesSequentially = (volumes, dbName) => {
   const typeCounters = {};
   return volumes.map((vol) => {
     const type = vol.type;
     typeCounters[type] = (typeCounters[type] || 0) + 1;
+    if (vol.nameTyped) return vol;
     const padNum = String(typeCounters[type]).padStart(3, '0');
     const name = dbName 
       ? `${dbName}_${type}_${padNum}` 
@@ -279,6 +283,8 @@ export default function CreateDatabaseModal() {
   const handleVolumeChange = (index, field, value) => {
     let newVolumes = [...formData.volumes];
     newVolumes[index] = { ...newVolumes[index], [field]: value };
+    // A name typed in stays through renumbering; emptied, the volume takes an automatic name again.
+    if (field === 'name') newVolumes[index].nameTyped = String(value).trim() !== '';
     if (field === 'type') {
       newVolumes = renameVolumesSequentially(newVolumes, formData.dbName);
     }
