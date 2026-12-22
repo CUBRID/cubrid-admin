@@ -1602,6 +1602,7 @@ export const CM = {
     roleUnknown: 'could not be read',
     masterWarn: 'This node is the Master: restarting it makes another node the Master (failover), and this node comes back as a Slave.',
     unknownWarn: 'The role of this node could not be read. It may be the Master, so the failover has to be agreed.',
+    otherWarn: (role) => `This node is ${role}: it may be or become the Master, so the failover has to be agreed.`,
     agree: 'I agree that a failover happens',
     run: 'Restart',
     running: 'Restarting… (after the stop it waits up to 60 seconds for the HA databases to stop, then starts)',

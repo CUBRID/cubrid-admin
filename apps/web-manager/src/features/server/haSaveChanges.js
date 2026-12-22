@@ -16,8 +16,9 @@ export function haSaveChanges(confname, before, after, { isHa = false } = {}) {
   if (keys.length === 0) return null;
   const out = { group: [], groupOnly: [], node: [], notWhileRunning: [], syncMode: false };
   for (const key of keys) {
-    out[haKeyTakesEffect(key)].push(key);
+    // A key not to be changed while the group runs is named only as that (no restart makes it right).
     if (HA_NOT_WHILE_RUNNING_KEYS.includes(key)) out.notWhileRunning.push(key);
+    if (!HA_NOT_WHILE_RUNNING_KEYS.includes(key) || haKeyTakesEffect(key) === 'group') out[haKeyTakesEffect(key)].push(key);
     if (key === 'ha_copy_sync_mode') out.syncMode = true;
   }
   return out;

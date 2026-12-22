@@ -118,6 +118,9 @@ export type HaNodeRestartResult =
   | { refused: 'MASTER_NOT_AGREED' | 'NOT_HA_NODE'; role: string }
   | { role: string; stop: BulkDatabaseActionResult; start: BulkDatabaseActionResult | null; stopNotFinished?: true; roleAfter: string | null };
 
+/** The heartbeat node states (heartbeat.h HB_NSTATE_*_STR) whose restart is no failover. */
+const NO_FAILOVER_ROLES = ['slave', 'replica'];
+
 /** How long restartHaNode waits after its stop for the HA databases to be down, and how often it looks. */
 export const HA_NODE_STOP_WAIT_MS = 60_000;
 export const HA_NODE_STOP_POLL_MS = 2_000;
@@ -1198,8 +1201,8 @@ export class DatabaseLifecycleService extends BaseService {
    * `ha_db_list` databases runs (HA_NODE_STOP_WAIT_MS at most, read every HA_NODE_STOP_POLL_MS), then the node-wide
    * `ha_start`, each judged as runHaNodeAction does. cub_master is not restarted, so keys it reads only when it
    * starts (HA_MASTER_START_KEYS) do not take effect. On the Master this is a failover: another node becomes Master
-   * and this one comes back as Slave; it is done only with `agreeMasterFailover`, the role being read now, not taken
-   * from the client. The start is not sent when the wait ends with HA databases still running. Refused while a job
+   * and this one comes back as Slave; on any node but a Slave or a Replica it is done only with
+   * `agreeMasterFailover`, the role being read now, not taken from the client. The start is not sent when the wait ends with HA databases still running. Refused while a job
    * runs on the host or an HA job holds the node; the HA databases are held for the whole sequence.
    */
   @HandleCmsErrors()
@@ -1208,7 +1211,9 @@ export class DatabaseLifecycleService extends BaseService {
     const role = await this.readHaRole(userId, hostUid);
     const haNode = await this.databaseInfoService.getHaNodeState(userId, hostUid);
     if (!haNode.haNode) return { refused: 'NOT_HA_NODE', role: role ?? 'unknown' };
-    if ((role === null || role === 'master') && !agreeMasterFailover) return { refused: 'MASTER_NOT_AGREED', role: role ?? 'unknown' };
+    // Only a Slave or a Replica restarts without the failover agreed: any other state (master, to-be-master,
+    // to-be-slave, unknown) or none read may be or become the Master.
+    if (!NO_FAILOVER_ROLES.includes(role ?? '') && !agreeMasterFailover) return { refused: 'MASTER_NOT_AGREED', role: role ?? 'unknown' };
     // An HA job holding the node refuses the whole restart here (LockError), not only its stop.
     await this.haService.haJobGate(userId, hostUid);
     return this.holdingDatabases(userId, hostUid, [...haNode.haDbNames], 'restartHaNode', async () => {

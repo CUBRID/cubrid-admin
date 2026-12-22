@@ -65,7 +65,7 @@ it('on a Slave: restarts without asking about a failover and says the role befor
   expect(q('ha-node-restart-done').textContent).toBe(N.done('Slave', 'Slave'));
 });
 
-it.each([['master', N.masterWarn], [null, N.unknownWarn]])('role %s: the failover must be agreed before the restart', async (role, warn) => {
+it.each([['master', N.masterWarn], [null, N.unknownWarn], ['to-be-master', N.otherWarn('to-be-master')]])('role %s: the failover must be agreed before the restart', async (role, warn) => {
   if (role) mocks.heartbeat.mockResolvedValue(hb(role));
   else mocks.heartbeat.mockRejectedValue(new Error('down'));
   mocks.restart.mockResolvedValue({ role: role ?? 'unknown', stop: ok, start: ok, roleAfter: 'slave' });

@@ -1673,6 +1673,7 @@ export const CM_KO = {
     roleUnknown: '읽지 못함',
     masterWarn: '이 노드는 Master임. 재시작하면 다른 노드가 Master가 되고(failover) 이 노드는 Slave로 돌아옴',
     unknownWarn: '이 노드의 역할을 읽지 못함. Master일 수 있으므로 failover에 동의해야 진행할 수 있음',
+    otherWarn: (role) => `이 노드는 ${role} 상태임. Master이거나 Master가 될 수 있으므로 failover에 동의해야 진행할 수 있음`,
     agree: 'failover가 일어나는 것에 동의함',
     run: '재시작',
     running: '재시작 중… (중지 뒤 HA 데이터베이스가 내려갈 때까지 최대 60초 기다린 뒤 시작)',

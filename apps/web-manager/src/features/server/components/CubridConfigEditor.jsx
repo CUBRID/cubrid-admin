@@ -1,6 +1,7 @@
 import React, { lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { hostApi } from '../../host/hostApi';
+import { monitoringApi } from '../monitoringApi';
 import { fetchHostEnv } from '../../host/hostSlice';
 import { showStatusModal, setTabDirty } from '../../layout/layoutSlice';
 import { Icon } from '../../../components/ds/foundation/Icon';
@@ -17,7 +18,7 @@ import EditorLoadBoundary from '../../../components/domain/EditorLoadBoundary';
 import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 import HaSavedNotice from './HaSavedNotice';
 import HaCommonCompare from './HaCommonCompare';
-import { commonKeysDiffering, haPeersToCompare } from '../haCommonCompare';
+import { commonKeysDiffering, haPeersToCompare, heartbeatNodes } from '../haCommonCompare';
 import { haSaveChanges } from '../haSaveChanges';
 
 // The editor (CodeMirror) is loaded only when a conf file is opened.
@@ -70,7 +71,19 @@ export default function CubridConfigEditor({ hostUid, confname }) {
     const version = ++compareVersion.current;
     const { hosts: allHosts, authorizedHosts: connected, haNodes: nodes, isHa: ha } = peersRef.current;
     if (confname !== 'haconf' || !ha) { setCompareRows(null); return; }
-    const peers = haPeersToCompare({ hostUid, hosts: allHosts, authorizedHosts: connected ?? [], haNodes: nodes });
+    // The nodes as the heartbeat list gives them now (with this node's own name); the ones from login if it can't be read.
+    let fresh = { nodes: [], current: null };
+    try {
+      fresh = heartbeatNodes(await monitoringApi.getHaHeartbeatList(hostUid, { nodesOnly: true }));
+    } catch {
+      // The nodes from login below.
+    }
+    if (version !== compareVersion.current) return;
+    const peers = haPeersToCompare({
+      hostUid, hosts: allHosts, authorizedHosts: connected ?? [],
+      haNodes: fresh.nodes.length > 0 ? fresh.nodes : nodes,
+      currentNode: fresh.nodes.length > 0 ? fresh.current : null,
+    });
     const rowOf = (peer, status, keys) => ({ name: peer.name, status, keys });
     setCompareRows(peers.map((p) => rowOf(p, p.status === 'compare' ? 'reading' : p.status)));
     const rows = await Promise.all(peers.map(async (p) => {
@@ -297,7 +310,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
         changes={haSaved}
         onGroupRestart={() => dispatch(openHaRestart({ hostUid }))}
         // Only when every changed key takes effect with a restart of this node.
-        onNodeRestart={haSaved && haSaved.group.length === 0 && haSaved.groupOnly.length === 0 ? () => dispatch(openHaNodeRestart({ hostUid })) : undefined}
+        onNodeRestart={haSaved && haSaved.group.length === 0 && haSaved.groupOnly.length === 0 && haSaved.notWhileRunning.length === 0 ? () => dispatch(openHaNodeRestart({ hostUid })) : undefined}
         onClose={() => setHaSaved(null)}
       />
 

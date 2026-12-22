@@ -1095,11 +1095,17 @@ describe('DatabaseLifecycleService', () => {
         expect(calls().filter((c) => c.task === 'stopdb' || c.task === 'startdb')).toEqual([]);
       });
 
-      it.each([['master'], [new Error('heartbeat not running')]])('on a Master (or an unread role: %s) does nothing without the failover agreed', async (r) => {
+      it.each([['master'], ['to-be-master'], ['to-be-slave'], ['unknown'], [new Error('heartbeat not running')]])('on a node not Slave or Replica (%s) does nothing without the failover agreed', async (r) => {
         role = r;
         const result = await service.restartHaNode(mockUserId, mockHostUid, false);
-        expect(result).toEqual({ refused: 'MASTER_NOT_AGREED', role: r instanceof Error ? 'unknown' : 'master' });
+        expect(result).toEqual({ refused: 'MASTER_NOT_AGREED', role: r instanceof Error ? 'unknown' : r });
         expect(haTasks()).toEqual([]);
+      });
+
+      it('on a Replica: restarts without the failover agreed', async () => {
+        role = 'replica';
+        const result = await service.restartHaNode(mockUserId, mockHostUid, false);
+        expect(result).toMatchObject({ role: 'replica', start: { succeeded: [HA_NODE_STEP] } });
       });
 
       it('on a Master with the failover agreed: restarts', async () => {

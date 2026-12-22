@@ -354,6 +354,15 @@ describe('cubrid_ha.conf compared with the other HA nodes', () => {
     expect(row('b')).toBeNull();
   });
 
+  it('leaves out its own node by the heartbeat\'s current node, also when the host is registered under another address', async () => {
+    files({ host: '[common]\nha_port_id=59901', hb: '[common]\nha_port_id=59901' });
+    heartbeatMock.mockResolvedValue({ currentnode: 'a', hanodelist: [{ node: [node('a', '172.18.0.2'), node('b', '10.0.0.2')] }] });
+    await open([node('a', '172.18.0.2'), node('b', '10.0.0.2')]);
+    expect(heartbeatMock).toHaveBeenCalledWith('host', { nodesOnly: true });
+    expect(row('a')).toBeNull();
+    expect(q('ha-common-compare').textContent).toContain(CM.haCommonCompare.allSame);
+  });
+
   it('says when a node\'s file could not be read', async () => {
     files({ host: '[common]\nha_port_id=59901', hb: new Error('down') });
     await open([node('a', '10.0.0.1'), node('b', '10.0.0.2')]);
@@ -383,5 +392,17 @@ it('offers the restart of this node only when every changed key takes effect wit
 
   await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_sync_mode=sync\nha_port_id=59902');
   await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-node-restart-btn')).toBeNull();
+});
+
+it('names a key not to be changed while the group runs only as that, with no restart of this node offered', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on\nha_copy_log_base=/a'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_log_base=/b');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-not-while-running').textContent).toBe(CM.haSaved.notWhileRunning('ha_copy_log_base'));
+  expect(q('ha-saved-node')).toBeNull();
   expect(q('ha-saved-node-restart-btn')).toBeNull();
 });

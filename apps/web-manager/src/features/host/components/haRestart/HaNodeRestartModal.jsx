@@ -47,7 +47,8 @@ function NodeRestartWindow({ hostUid }) {
 
   const hostName = host?.alias || host?.address || hostUid;
   const roleName = (r) => ({ master: CM.haAddSlave.roleMaster, slave: CM.haAddSlave.roleSlave, replica: CM.haAddSlave.roleReplica }[r] ?? (r && r !== 'unknown' ? r : N.roleUnknown));
-  const needsAgreement = role !== undefined && (role === null || role === 'master');
+  // Only a Slave or a Replica restarts with no failover; any other state (or none read) may be or become the Master.
+  const needsAgreement = role !== undefined && !['slave', 'replica'].includes(role);
   const done = result && !result.refused;
   const close = () => { if (!running) dispatch(closeHaNodeRestart()); };
 
@@ -111,7 +112,7 @@ function NodeRestartWindow({ hostUid }) {
         {needsAgreement && !done && (
           <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-node-restart-failover">
             {result?.refused === 'MASTER_NOT_AGREED' && <span className="font-semibold">{N.nowMaster}</span>}
-            <span>{role === 'master' ? N.masterWarn : N.unknownWarn}</span>
+            <span>{role === 'master' ? N.masterWarn : role === null ? N.unknownWarn : N.otherWarn(roleName(role))}</span>
             <Checkbox label={N.agree} checked={agreed} onChange={(e) => setAgreed(e.target.checked)} disabled={running} data-testid="ha-node-restart-agree" />
           </div>
         )}
