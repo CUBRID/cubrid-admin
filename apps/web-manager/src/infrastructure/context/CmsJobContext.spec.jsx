@@ -108,14 +108,14 @@ describe('a job the dialog that ran it is still showing', () => {
   const failed = { jobId: 'job-1', type: 'load', dbname: 'demodb', jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3' } };
   const done = { jobId: 'job-1', type: 'load', dbname: 'demodb', jobStatus: 'succeeded', result: { success: true } };
 
-  function Dialog() {
+  function Dialog({ options }) {
     const { runJob, background } = useCmsJob();
     return <>
-      <button data-testid="run" onClick={() => runJob(async () => ({ jobId: 'job-1' })).catch(() => undefined)}>Run</button>
+      <button data-testid="run" onClick={() => runJob(async () => ({ jobId: 'job-1' }), options).catch(() => undefined)}>Run</button>
       <button data-testid="background" onClick={background}>Background</button>
     </>;
   }
-  const render = () => act(async () => root.render(<Provider store={store}><CmsJobProvider><Dialog /></CmsJobProvider></Provider>));
+  const render = (options) => act(async () => root.render(<Provider store={store}><CmsJobProvider><Dialog options={options} /></CmsJobProvider></Provider>));
   const click = (id) => act(async () => container.querySelector(`[data-testid="${id}"]`).click());
   const globalResult = () => container.querySelector('[data-testid="job-result-modal"]');
 
@@ -158,5 +158,32 @@ describe('a job the dialog that ran it is still showing', () => {
     await click('background');
     await act(async () => fail(Object.assign(new Error(failed.error.message), { jobTerminalFailure: true, job: failed })));
     expect(globalResult()).not.toBeNull();
+  });
+
+  it("gives a job sent to the background the caller's own failure guidance, when the caller has one for it", async () => {
+    const backgroundFailure = async (failureGuidance) => {
+      let fail;
+      mocks.run.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+      await render({ failureGuidance });
+      await click('run');
+      await click('background');
+      await act(async () => fail(Object.assign(new Error(failed.error.message), { jobTerminalFailure: true, job: failed })));
+      return globalResult().textContent;
+    };
+    const guidance = vi.fn(() => 'loadNoLogFailedGuidance');
+    const text = await backgroundFailure(guidance);
+    expect(guidance).toHaveBeenCalledWith(expect.objectContaining({ jobStatus: 'failed', error: failed.error }));
+    expect(text).toContain('Restore the database from a backup');
+    expect(text).not.toContain('Load only works offline');
+  });
+
+  it('keeps the job type guidance when the caller has none for the failure', async () => {
+    let fail;
+    mocks.run.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+    await render({ failureGuidance: () => undefined });
+    await click('run');
+    await click('background');
+    await act(async () => fail(Object.assign(new Error(failed.error.message), { jobTerminalFailure: true, job: failed })));
+    expect(globalResult().textContent).toContain('Load only works offline');
   });
 });

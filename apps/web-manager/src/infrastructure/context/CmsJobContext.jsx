@@ -73,7 +73,7 @@ export function CmsJobProvider({ children }) {
   }, []);
 
   const notifyTerminal = useCallback(
-    (job, { notify, successMessage, errorMessage }, session) => {
+    (job, { notify, successMessage, errorMessage, failureGuidance }, session) => {
       if (notify === false) return;
       if (job.jobStatus !== 'succeeded' && job.jobStatus !== 'failed' && !job.outcomeUnknown) return;
       if (session !== sessionRef.current) return;
@@ -91,6 +91,9 @@ export function CmsJobProvider({ children }) {
         finishedAt: job.finishedAt,
         successMessage,
         errorMessage,
+        // The caller's own guidance for this failure (a label key), shown in
+        // place of the job type's when the job ran and failed.
+        failureGuidanceKey: job.jobStatus === 'failed' && !job.outcomeUnknown ? failureGuidance?.(job) : undefined,
       };
       setJobResults((prev) => {
         // A failed poll can reach this notification path more than once
@@ -136,6 +139,7 @@ export function CmsJobProvider({ children }) {
         notify = true,
         successMessage,
         errorMessage,
+        failureGuidance,
         initialJob,
       } = options;
 
@@ -172,7 +176,7 @@ export function CmsJobProvider({ children }) {
         const result = await pollPromise;
         const final = normalizeTrackedJob(result);
         upsertJob(jobId, final);
-        notifyTerminal(final, { notify, successMessage, errorMessage }, session);
+        notifyTerminal(final, { notify, successMessage, errorMessage, failureGuidance }, session);
         return result;
       } catch (err) {
         // Cancelled polls (logout / unmount) are not job failures — skip UI update and toast.
@@ -184,7 +188,7 @@ export function CmsJobProvider({ children }) {
         // already dismissed this job's result (useCmsJob), so the global
         // result dialog came up over that dialog's own failure view.
         const interrupted = normalizeTrackedJob(getCmsJobErrorResult(err, lastSeen), lastSeen);
-        notifyTerminal(interrupted, { notify, successMessage, errorMessage }, session);
+        notifyTerminal(interrupted, { notify, successMessage, errorMessage, failureGuidance }, session);
         setJobs((prev) => prev.map((j) => {
           if (j.jobId !== jobId) return j;
           return { ...j, ...normalizeTrackedJob(getCmsJobErrorResult(err, j), j) };

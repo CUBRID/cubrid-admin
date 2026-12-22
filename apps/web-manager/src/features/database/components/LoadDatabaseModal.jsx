@@ -26,13 +26,10 @@ import { ModalStatusLoading,
 } from '../../../components/ds/feedback/ActionStatus';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 
-// A load job that failed after loaddb ran: not one the server turned away before sending it
+// A failed load job's error says loaddb ran: not one the server turned away before sending it
 // (MISSING_DB_CREDENTIALS) or one the database refused for its login (dbLoginCleared).
-const loadRanAndFailed = (err) => {
-  if (!err?.jobTerminalFailure) return false;
-  const error = err.job?.error;
-  return error?.code !== 'MISSING_DB_CREDENTIALS' && !error?.dbLoginCleared;
-};
+const loadJobRan = (job) => job?.error?.code !== 'MISSING_DB_CREDENTIALS' && !job?.error?.dbLoginCleared;
+const loadRanAndFailed = (err) => Boolean(err?.jobTerminalFailure) && loadJobRan(err.job);
 
 export default function LoadDatabaseModal() {
   const CM = useCM();
@@ -297,7 +294,12 @@ export default function LoadDatabaseModal() {
       setResultLog(null);
       const job = await runJob(
         () => databaseJobApi.submitLoad(selectedHostUid, selectedDatabase, payload),
-        { onProgress: (j) => setJobStatus(j.jobStatus ?? j.status) }
+        {
+          onProgress: (j) => setJobStatus(j.jobStatus ?? j.status),
+          // Continued in the background, the result window gives the same
+          // backup guidance for a failed load without logging.
+          failureGuidance: noLog ? (j) => (loadJobRan(j) ? 'loadNoLogFailedGuidance' : undefined) : undefined,
+        }
       );
       if (!wasBackgrounded()) {
         setResultLog(job?.result?.log ?? null);

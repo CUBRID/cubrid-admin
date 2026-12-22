@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LoadDatabaseModal from './LoadDatabaseModal';
 import { CM } from '../../../constants/cmLabels';
 
-const mocks = vi.hoisted(() => ({ submitLoad: vi.fn(), getUnloadInfo: vi.fn() }));
+const mocks = vi.hoisted(() => ({ submitLoad: vi.fn(), getUnloadInfo: vi.fn(), runOptions: vi.fn() }));
 vi.mock('../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
 vi.mock('../databaseApi', () => ({ databaseApi: { getUnloadInfo: mocks.getUnloadInfo } }));
 vi.mock('../databaseJobApi', () => ({ databaseJobApi: { submitLoad: mocks.submitLoad } }));
 vi.mock('../../../infrastructure/hooks/useCmsJob', () => ({
-  useCmsJob: () => ({ runJob: submit => submit(), background: () => {}, wasBackgrounded: () => false }),
+  useCmsJob: () => ({ runJob: (submit, options) => { mocks.runOptions(options); return submit(); }, background: () => {}, wasBackgrounded: () => false }),
 }));
 
 let root, container;
@@ -120,6 +120,24 @@ describe('load without logging', () => {
     expect(container.textContent).toContain(CM.loadNoLogFailedGuidance[0]);
     for (const line of CM.loadDbGuidance) expect(container.textContent).not.toContain(line);
     expect(retryButton()).toBeNull();
+  });
+
+  it('gives the background result the same backup guidance, for a load without logging that ran', async () => {
+    mocks.submitLoad.mockResolvedValue({ jobId: 'job-1' });
+    await render();
+    await click(checkbox('noLog'));
+    await click(runButton());
+    const { failureGuidance } = mocks.runOptions.mock.calls.at(-1)[0];
+    expect(failureGuidance({ jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3' } })).toBe('loadNoLogFailedGuidance');
+    expect(failureGuidance({ jobStatus: 'failed', error: { code: 'MISSING_DB_CREDENTIALS' } })).toBeUndefined();
+    expect(failureGuidance({ jobStatus: 'failed', error: { code: 'REQUEST_FAILED', dbLoginCleared: true } })).toBeUndefined();
+  });
+
+  it('leaves the background result its usual guidance for a load with logging', async () => {
+    mocks.submitLoad.mockResolvedValue({ jobId: 'job-1' });
+    await render();
+    await click(runButton());
+    expect(mocks.runOptions.mock.calls.at(-1)[0].failureGuidance).toBeUndefined();
   });
 
   it('a failed load with logging keeps the usual guidance and retry', async () => {
