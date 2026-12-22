@@ -220,29 +220,28 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
       expect(writes()).toHaveLength(0);
     });
 
-    it('refuses an unknown key or a bad HA value in cubrid_ha.conf, as the engine does, and names haconf', async () => {
-      const error = await service
-        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_node_lst=hagrp@hamaster:haslave', 'ha_port_id=abc'], [])
-        .catch((e) => e);
-      expect(error.additionalData).toMatchObject({
-        confname: 'haconf',
-        problems: [expect.objectContaining({ lineNo: 2, key: 'ha_node_lst', code: 'UNKNOWN_KEY' }), expect.objectContaining({ lineNo: 3, key: 'ha_port_id' })],
+    it('saves cubrid_ha.conf with an unknown key or a bad HA value, and gives each back as a warning', async () => {
+      const result = await service
+        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_node_lst=hagrp@hamaster:haslave', 'ha_port_id=abc'], []);
+      expect(result).toMatchObject({
+        success: true,
+        warningProblems: [expect.objectContaining({ lineNo: 2, key: 'ha_node_lst', code: 'UNKNOWN_KEY' }), expect.objectContaining({ lineNo: 3, key: 'ha_port_id' })],
       });
-      expect(writes()).toHaveLength(0);
+      expect(writes()).toHaveLength(1);
     });
 
     describe('cubrid_ha.conf node list and copy sync modes, as hb start/reload check them (util_make_ha_conf)', () => {
       const save = (lines: string[]) => service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', ...lines], []);
-      const codes = (problems: { code: string; severity?: string; params?: unknown }[]) => problems.map(({ code, severity, params }) => ({ code, severity, params }));
+      const codes = (problems: { code?: string; severity?: string; params?: unknown }[]) => problems.map(({ code, severity, params }) => ({ code, severity, params }));
 
-      it('refuses fewer modes than hosts, and a mode that is not async/semisync/sync among the first ones', async () => {
-        const fewer = await save(['ha_node_list=hagrp@hamaster:haslave:hanew', 'ha_copy_sync_mode=sync:sync']).catch((e) => e);
-        expect(codes(fewer.additionalData.problems)).toEqual([{ code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: undefined, params: { nodes: 3, modes: 2, mayBeReplica: false } }]);
-        const word = await save(['ha_node_list=hagrp@hamaster,haslave', 'ha_copy_sync_mode=sync syn']).catch((e) => e);
-        expect(codes(word.additionalData.problems)).toEqual([{ code: 'HA_COPY_SYNC_MODE_WORD', severity: undefined, params: { value: 'syn', mayBeReplica: false } }]);
-        const noGroup = await save(['ha_node_list=hamaster:haslave']).catch((e) => e);
-        expect(noGroup.additionalData.problems.map((p: { code: string }) => p.code)).toEqual(['HA_NODE_LIST_FORMAT']);
-        expect(writes()).toHaveLength(0);
+      it('warns of fewer modes than hosts, and of a mode that is not async/semisync/sync among the first ones', async () => {
+        const fewer = await save(['ha_node_list=hagrp@hamaster:haslave:hanew', 'ha_copy_sync_mode=sync:sync']);
+        expect(codes(fewer.warningProblems)).toEqual([{ code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: undefined, params: { nodes: 3, modes: 2, mayBeReplica: false } }]);
+        const word = await save(['ha_node_list=hagrp@hamaster,haslave', 'ha_copy_sync_mode=sync syn']);
+        expect(codes(word.warningProblems)).toEqual([{ code: 'HA_COPY_SYNC_MODE_WORD', severity: undefined, params: { value: 'syn', mayBeReplica: false } }]);
+        const noGroup = await save(['ha_node_list=hamaster:haslave']);
+        expect(noGroup.warningProblems.map((p) => p.code)).toEqual(['HA_NODE_LIST_FORMAT']);
+        expect(writes()).toHaveLength(3);
       });
 
       it('accepts what the engine accepts: more modes than hosts (the rest unread), any case, no modes, DEFAULT (every host sync)', async () => {
@@ -255,28 +254,54 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
 
       it('checks the values each host ends up with: [common] under [standalone] and under each [%host|*]', async () => {
         // hamaster reads [common]'s three hosts with its own single mode: heartbeat fails there.
-        const onHost = await save(['ha_node_list=hagrp@hamaster:haslave:hanew', '[%hamaster|*]', 'ha_copy_sync_mode=sync']).catch((e) => e);
-        expect(codes(onHost.additionalData.problems)).toEqual([
+        const onHost = await save(['ha_node_list=hagrp@hamaster:haslave:hanew', '[%hamaster|*]', 'ha_copy_sync_mode=sync']);
+        expect(codes(onHost.warningProblems)).toEqual([
           { code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: undefined, params: { nodes: 3, modes: 1, mayBeReplica: false, host: 'hamaster' } },
         ]);
-        expect(onHost.additionalData.problems[0]).toMatchObject({ lineNo: 4, section: '%hamaster|*' });
+        expect(onHost.warningProblems[0]).toMatchObject({ lineNo: 4, section: '%hamaster|*' });
         // [standalone] (read by the SA-mode cubrid utility) replaces [common]'s modes for every host.
-        const standalone = await save(['ha_node_list=hagrp@hamaster:haslave', 'ha_copy_sync_mode=sync:sync', '[standalone]', 'ha_copy_sync_mode=sync']).catch((e) => e);
-        expect(codes(standalone.additionalData.problems)).toEqual([
+        const standalone = await save(['ha_node_list=hagrp@hamaster:haslave', 'ha_copy_sync_mode=sync:sync', '[standalone]', 'ha_copy_sync_mode=sync']);
+        expect(codes(standalone.warningProblems)).toEqual([
           { code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: undefined, params: { nodes: 2, modes: 1, mayBeReplica: false } },
         ]);
         // A host section that completes the modes for its host is fine.
         await expect(save(['ha_node_list=hagrp@hamaster:haslave', '[%hamaster|*]', 'ha_copy_sync_mode=sync:async'])).resolves.toEqual({ success: true });
-        expect(writes()).toHaveLength(1);
+        expect(writes()).toHaveLength(3);
       });
 
-      const saveRaw = (lines: string[]) => service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', lines, []);
+      it('checks [common]\'s values only for the hosts that read them: every host overriding them leaves no problem from [common]', async () => {
+        // Both hosts override the single mode with two: each host's final values are fine.
+        await expect(save(['ha_node_list=g@a:b', 'ha_copy_sync_mode=sync', '[%a|*]', 'ha_copy_sync_mode=sync:sync', '[%B|*]', 'ha_copy_sync_mode=sync:sync']))
+          .resolves.toEqual({ success: true });
+        // Only a overrides: b still reads [common]'s single mode.
+        const oneHost = await save(['ha_node_list=g@a:b', 'ha_copy_sync_mode=sync', '[%a|*]', 'ha_copy_sync_mode=sync:sync']);
+        expect(codes(oneHost.warningProblems)).toEqual([
+          { code: 'HA_COPY_SYNC_MODE_TOO_FEW', severity: undefined, params: { nodes: 2, modes: 1, mayBeReplica: false } },
+        ]);
+        expect(oneHost.warningProblems[0]).toMatchObject({ lineNo: 3, section: 'common' });
+        // [common] is fine and a's own override is wrong: reported on the override's line, for a.
+        const override = await save(['ha_node_list=g@a:b', 'ha_copy_sync_mode=sync:sync', '[%a|*]', 'ha_copy_sync_mode=sync:snyc', '[%b|*]', 'ha_copy_sync_mode=sync:sync']);
+        expect(codes(override.warningProblems)).toEqual([
+          { code: 'HA_COPY_SYNC_MODE_WORD', severity: undefined, params: { value: 'snyc', mayBeReplica: false, host: 'a' } },
+        ]);
+        expect(override.warningProblems[0]).toMatchObject({ lineNo: 5, section: '%a|*' });
+        // A host overriding ha_node_list with a host that has no section: that host reads [common].
+        const newHost = await save(['ha_node_list=g@a:b', 'ha_copy_sync_mode=sync', '[%a|*]', 'ha_node_list=g@a:b:c', 'ha_copy_sync_mode=sync:sync:sync', '[%b|*]', 'ha_copy_sync_mode=sync:sync']);
+        expect(newHost.warningProblems).toEqual([expect.objectContaining({ code: 'HA_COPY_SYNC_MODE_TOO_FEW', lineNo: 3, section: 'common' })]);
+        // A malformed [common] list fixed only on a: b, named by a's list, has no section and reads it.
+        const malformed = await save(['ha_node_list=a:b', '[%a|*]', 'ha_node_list=g@a:b']);
+        expect(malformed.warningProblems).toEqual([expect.objectContaining({ code: 'HA_NODE_LIST_FORMAT', lineNo: 2, section: 'common' })]);
+        await expect(save(['ha_node_list=a:b', '[%a|*]', 'ha_node_list=g@a:b', '[%b|*]', 'ha_node_list=g@a:b'])).resolves.toEqual({ success: true });
+        expect(writes()).toHaveLength(6);
+      });
+
+      const saveRaw =(lines: string[]) => service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', lines, []);
 
       it('applies the lines before any section after [common] and [standalone], as every load stage repeats them', async () => {
         await expect(saveRaw(['ha_copy_sync_mode=sync:sync:sync', '[common]', 'ha_node_list=g@a:b:c', 'ha_copy_sync_mode=sync:sync']))
           .resolves.toEqual({ success: true });
-        const refused = await saveRaw(['ha_copy_sync_mode=sync', '[common]', 'ha_node_list=g@a:b:c', 'ha_copy_sync_mode=sync:sync:sync']).catch((e) => e);
-        expect(refused.additionalData.problems).toEqual([expect.objectContaining({ code: 'HA_COPY_SYNC_MODE_TOO_FEW', lineNo: 1 })]);
+        const warned = await saveRaw(['ha_copy_sync_mode=sync', '[common]', 'ha_node_list=g@a:b:c', 'ha_copy_sync_mode=sync:sync:sync']);
+        expect(warned.warningProblems).toEqual([expect.objectContaining({ code: 'HA_COPY_SYNC_MODE_TOO_FEW', lineNo: 1 })]);
       });
 
       it('only warns for a host when the result depends on whether the [%host|user] stage runs', async () => {
