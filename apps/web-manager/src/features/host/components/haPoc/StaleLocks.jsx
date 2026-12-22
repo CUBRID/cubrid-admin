@@ -40,7 +40,7 @@ export default function StaleLocks({ locks, required = [], W, agreed = [], onAgr
               <td className={`${cell} font-mono`}>{String(l.node ?? '-')}</td>
               <td className={`${cell} font-mono`}>{String(l.holder_host ?? '-')}</td>
               <td className={`${cell} font-mono`}>{String(l.uuid ?? '-')}</td>
-              <td className={cell}>{W.busyTask[l.task] ?? String(l.task ?? '-')}</td>
+              <td className={cell}>{W.busyTask[l.job] ?? String(l.job ?? l.task ?? '-')}</td>
               <td className={l.status === LOST_OWNER ? `${cell} text-rose-600 dark:text-rose-300` : cell}>{W.staleLockStatus[l.status] ?? String(l.status ?? '-')}</td>
             </tr>
           ))}

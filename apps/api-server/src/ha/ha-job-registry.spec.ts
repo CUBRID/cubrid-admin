@@ -51,4 +51,16 @@ describe('HaJobRegistry', () => {
     expect(await reg.markGone('u', 'h', 'a1', 'apply-config')).toBe(true);
     expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j2']);
   });
+
+  it('reads the HA restart runs as such, and not the files of the settings apply runs (removed)', async () => {
+    const reg = new HaJobRegistry();
+    const now = new Date().toISOString();
+    await reg.add('u', 'h', { ...record('j1'), startedAt: now });
+    const dir = path.join(mockDir, 'ha-poc-jobs');
+    const userDir = path.join(dir, fs.readdirSync(dir)[0]);
+    fs.writeFileSync(path.join(userDir, 'h.restart.json'), JSON.stringify([{ ...record('r1'), startedAt: now }]));
+    fs.writeFileSync(path.join(userDir, 'h.apply-config.json'), JSON.stringify([{ ...record('a1'), startedAt: now }]));
+    const found = await reg.recent('u', 0);
+    expect(found.map((k) => [k.hostUid, k.kind, k.record.uuid]).sort()).toEqual([['h', 'add-nodes', 'j1'], ['h', 'restart', 'r1']]);
+  });
 });

@@ -3,11 +3,12 @@ import { HaJobKind, HaJobRecord, HaJobRegistry } from './ha-job-registry';
 
 export type { HaJobKind };
 
-/** The job that holds an HA group: the NCA host it runs on, its uuid, its CMS task and its state. */
+/** The job that holds an HA group: the NCA host it runs on, its uuid, its CMS task and kind of job, and its state. */
 export interface HaLockOwner {
   hostUid: string;
   uuid: string;
   task: string;
+  job: string;
   status: string;
 }
 
@@ -27,10 +28,10 @@ export type HaStatusOf = (userId: string, hostUid: string, uuid: string, kind: H
 const HOLDING = new Set(['running', 'interrupted', 'rollback_blocked']);
 // How far back this user's kept runs are looked at (after this server restarted, the runs it started are not known).
 const RECENT_MS = 12 * 60 * 60 * 1000;
-const TASK: Record<HaJobKind, string> = { 'add-nodes': 'ha_add_nodes', 'apply-config': 'ha_apply_config' };
+const JOB: Record<HaJobKind, string> = { 'add-nodes': 'add_nodes', restart: 'restart' };
 
-/** The kind of job of a CMS task name (ha_apply_config, else node add). */
-export const kindOfTask = (task: unknown): HaJobKind => (task === 'ha_apply_config' ? 'apply-config' : 'add-nodes');
+/** The kind of job of CMS's `job` field (restart, else node add). */
+export const kindOfJob = (job: unknown): HaJobKind => (job === 'restart' ? 'restart' : 'add-nodes');
 
 /** Whether a job's state keeps its HA lock: going on, stopped until undone, or CMS says it holds it (lock_held). */
 export const holdsLock = (state: HaJobState) => {
@@ -42,7 +43,7 @@ type Run = { userId: string; hostUid: string; kind: HaJobKind; nodes: string[] }
 const hostsOf = (record: HaJobRecord) => [...(record.newNodes ?? []), ...(record.existingNodes ?? [])].map((n) => n?.host).filter(Boolean);
 
 /**
- * POC (HA node add, HA settings apply): refuses a plan or run while another job holds the same HA group,
+ * POC (HA node add, HA restart): refuses a plan or run while another job holds the same HA group,
  * which CMS cannot see when that job runs on another node's CMS (another host in NCA). The group of a job
  * is its host and every node of it (its request, and the nodes its status names); a start conflicts when
  * it goes to the same host or names one of those nodes. A job counts while CMS says it holds its lock.
@@ -100,8 +101,8 @@ export class HaGroupGuard {
         return {
           busy: true,
           error: 'busy',
-          message: `another HA job holds this group: ${TASK[run.kind]} ${uuid} on ${run.hostUid} (${status})`,
-          lock_owner: { hostUid: run.hostUid, uuid, task: TASK[run.kind], status },
+          message: `another HA job holds this group: ${JOB[run.kind]} ${uuid} on ${run.hostUid} (${status})`,
+          lock_owner: { hostUid: run.hostUid, uuid, task: 'ha_task', job: JOB[run.kind], status },
         };
       }
     }

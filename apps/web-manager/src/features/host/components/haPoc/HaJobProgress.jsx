@@ -464,6 +464,12 @@ export default function HaJobProgress({
           {L.stepOf(job.step_no, job.step_count)}, {promoting && isPromoteStep(current) ? `${L.promoteGroup} · ` : ''}{currentTitle}{where ? ` (${where})` : ''}
         </span>
       ) : null}
+      {/* What a running job waits for, with no time limit (CMS waiting_for, waiting_sec): its way out is Cancel. */}
+      {live && L.waitingFor[job.waiting_for] && (
+        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-waiting">
+          {L.waitingFor[job.waiting_for](Math.floor((Number(job.waiting_sec) || 0) / 60))}
+        </span>
+      )}
       {phases.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-13" data-testid="ha-job-full-restart">
           <span className="font-medium">{L.fullPhaseTitle}:</span>

@@ -9,7 +9,7 @@ import { isPromoteStep, rowsOf, warningsBesideTables } from './haPocShared';
 import StaleLocks from './StaleLocks';
 import OldRecords from './OldRecords';
 
-// POC (HA node add): what CMS's plan (ha_add_nodes, action plan) says it
+// POC (HA node add): what CMS's plan (ha_task, action plan) says it
 // will do, shown before run: the nodes and their roles, the promotion to HA
 // master (single server), the backup source when it is not the master, the other databases on the new nodes, each new
 // node's paths, what changes in which file, the sizes, the replication

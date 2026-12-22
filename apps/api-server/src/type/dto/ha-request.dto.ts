@@ -16,7 +16,7 @@ export class HeartbeatListDto {
 
 /**
  * POC (HA slave add, run on the master): ssh connection check from this host
- * (the master) to the new slave or a replica (CMS ha_check_ssh). The
+ * (the master) to the new slave or a replica (CMS ha_task, action check_ssh). The
  * password goes only into the request with the host key the user
  * confirmed; it is not saved, and the log hides it (its key contains "pass").
  */
@@ -94,7 +94,7 @@ export class HaHostsEntryDto {
 }
 
 /**
- * POC (HA node add, CMS ha_add_nodes): new slaves and replicas for this
+ * POC (HA node add, CMS ha_task job add_nodes): new slaves and replicas for this
  * host's HA group in one job. `plan` checks every node and returns what run
  * would do, changing nothing; `run` does it. A single (non-HA) host is first
  * promoted to an HA master with `dbNames`. The restart confirmations go only

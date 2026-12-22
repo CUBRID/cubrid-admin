@@ -27,8 +27,8 @@ export interface HaJobRecord {
 
 const KEEP = 20;
 
-/** Which job a record is of: node add runs (the default) and HA settings apply runs are kept apart. */
-export type HaJobKind = 'add-nodes' | 'apply-config';
+/** Which job a record is of: node add runs (the default) and HA restart runs are kept apart. */
+export type HaJobKind = 'add-nodes' | 'restart';
 
 /**
  * POC (HA node add): the runs started on each host, so that a run can be
@@ -59,7 +59,7 @@ export class HaJobRegistry {
 
   /**
    * This user's runs on every host started since `sinceMs` (epoch ms), with the host and the kind of job
-   * (a file named <host>.apply-config.json holds settings apply runs); not the runs CMS no longer has.
+   * (a file named <host>.restart.json holds HA restart runs); not the runs CMS no longer has.
    */
   async recent(userId: string, sinceMs: number): Promise<{ hostUid: string; kind: HaJobKind; record: HaJobRecord }[]> {
     const dir = path.dirname(this.file(userId, 'x', 'add-nodes'));
@@ -71,9 +71,10 @@ export class HaJobRegistry {
       throw err;
     }
     const found: { hostUid: string; kind: HaJobKind; record: HaJobRecord }[] = [];
-    for (const name of names.filter((n) => n.endsWith('.json'))) {
-      const apply = name.endsWith('.apply-config.json');
-      const hostUid = decodeURIComponent(name.slice(0, -(apply ? '.apply-config.json' : '.json').length));
+    // A file of the settings apply runs (removed) is not read: its runs are not of any kind kept now.
+    for (const name of names.filter((n) => n.endsWith('.json') && !n.endsWith('.apply-config.json'))) {
+      const restart = name.endsWith('.restart.json');
+      const hostUid = decodeURIComponent(name.slice(0, -(restart ? '.restart.json' : '.json').length));
       let records: unknown;
       try {
         records = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8'));
@@ -83,7 +84,7 @@ export class HaJobRegistry {
       for (const record of Array.isArray(records) ? records : []) {
         const started = Date.parse(record?.startedAt);
         if (typeof record?.uuid === 'string' && !record.gone && Number.isFinite(started) && started >= sinceMs) {
-          found.push({ hostUid, kind: apply ? 'apply-config' : 'add-nodes', record });
+          found.push({ hostUid, kind: restart ? 'restart' : 'add-nodes', record });
         }
       }
     }

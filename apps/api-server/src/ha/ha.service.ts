@@ -5,7 +5,7 @@ import { DatabaseUserService } from '@database/user/database-user.service';
 import { CmsError } from '@error/cms/cms-error';
 import { LockError } from '@error/lock/lock-error';
 import { HaJobNode, HaJobRegistry } from './ha-job-registry';
-import { HaGroupGuard, HaJobKind, holdsLock, kindOfTask } from './ha-group-guard';
+import { HaGroupGuard, HaJobKind, holdsLock, kindOfJob } from './ha-group-guard';
 import { Injectable } from '@nestjs/common';
 import { HaAddNodesCleanupDto, HaAddNodesDto, HaApplyConfigDto, HaApplyConfigRollbackDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
 import {
@@ -25,19 +25,15 @@ import {
 import { HeartbeatListClientRequest, HeartbeatListClientResponse } from '@api-interfaces';
 
 /**
- * POC (HA node add): CMS tasks on the host the job runs from (the master, or
- * a single server it first promotes to one). Its CMS checks ssh to each node
- * and runs the add-nodes script, which adds new slaves and replicas over ssh.
+ * POC (HA node add, HA restart): the one CMS task of HA jobs, on the host the job runs from (the master, or a
+ * single server it first promotes to one); `action` says what it does, and plan and run take the kind of job
+ * (`job`: add_nodes or restart). Status, cancel, rollback, cleanup and force_unlock find the job by its uuid.
  * Linux CMS builds only.
  */
-const HA_NODES_TASKS = {
-  sshCheck: 'ha_check_ssh',
-  addNodes: 'ha_add_nodes',
-  status: 'ha_add_nodes_status',
-  cancel: 'ha_add_nodes_cancel',
-  applyConfig: 'ha_apply_config',
-} as const;
-// ha_check_ssh: a key scan, the login methods and the login, about 50 s at most (v5); under the
+const HA_TASK = 'ha_task';
+/** The kind of job as CMS names it (`job`), by the kind NCA keeps it as. */
+const CMS_JOB: Record<HaJobKind, string> = { 'add-nodes': 'add_nodes', restart: 'restart' };
+// action check_ssh: a key scan, the login methods and the login, about 50 s at most (v5); under the
 // browser's 60 s.
 const SSH_CHECK_TIMEOUT_MS = 55_000;
 // CMS's note when it has no job of that uuid (status, rollback, cleanup), and the state the screen gets for it.
@@ -70,12 +66,12 @@ const gateFields = (gate: HaJobGate): HaJobGateFields => (gate.ignoreHaJob ? { i
 // CMS refused such a request because an HA job holds the node (lock_owner, lock_host, lock_task, lock_since).
 const HA_JOB_LOCKED = 'ha_job_locked';
 /** The job that holds a node, as the refusal names it. */
-type HaJobHolder = { uuid: string; task: string; status: string; host: string };
+type HaJobHolder = { uuid: string; task: string; job: string; status: string; host: string };
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 /** The refusal of a request while an HA job holds the node: the job named, for the screen. */
 const haJobLocked = (holder: HaJobHolder, originalError?: Error) => LockError.LockAlreadyHeld({
   reason: 'HA_JOB',
-  message: `An HA job holds this node (release it with Force unlock): ${holder.task || 'HA job'} ${holder.uuid}${holder.status ? ` (${holder.status})` : ''}${holder.host ? ` on ${holder.host}` : ''}`,
+  message: `An HA job holds this node (release it with Force unlock): ${holder.job || holder.task || 'HA job'} ${holder.uuid}${holder.status ? ` (${holder.status})` : ''}${holder.host ? ` on ${holder.host}` : ''}`,
   haJob: holder,
 }, originalError);
 
@@ -230,7 +226,7 @@ export class HaService extends BaseService {
 
   /**
    * U14: refuses (LockError, reason HA_JOB) a request that would change HA or the files an HA job edits while an HA
-   * job (node add or settings apply) holds this node: a job of this host's CMS that holds its lock (CMS action jobs),
+   * job (node add or HA restart) holds this node: a job of this host's CMS that holds its lock (CMS action jobs),
    * or the HA group lock line of a job of another node. That line is passed over (the gate's ignoreHaJob) only when
    * the job's host, known here, says it holds nothing any more. A CMS without the jobs task, or one that does not
    * answer it, is not checked here: CMS's own refusal (ha_job_locked) still guards the node.
@@ -240,7 +236,7 @@ export class HaService extends BaseService {
     if (this.noJobsTask.get(hostUid) === token) return {};
     let res: Record<string, unknown>;
     try {
-      res = (await this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, { action: 'jobs' }))) as Record<string, unknown>;
+      res = (await this.pocCall(userId, hostUid, this.taskRequest('jobs', {}))) as Record<string, unknown>;
     } catch (err) {
       const note = err instanceof CmsError ? err.additionalData?.response?.note : undefined;
       if (typeof note === 'string' && note.startsWith('Undefined request')) this.noJobsTask.set(hostUid, token);
@@ -248,12 +244,12 @@ export class HaService extends BaseService {
     }
     const rows = Array.isArray(res?.jobs) ? res.jobs as Record<string, unknown>[] : [];
     const held = rows.find((r) => r && str(r.uuid));
-    if (held) throw haJobLocked({ uuid: str(held.uuid), task: str(held.task), status: str(held.job_status), host: '' });
+    if (held) throw haJobLocked({ uuid: str(held.uuid), task: str(held.task), job: str(held.job), status: str(held.job_status), host: '' });
     const lock = res?.group_lock as Record<string, unknown> | undefined;
     const uuid = str(lock?.uuid);
     if (!uuid) return {};
-    if (await this.lockLineEnded(userId, uuid, lock?.task)) return { ignoreHaJob: uuid };
-    throw haJobLocked({ uuid, task: str(lock?.task), status: '', host: str(lock?.host) });
+    if (await this.lockLineEnded(userId, uuid, lock?.job)) return { ignoreHaJob: uuid };
+    throw haJobLocked({ uuid, task: str(lock?.task), job: str(lock?.job), status: '', host: str(lock?.host) });
   }
 
   /**
@@ -269,7 +265,7 @@ export class HaService extends BaseService {
     } catch (err) {
       const holder = this.lockedBy(err);
       if (!holder) throw err;
-      if (holder.uuid && holder.uuid !== g.ignoreHaJob && await this.lockLineEnded(userId, holder.uuid, holder.task)) {
+      if (holder.uuid && holder.uuid !== g.ignoreHaJob && await this.lockLineEnded(userId, holder.uuid, holder.job)) {
         try {
           return await send(gateFields({ ignoreHaJob: holder.uuid }));
         } catch (again) {
@@ -287,15 +283,15 @@ export class HaService extends BaseService {
     if (!response || response.error !== HA_JOB_LOCKED) return undefined;
     const owner = response.lock_owner;
     const uuid = typeof owner === 'string' ? owner : str((owner as { uuid?: unknown } | undefined)?.uuid);
-    return { uuid, task: str(response.lock_task), status: '', host: str(response.lock_host) };
+    return { uuid, task: str(response.lock_task), job: str(response.lock_job ?? response.job), status: '', host: str(response.lock_host) };
   }
 
   /** Whether an HA group lock line's job ended holding nothing, as its host (known here) says; false when not known. */
-  private async lockLineEnded(userId: string, uuid: string, task: unknown): Promise<boolean> {
+  private async lockLineEnded(userId: string, uuid: string, job: unknown): Promise<boolean> {
     const owner = await this.groupGuard.hostOf(userId, uuid).catch(() => undefined);
     if (!owner) return false;
     try {
-      return !holdsLock(await this.jobState(userId, owner, uuid, kindOfTask(task)));
+      return !holdsLock(await this.jobState(userId, owner, uuid, kindOfJob(job)));
     } catch {
       return false;
     }
@@ -310,12 +306,14 @@ export class HaService extends BaseService {
     return request;
   }
 
-  /** A job's state only (no log), for the group guard: the status task of its kind. */
+  /** A request of the HA job task (ha_task) with its action. */
+  private taskRequest(action: string, fields: Record<string, unknown>): CmsPocRequest {
+    return this.pocRequest(HA_TASK, { action, ...fields });
+  }
+
+  /** A job's state only (no log), for the group guard. */
   private jobState(userId: string, hostUid: string, uuid: string, kind: HaJobKind) {
-    const fields = { uuid, offset: String(Number.MAX_SAFE_INTEGER) };
-    const request = kind === 'apply-config'
-      ? this.pocRequest(HA_NODES_TASKS.applyConfig, { action: 'status', ...fields })
-      : this.pocRequest(HA_NODES_TASKS.status, fields);
+    const request = this.taskRequest('status', { uuid, offset: String(Number.MAX_SAFE_INTEGER) });
     return this.withJobGone(userId, hostUid, uuid, kind, () => this.pocCall(userId, hostUid, request)) as Promise<{ job_status?: unknown; nodes?: unknown }>;
   }
 
@@ -367,13 +365,13 @@ export class HaService extends BaseService {
 
   /**
    * POC: ssh from this host (the master) to the new slave or a replica (CMS
-   * ha_check_ssh). Without a fingerprint CMS stops before the password and
+   * ha_task action check_ssh). Without a fingerprint CMS stops before the password and
    * returns hostkey_unknown with the node's key; with the one the user
    * confirmed and the password it logs in and compares versions.
    */
   @HandleCmsErrors()
   async checkSshConnection(userId: string, hostUid: string, request: HaSshCheckDto) {
-    return this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.sshCheck, {
+    return this.pocCall(userId, hostUid, this.taskRequest('check_ssh', {
       host: request.host,
       ssh_port: String(request.sshPort),
       os_user: request.osUser,
@@ -384,7 +382,7 @@ export class HaService extends BaseService {
   }
 
   /**
-   * ha_add_nodes answers failure itself, with no job, when CMS could not log
+   * A plan or run answers failure itself, with no job, when CMS could not log
    * in to every node (C3): that answer (error, message, error_action and each
    * node's result) goes to the screen as data with `login_failed`, for it to
    * show per node. Another job's lock (busy) and a START_REFUSALS code come
@@ -421,7 +419,7 @@ export class HaService extends BaseService {
     }
   }
 
-  /** A node as ha_check_ssh and ha_add_nodes take it; the log hides os_password at any depth. */
+  /** A node as ha_task takes it; the log hides os_password at any depth. */
   private nodeFields(n: HaSshNodeDto) {
     return {
       host: n.host,
@@ -454,7 +452,7 @@ export class HaService extends BaseService {
   }
 
   /**
-   * POC: starts a job (CMS ha_add_nodes): `plan` checks every node and writes
+   * POC: starts a node add (CMS ha_task, job add_nodes): `plan` checks every node and writes
    * what run would do, changing nothing; `run` adds the new nodes. Returns its
    * uuid; the result comes through status. The restart confirmations go only
    * with run.
@@ -469,8 +467,8 @@ export class HaService extends BaseService {
     const busy = await this.groupGuard.check(userId, hostUid, nodeNames, (u, h, id, kind) => this.jobState(u, h, id, kind));
     if (busy) return busy;
     const accounts = run ? undefined : await this.liveDbAccounts(userId, hostUid, request.checkDbNames);
-    const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
-      action: request.action,
+    const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest(request.action, {
+      job: CMS_JOB['add-nodes'],
       new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
       existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
       db_names: promoting ? request.dbNames.join(',') : undefined,
@@ -517,10 +515,10 @@ export class HaService extends BaseService {
     return this.jobRegistry.list(userId, hostUid);
   }
 
-  /** POC: a job's state, its steps, the plan and the log after `offset` (CMS ha_add_nodes_status). */
+  /** POC: a job's state, its steps, the plan and the log after `offset` (CMS ha_task, action status). */
   @HandleCmsErrors()
   async addNodesStatus(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    const res = await this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.status, {
+    const res = await this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.pocCall(userId, hostUid, this.taskRequest('status', {
       uuid: request.uuid,
       offset: String(request.offset ?? 0),
     })));
@@ -528,13 +526,13 @@ export class HaService extends BaseService {
   }
 
   /**
-   * POC: the jobs of this host's CMS that hold the HA lock (CMS ha_add_nodes, action jobs; both kinds of job),
+   * POC: the jobs of this host's CMS that hold the HA lock (CMS ha_task, action jobs; both kinds of job),
    * the HA group lock line on it (a job of this or another node) and its local lock line. The group lock's
    * job gets its NCA host when it is known here.
    */
   @HandleCmsErrors()
   async heldJobs(userId: string, hostUid: string) {
-    const res = (await this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, { action: 'jobs' }))) as Record<string, unknown>;
+    const res = (await this.pocCall(userId, hostUid, this.taskRequest('jobs', {}))) as Record<string, unknown>;
     const lock = res?.group_lock as { uuid?: unknown } | undefined;
     if (lock && typeof lock === 'object' && typeof lock.uuid === 'string' && lock.uuid) {
       const owner = await this.groupGuard.hostOf(userId, lock.uuid);
@@ -561,13 +559,13 @@ export class HaService extends BaseService {
   }
 
   /**
-   * POC: cancels the running job; with auto_rollback the script then undoes what it changed (CMS ha_add_nodes_cancel).
+   * POC: cancels the running job; with auto_rollback the script then undoes what it changed (CMS ha_task, action cancel).
    * Refused (as data) when it has ended (job_not_running) or the cancel could not be sent (cancel_failed).
    */
   @HandleCmsErrors()
   async cancelAddNodes(userId: string, hostUid: string, request: HaAddNodesJobDto) {
     return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withRefusal(['job_not_running', 'cancel_failed'], () => (
-      this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.cancel, { uuid: request.uuid }))
+      this.pocCall(userId, hostUid, this.taskRequest('cancel', { uuid: request.uuid }))
     )));
   }
 
@@ -579,9 +577,8 @@ export class HaService extends BaseService {
    */
   @HandleCmsErrors()
   async forceUnlock(userId: string, hostUid: string, request: HaAddNodesJobDto, kind: HaJobKind) {
-    const task = kind === 'apply-config' ? 'ha_apply_config' : HA_NODES_TASKS.addNodes;
     const res = await this.withJobGone(userId, hostUid, request.uuid, kind, () => this.withRefusal(['job_running', 'confirm_required', 'not_held'], () => (
-      this.pocCall(userId, hostUid, this.pocRequest(task, { action: 'force_unlock', uuid: request.uuid, confirm: 'yes' }))
+      this.pocCall(userId, hostUid, this.taskRequest('force_unlock', { uuid: request.uuid, confirm: 'yes' }))
     )));
     if ((res as { job_status?: unknown })?.job_status === 'force_unlocked') this.groupGuard.forget(request.uuid);
     return res;
@@ -594,20 +591,18 @@ export class HaService extends BaseService {
    */
   @HandleCmsErrors()
   async forceUnlockLine(userId: string, hostUid: string, request: HaAddNodesJobDto, kind: HaJobKind) {
-    const task = kind === 'apply-config' ? 'ha_apply_config' : HA_NODES_TASKS.addNodes;
     return this.withRefusal(['no_such_job', 'job_running', 'confirm_required', 'not_held'], () => (
-      this.pocCall(userId, hostUid, this.pocRequest(task, { action: 'force_unlock', uuid: request.uuid, confirm: 'yes' }))
+      this.pocCall(userId, hostUid, this.taskRequest('force_unlock', { uuid: request.uuid, confirm: 'yes' }))
     ));
   }
 
-  /** POC: undoes what an interrupted job changed, from its undo record (CMS ha_add_nodes, action rollback, same uuid). */
+  /** POC: undoes what an interrupted job changed, from its undo record (CMS ha_task, action rollback, same uuid). */
   @HandleCmsErrors()
   async rollbackAddNodes(userId: string, hostUid: string, request: HaAddNodesRollbackDto) {
     // A node left out that still answers (abandon_node_alive), or whose name does not resolve here so it could not be
     // checked (abandon_node_unchecked, without confirmAbandonUnchecked), is refused as data.
     return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withRefusal(['abandon_node_alive', 'abandon_node_unchecked'], () => (
-      this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
-        action: 'rollback',
+      this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest('rollback', {
         uuid: request.uuid,
         new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
         existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
@@ -620,11 +615,10 @@ export class HaService extends BaseService {
     )));
   }
 
-  /** POC: deletes the old database folders a successful job moved aside on the new nodes (CMS ha_add_nodes, action cleanup). */
+  /** POC: deletes the old database folders a successful job moved aside on the new nodes (CMS ha_task, action cleanup). */
   @HandleCmsErrors()
   async cleanupAddNodes(userId: string, hostUid: string, request: HaAddNodesCleanupDto) {
-    return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
-      action: 'cleanup',
+    return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest('cleanup', {
       uuid: request.uuid,
       new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
     }))));

@@ -22,7 +22,7 @@ export const STATE_STYLE = {
   force_unlocked: 'text-amber-600',
 };
 
-// How a job ends (ha_add_nodes_status job_status): done, or failed / cancelled and undone (or not
+// How a job ends (ha_task status job_status): done, or failed / cancelled and undone (or not
 // entirely), or stopped: its script gone mid-way (interrupted), or a command that did not answer so
 // nothing was undone on top of it (rollback_blocked); those two are undone on request. CMS itself
 // answers failure (error not_started) for a job whose script never wrote its first state.
@@ -280,7 +280,7 @@ export const unfinishedFromHeld = (held, records) => {
       noRecord: true,
     },
     status: j,
-    task: typeof j.task === 'string' && j.task ? j.task : undefined,
+    job: typeof j.job === 'string' && j.job ? j.job : undefined,
   }));
 };
 
@@ -318,9 +318,9 @@ export const isAnswerLate = (err) => {
 // How long, and how often, CMS's list of HA jobs is looked at for a job whose start answer came late.
 export const LATE_LOOKUP_MS = 3 * 60 * 1000;
 export const LATE_LOOKUP_STEP_MS = 3000;
-/** The job a start whose answer came late began: CMS's running job of that task and action (CMS runs one at a time). */
-export const lateStartedJob = (held, task, action) => rowsOf(held?.jobs).find((j) => typeof j.uuid === 'string' && j.uuid
-  && (j.task || 'ha_add_nodes') === task && j.action === action && j.job_status === 'running');
+/** The job a start whose answer came late began: CMS's running job of that kind and action (CMS runs one at a time). */
+export const lateStartedJob = (held, job, action) => rowsOf(held?.jobs).find((j) => typeof j.uuid === 'string' && j.uuid
+  && j.job === job && j.action === action && j.job_status === 'running');
 
 export function errorText(err) {
   return err?.response?.data?.message || err?.message || String(err);

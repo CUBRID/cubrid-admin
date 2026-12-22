@@ -20,7 +20,7 @@ export default function BusyOwner({ busy, W, openers, testId = 'ha-busy' }) {
       <Typography variant="h4">{W.busyTitle}</Typography>
       {owner && (
         <span data-testid={`${testId}-owner`}>
-          {W.busyTask[owner.task] ?? String(owner.task ?? '-')} · <b className="font-mono">{host?.alias || host?.address || String(owner.host || owner.hostUid || '-')}</b>
+          {W.busyTask[owner.job] ?? String(owner.job ?? owner.task ?? '-')} · <b className="font-mono">{host?.alias || host?.address || String(owner.host || owner.hostUid || '-')}</b>
           {owner.status ? ` · ${owner.status}` : ''}
         </span>
       )}
