@@ -116,7 +116,7 @@ describe('DatabaseLifecycleService', () => {
       providers: [
         DatabaseLifecycleService,
         DatabaseInfoService,
-        { provide: CmsAccountPermissionService, useValue: { getPermissions: jest.fn(), assertBrokerControl: jest.fn(), assertHostStats: jest.fn(), assertDatabaseStartStop: jest.fn() } },
+        { provide: CmsAccountPermissionService, useValue: { getPermissions: jest.fn(), assertBrokerControl: jest.fn(), assertHostStats: jest.fn(), assertDatabaseStartStop: jest.fn(), assertHaNodeStartStop: jest.fn() } },
         {
           provide: HostService,
           useValue: mockHostService,

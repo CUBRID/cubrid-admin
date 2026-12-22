@@ -18,6 +18,18 @@ export const mayReadHostStats = (permissions) =>
 export const mayStartStopDatabase = (permissions, dbname) =>
   !known(permissions) || permissions.dbcreate === 'admin' || (permissions.dbnames ?? []).includes(dbname);
 
+/**
+ * Service start/stop/restart on an HA node (`isHaNode`): the node-wide
+ * ha_start/ha_stop acts on every database in `haDbNames` (ha_db_list), so
+ * each must pass mayStartStopDatabase; with the list empty, DB creation
+ * `admin`. While `haDbNames` is not loaded the server decides.
+ */
+export const mayStartStopHaNode = (permissions, isHaNode, haDbNames) => {
+  if (!known(permissions) || !isHaNode || !Array.isArray(haDbNames)) return true;
+  if (permissions.dbcreate === 'admin') return true;
+  return haDbNames.length > 0 && haDbNames.every((dbname) => (permissions.dbnames ?? []).includes(dbname));
+};
+
 /** The host's permissions entry from the root state. */
 export const cmsPermissionsOf = (state, hostUid) => state.host.cmsPermissions?.[hostUid];
 

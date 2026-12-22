@@ -239,6 +239,11 @@ export function getPublicClientErrorMessage(payload: PublicErrorPayload): string
         if (additionalData?.permission === 'statusMonitor') {
           return `The CMS account of this host${account} has no permission to view host status.`;
         }
+        if (additionalData?.permission === 'database' && Array.isArray(additionalData?.dbnames)) {
+          // A whole-service start/stop/restart on an HA node (assertHaNodeStartStop).
+          const dbs = additionalData.dbnames.length > 0 ? ` (${additionalData.dbnames.join(', ')})` : '';
+          return `The CMS account of this host${account} has no permission to start or stop all the HA databases of this node${dbs}.`;
+        }
         if (additionalData?.permission === 'database') {
           const db = typeof additionalData?.dbname === 'string' ? ` ${additionalData.dbname}` : '';
           return `The CMS account of this host${account} has no permission to start or stop database${db}.`;

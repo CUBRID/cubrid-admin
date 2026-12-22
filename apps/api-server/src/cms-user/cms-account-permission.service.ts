@@ -30,6 +30,15 @@ export const mayReadHostStats = (p: CmsAccountPermissions): boolean =>
 export const mayStartStopDatabase = (p: CmsAccountPermissions, dbname: string): boolean =>
   p.admin || p.dbcreate === 'admin' || p.dbnames.includes(dbname);
 
+/**
+ * A node-wide `ha_start`/`ha_stop` (whole-service start/stop/restart on an HA
+ * node): it acts on every database in `ha_db_list`, so each must pass
+ * mayStartStopDatabase. When the list is empty or unreadable the engine's
+ * targets are unknown, so DB creation `admin` is needed.
+ */
+export const mayStartStopHaNode = (p: CmsAccountPermissions, haDbNames: string[]): boolean =>
+  p.admin || p.dbcreate === 'admin' || (haDbNames.length > 0 && haDbNames.every((dbname) => p.dbnames.includes(dbname)));
+
 const field = (row: Record<string, unknown>, name: string): unknown => row[name] ?? row[`@${name}`];
 
 const text = (value: unknown, fallback: string): string =>
@@ -156,5 +165,29 @@ export class CmsAccountPermissionService extends BaseService {
     if (!mayStartStopDatabase(permissions, dbname)) {
       throw HostError.CmsPermissionRequired({ hostUid, username: permissions.username, permission: 'database', dbname });
     }
+  }
+
+  /**
+   * Whole-service start/stop/restart: on an HA node (`readHaNode`, read only
+   * when DB creation `admin` does not settle it) the node-wide request must
+   * pass mayStartStopHaNode. `dbnames` in the error: the HA databases the
+   * account may not start or stop (empty when `ha_db_list` is unknown).
+   */
+  async assertHaNodeStartStop(
+    userId: string,
+    hostUid: string,
+    readHaNode: () => Promise<{ haNode: boolean; haDbNames: Set<string> }>
+  ): Promise<void> {
+    const permissions = await this.getPermissions(userId, hostUid);
+    if (permissions.admin || permissions.dbcreate === 'admin') return;
+    const { haNode, haDbNames } = await readHaNode();
+    const names = [...haDbNames];
+    if (!haNode || mayStartStopHaNode(permissions, names)) return;
+    throw HostError.CmsPermissionRequired({
+      hostUid,
+      username: permissions.username,
+      permission: 'database',
+      dbnames: names.filter((dbname) => !mayStartStopDatabase(permissions, dbname)),
+    });
   }
 }

@@ -116,7 +116,7 @@ import { useHostActivation } from '../../host/useHostActivation';
 import { useRefillNavigatorLists } from '../sidebar/useRefillNavigatorLists';
 import { menuOffReason } from '../menuOffReason';
 import { isCmsAdminHost } from '../../host/cmsAdmin';
-import { mayControlBrokers, mayStartStopDatabase } from '../../host/cmsPermissions';
+import { mayControlBrokers, mayStartStopDatabase, mayStartStopHaNode } from '../../host/cmsPermissions';
 import { fetchCmsPermissions } from '../../host/hostSlice';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 
@@ -396,6 +396,10 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   // The hint when the host's CMS account may not do it (cmsPermissions.js), else undefined.
   const brokerPermissionHint = (hostUid) =>
     (mayControlBrokers(cmsPermissions?.[hostUid]) ? undefined : CM.cmsBrokerPermissionHint);
+  // Service start/stop/restart: brokers, and on an HA node every HA database (one node-wide ha_start/ha_stop).
+  const servicePermissionHint = (hostUid) =>
+    brokerPermissionHint(hostUid)
+    ?? (mayStartStopHaNode(cmsPermissions?.[hostUid], haInfo?.[hostUid]?.isHA === true, haDbNamesByHost[hostUid]) ? undefined : CM.cmsHaNodePermissionHint);
   const dbPermissionHint = (db) =>
     (mayStartStopDatabase(cmsPermissions?.[selectedHostUid], db) ? undefined : CM.cmsDbPermissionHint);
   const dbControlOffReason = (db) => menuOffReason(CM, {
@@ -1402,8 +1406,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           <MenuItem
             icon="play_arrow"
             label={CM.startService}
-            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading || Boolean(brokerPermissionHint(contextMenu.hostUid))}
-            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading, cmsPermission: brokerPermissionHint(contextMenu.hostUid) })}
+            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading || Boolean(servicePermissionHint(contextMenu.hostUid))}
+            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading, cmsPermission: servicePermissionHint(contextMenu.hostUid) })}
             onClick={() => {
               const hostUid = contextMenu.hostUid;
               setContextMenu(null);
@@ -1413,8 +1417,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           <MenuItem
             icon="stop"
             label={CM.stopService}
-            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading || Boolean(brokerPermissionHint(contextMenu.hostUid))}
-            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading, cmsPermission: brokerPermissionHint(contextMenu.hostUid) })}
+            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading || Boolean(servicePermissionHint(contextMenu.hostUid))}
+            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading, cmsPermission: servicePermissionHint(contextMenu.hostUid) })}
             onClick={() => {
               const hostUid = contextMenu.hostUid;
               const serverName = contextMenu.alias || contextMenu.server || hostUid;
@@ -1425,8 +1429,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           <MenuItem
             icon="restart_alt"
             label={CM.restartService}
-            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading || Boolean(brokerPermissionHint(contextMenu.hostUid))}
-            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading, cmsPermission: brokerPermissionHint(contextMenu.hostUid) })}
+            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading || Boolean(servicePermissionHint(contextMenu.hostUid))}
+            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading, cmsPermission: servicePermissionHint(contextMenu.hostUid) })}
             onClick={() => {
               const hostUid = contextMenu.hostUid;
               const serverName = contextMenu.alias || contextMenu.server || hostUid;

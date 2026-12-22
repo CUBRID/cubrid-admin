@@ -946,6 +946,21 @@ export class DatabaseLifecycleService extends BaseService {
   }
 
   /**
+   * The CMS account's permissions for a whole-service start/stop/restart,
+   * checked once before anything runs, so a refused one stops no broker:
+   * broker control, and on an HA node the node-wide ha_start/ha_stop
+   * (assertHaNodeStartStop), which the engine applies to every HA database
+   * without a per-database check. The non-HA databases are still checked one
+   * by one (gateStartStop) and reported as failures.
+   */
+  private async assertServiceControl(userId: string, hostUid: string): Promise<void> {
+    await this.cmsAccountPermissionService.assertBrokerControl(userId, hostUid);
+    await this.cmsAccountPermissionService.assertHaNodeStartStop(userId, hostUid, () =>
+      this.databaseInfoService.getHaNodeState(userId, hostUid)
+    );
+  }
+
+  /**
    * Start the whole service on a host in one call: brokers, then databases —
    * matching `cubrid service start`. Reads cubridconf's `[service]` section
    * to decide whether server autostart is enabled (`service=...,server,...`)
@@ -971,8 +986,8 @@ export class DatabaseLifecycleService extends BaseService {
     // Checked once, up front — brokers start before databases below, and a
     // job-in-progress error surfacing only at the database step would mean
     // brokers already started for a service-start we should have blocked
-    // outright.
-    await this.cmsAccountPermissionService.assertBrokerControl(userId, hostUid);
+    // outright. The same goes for the CMS account's permissions.
+    await this.assertServiceControl(userId, hostUid);
     await this.assertNoActiveJob(userId, hostUid);
     const { failed, skipped } = await this.startWholeServiceSteps(userId, hostUid, (autoStart) =>
       this.startServiceDatabases(userId, hostUid, autoStart)
@@ -1048,7 +1063,7 @@ export class DatabaseLifecycleService extends BaseService {
     // See startWholeService's matching comment — checked once, up front, so
     // a job-in-progress block can't happen only after brokers already
     // stopped.
-    await this.cmsAccountPermissionService.assertBrokerControl(userId, hostUid);
+    await this.assertServiceControl(userId, hostUid);
     await this.assertNoActiveJob(userId, hostUid);
     return this.stopWholeServiceSteps(userId, hostUid, (dbnames) =>
       this.stopServiceDatabases(userId, hostUid, dbnames)
@@ -1135,7 +1150,7 @@ export class DatabaseLifecycleService extends BaseService {
    */
   @HandleCmsErrors()
   async restartWholeService(userId: string, hostUid: string): Promise<ServiceRestartResult> {
-    await this.cmsAccountPermissionService.assertBrokerControl(userId, hostUid);
+    await this.assertServiceControl(userId, hostUid);
     await this.assertNoActiveJob(userId, hostUid);
     const [info, haNode] = await Promise.all([
       this.databaseInfoService.startInfo(userId, hostUid),

@@ -7,6 +7,7 @@ import {
   mayControlBrokers,
   mayReadHostStats,
   mayStartStopDatabase,
+  mayStartStopHaNode,
   permissionsFromUserInfo,
 } from './cms-account-permission.service';
 
@@ -103,6 +104,15 @@ describe('CmsAccountPermissionService', () => {
       expect(mayStartStopDatabase(p('none', 'none', 'none', ['demodb']), 'demodb')).toBe(true);
       expect(mayStartStopDatabase(p('admin', 'none', 'admin', ['webdb']), 'demodb')).toBe(false);
     });
+
+    it('HA node start/stop with DB creation admin, or every ha_db_list database in the DB authority list', () => {
+      expect(mayStartStopHaNode(p('admin', 'admin', 'none'), ['demodb', 'webdb'])).toBe(true);
+      expect(mayStartStopHaNode(p('admin', 'none', 'none', ['demodb', 'webdb']), ['demodb', 'webdb'])).toBe(true);
+      expect(mayStartStopHaNode(p('admin', 'none', 'none', ['demodb']), ['demodb', 'webdb'])).toBe(false);
+      // ha_db_list empty or unreadable: the targets are unknown.
+      expect(mayStartStopHaNode(p('admin', 'none', 'none', ['demodb']), [])).toBe(false);
+      expect(mayStartStopHaNode(p('admin', 'admin', 'none'), [])).toBe(true);
+    });
   });
 
   it('gives the CMS admin account every permission without asking CMS', async () => {
@@ -170,5 +180,37 @@ describe('CmsAccountPermissionService', () => {
   it('lets assertHostStats and assertDatabaseStartStop through when allowed', async () => {
     await expect(service.assertHostStats(userId, hostUid)).resolves.toBeUndefined();
     await expect(service.assertDatabaseStartStop(userId, hostUid, 'webdb')).resolves.toBeUndefined();
+  });
+
+  describe('assertHaNodeStartStop', () => {
+    const haNode = (haDbNames: string[], isHa = true) => jest.fn().mockResolvedValue({ haNode: isHa, haDbNames: new Set(haDbNames) });
+
+    it('refuses an HA node with a database outside the DB authority list, naming it', async () => {
+      const err = await service.assertHaNodeStartStop(userId, hostUid, haNode(['demodb', 'otherdb'])).catch((e) => e);
+      expect(err).toMatchObject({
+        code: 'CMS_PERMISSION_REQUIRED',
+        additionalData: expect.objectContaining({ permission: 'database', username: 'qatest01', dbnames: ['otherdb'] }),
+      });
+      expect(err.toProblemDetails()).toMatchObject({ status: 403 });
+      expect(err.toProblemDetails().detail).toContain('all the HA databases of this node (otherdb)');
+    });
+
+    it('refuses an HA node whose ha_db_list is unknown without DB creation admin', async () => {
+      await expect(service.assertHaNodeStartStop(userId, hostUid, haNode([]))).rejects.toMatchObject({
+        additionalData: expect.objectContaining({ permission: 'database', dbnames: [] }),
+      });
+    });
+
+    it('lets an HA node through when every HA database is in the DB authority list, and a non-HA host', async () => {
+      await expect(service.assertHaNodeStartStop(userId, hostUid, haNode(['demodb', 'webdb']))).resolves.toBeUndefined();
+      await expect(service.assertHaNodeStartStop(userId, hostUid, haNode(['otherdb'], false))).resolves.toBeUndefined();
+    });
+
+    it('does not read the HA state for DB creation admin', async () => {
+      client.postAuthenticated.mockResolvedValue(userInfo({ ...row, dbcreate: 'admin' }));
+      const read = haNode([]);
+      await expect(service.assertHaNodeStartStop(userId, hostUid, read)).resolves.toBeUndefined();
+      expect(read).not.toHaveBeenCalled();
+    });
   });
 });

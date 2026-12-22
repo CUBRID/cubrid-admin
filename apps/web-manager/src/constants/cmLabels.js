@@ -169,6 +169,7 @@ export const CM = {
   cmsAdminRequiredHint: 'Only a host connected with the CMS admin account can manage CMS users.',
   cmsBrokerPermissionHint: "This host's CMS account has no permission to start or stop brokers.",
   cmsDbPermissionHint: "This host's CMS account has no permission to start or stop this database.",
+  cmsHaNodePermissionHint: "This host's CMS account has no permission to start or stop all the HA databases of this node.",
   dbLoginRequiredHint: 'Log in to the database first.',
   hostSelectRequiredHint: 'Select a host first.',
   dbStopRequiredHint: 'Stop the database first.',
