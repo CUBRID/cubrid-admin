@@ -54,7 +54,7 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
 
   afterEach(() => jest.clearAllMocks());
 
-  describe('setSystemParamFromRawEdit (cubridconf) — confTextProblems parses tab/space-formatted raw text correctly', () => {
+  describe('setSystemParamFromRawEdit (cubridconf) — assertValidConfText parses tab/space-formatted raw text correctly', () => {
     it('accepts a valid value even when padded with tabs/spaces around the key and "="', async () => {
       postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task)));
       const confdata = ['[common]', '  csql_history_num \t = \t 100  '];
@@ -87,7 +87,7 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
     });
   });
 
-  describe('setBrokerParamFromRawEdit — confTextProblems finds required/crossField problems through formatting noise, and saves anyway', () => {
+  describe('setBrokerParamFromRawEdit — assertValidConfText finds required/crossField problems through formatting noise, and saves anyway', () => {
     it('treats a whitespace-only value as blank for a required key (MASTER_SHM_ID)', async () => {
       postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task)));
       const confdata = ['[broker]', '\tMASTER_SHM_ID\t=\t   ', '[%broker1]', 'BROKER_PORT=30000'];

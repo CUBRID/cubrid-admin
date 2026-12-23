@@ -442,8 +442,8 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     }
     const paramSchemas = (await this.getEnv(userId, hostUid)).paramSchemas;
     const warnings = confname === 'cubridconf'
-      ? this.confTextProblems(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys)
-      : this.confTextProblems(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
+      ? this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys)
+      : this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
     const result = await this.withHostConfigMutex(userId, hostUid, async () => {
       const current = await this.getAllSystemParam(userId, hostUid, confname);
       assertUnchangedSinceLoaded(confname, loaded, current.conflist?.[0]?.confdata);
@@ -534,7 +534,7 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     loaded: string[]
   ): Promise<SetSysParamClientResponse> {
     const { broker: schema, knownKeys } = (await this.getEnv(userId, hostUid)).paramSchemas;
-    const warnings = this.confTextProblems(schema, confdata, 'brokerconf', knownKeys);
+    const warnings = this.assertValidConfText(schema, confdata, 'brokerconf', knownKeys);
     const result = await this.withHostConfigMutex(userId, hostUid, async () => {
       const current = await this.getAddBrokerInfo(userId, hostUid, 'brokerconf');
       assertUnchangedSinceLoaded('brokerconf', loaded, current.conflist?.[0]?.confdata);
@@ -572,17 +572,19 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
 
   /**
    * Hand-edited conf text is checked with the shared rules (`validateConfText`, as the property tables use) but
-   * never refused: a key the catalog does not know or a value it does not accept may still be right for the
-   * host's engine, so the file is saved and every problem goes back as a warning, its severity kept ('error'
-   * for what the rules do not accept) so the screen can say the parameters could not be verified.
+   * never refused (the name is kept from when it refused): a key the catalog does not know or a value it does not
+   * accept may still be right for the host's engine, so the file is saved and every problem goes back as a warning,
+   * its severity kept ('error' for what the rules do not accept) so the screen can say the parameters could not be
+   * verified.
    */
-  private confTextProblems(
+  private assertValidConfText(
     schema: ParamSchemaEntry[],
     lines: string[],
     kind: ConfFileKind,
     knownKeys: EngineKnownKeys
   ): ConfTextProblem[] {
-    return validateConfText(schema, lines, kind, knownKeys);
+    const problems = validateConfText(schema, lines, kind, knownKeys);
+    return problems;
   }
 
   private flattenCmsLogLines(log: LogContentContainer[] | undefined): string[] {
