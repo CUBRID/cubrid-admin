@@ -18,6 +18,7 @@ vi.mock('../hostApi', () => ({
 import { hostApi } from '../hostApi';
 import hostReducer from '../hostSlice';
 import HostGroupNameModal from './HostGroupNameModal';
+import SuggestedHaNodesModal from './SuggestedHaNodesModal';
 import { UNGROUPED_GROUP_ID } from '../hostGroupUtils';
 
 let container;
@@ -98,5 +99,30 @@ describe('HostGroupNameModal server refusals', () => {
     expect(hostApi.updateGroup).toHaveBeenCalledWith('g-dev', { name: 'Ungrouped' });
     expect(container.textContent).toContain(reason);
     expect(store.getState().host.isRenameGroupModalOpen).toBe(true);
+  });
+});
+
+describe('SuggestedHaNodesModal server refusals', () => {
+  it('shows why creating the HA group was refused, and leaves no error for the Add Host dialog', async () => {
+    const reason = 'A group named "production" already exists.';
+    hostApi.createGroup.mockRejectedValue(serverRefusal(reason));
+    const store = makeStore({
+      isDiscoveryModalOpen: true,
+      suggestedHaNodes: [{ hostname: 'haslave', ip: '10.0.0.2', state: 'slave' }],
+      suggestedHaGroupId: UNGROUPED_GROUP_ID,
+      suggestedHaAnchorHostUid: 'h1',
+      hosts: [{ uid: 'h1', address: '10.0.0.1', port: 8001 }],
+    });
+    await act(async () => root.render(<Provider store={store}><SuggestedHaNodesModal /></Provider>));
+    const input = document.querySelector('input');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'production');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const create = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Create'));
+    await act(async () => create.click());
+    expect(hostApi.createGroup).toHaveBeenCalledWith({ name: 'production' });
+    expect(document.body.textContent).toContain(reason);
+    expect(store.getState().host.error).toBeNull();
   });
 });
