@@ -293,6 +293,8 @@ export const CM_KO = {
   selectAtLeastOneScope: '스키마 또는 데이터 중 최소 하나 이상의 언로드 범위를 선택해야 합니다.',
   unloadNeedsScope: '언로드할 스키마나 데이터를 고르세요.',
   unloadNeedsTables: '테이블을 하나 이상 고르세요.',
+  unloadTablesLoading: '테이블 목록을 읽는 중입니다.',
+  unloadNoTables: '고를 수 있는 테이블이 없습니다.',
   unloadNeedsTargetDirectory: '언로드 파일 저장 경로를 입력하세요.',
   availableClasses: '사용 가능한 클래스',
 
@@ -1009,10 +1011,6 @@ export const CM_KO = {
   ],
   loadDbLoginRequiredTitle: '데이터베이스 로그인이 필요합니다',
   loadDbLoginRequiredMsg: '이 데이터베이스는 아직 로그인 이력이 없습니다. 데이터베이스를 시작한 뒤 "Login Database"로 로그인하고, 다시 중지한 후 Load를 실행하세요.',
-  unloadDbGuidance: [
-    '입력한 데이터베이스 사용자명/비밀번호가 올바른지 다시 확인하세요.',
-    '출력 디렉터리가 존재하고 쓰기 권한이 있는지 확인하세요.',
-  ],
   backupDbGuidance: [
     '백업 디렉터리가 존재하고 쓰기 권한이 있는지 확인하세요.',
     '동일한 이름의 백업 파일이 이미 그 경로에 있을 수 있습니다.',

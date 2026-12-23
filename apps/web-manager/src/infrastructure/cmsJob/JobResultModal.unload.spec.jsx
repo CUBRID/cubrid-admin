@@ -33,5 +33,5 @@ it('shows a failed unload continued in the background with CMS\'s message only, 
   const details = [...document.querySelectorAll('button')].find((b) => b.textContent.includes(CM.showDetails));
   await act(async () => details.click());
   expect(document.body.textContent).toContain('unloaddb: the output directory is not allowed');
-  for (const line of CM.unloadDbGuidance) expect(document.body.textContent).not.toContain(line);
+  expect(document.body.textContent).not.toContain(CM.thingsToCheck);
 });

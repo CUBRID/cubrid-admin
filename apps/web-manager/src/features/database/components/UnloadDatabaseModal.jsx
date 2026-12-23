@@ -167,7 +167,12 @@ export default function UnloadDatabaseModal() {
     cachedPages: formData.useCachedPages ? checkIntInRange(formData.cachedPages, UNLOAD_CACHED_PAGES_MIN) : null,
     estimateInstances: formData.useEstimateInstances ? checkIntInRange(formData.estimateInstances, UNLOAD_ESTIMATED_SIZE_MIN) : null,
   };
-  const blockedReason = unloadBlockedReason(formData, numberIssues, CM);
+  const blockedReason = unloadBlockedReason(formData, numberIssues, CM, {
+    tablesLoading: isTablesLoading,
+    noTables: dynamicTables.length === 0,
+  });
+  // Waiting for the table list is not a mistake: it is not shown as one.
+  const blockedByLoading = blockedReason === CM.unloadTablesLoading;
   const isFormValid = !blockedReason;
 
   const handleUnloadDatabase = async () => {
@@ -266,8 +271,8 @@ export default function UnloadDatabaseModal() {
       footer={
         <div className="flex items-center justify-end gap-2 w-full">
           {blockedReason && (
-            <span className="mr-auto min-w-0 text-12 text-rose-600 dark:text-rose-400 flex items-center gap-1 font-semibold">
-              <Icon name="error" size="13px" className="shrink-0" />
+            <span className={`mr-auto min-w-0 text-12 flex items-center gap-1 font-semibold ${blockedByLoading ? 'text-slate-500 dark:text-slate-400' : 'text-rose-600 dark:text-rose-400'}`}>
+              {!blockedByLoading && <Icon name="error" size="13px" className="shrink-0" />}
               <span data-testid="unload-database-blocked-reason">{blockedReason}</span>
             </span>
           )}

@@ -81,6 +81,25 @@ describe('why the unload cannot run', () => {
     expect(byTestId('unload-database-blocked-reason').textContent).toBe(CM.unloadNeedsTables);
   });
 
+  it('says the table list is being read, not to choose a table, until it comes', async () => {
+    let answer;
+    mocks.getClassInfo.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await render();
+    const reason = byTestId('unload-database-blocked-reason');
+    expect(reason.textContent).toBe(CM.unloadTablesLoading);
+    expect(reason.parentElement.className).not.toContain('text-rose');
+    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+    await act(async () => answer(classInfo('t1')));
+    expect(byTestId('unload-database-blocked-reason')).toBeNull();
+  });
+
+  it('says there is no table to choose when the database has none', async () => {
+    mocks.getClassInfo.mockResolvedValue(classInfo());
+    await render();
+    expect(byTestId('unload-database-blocked-reason').textContent).toBe(CM.unloadNoTables);
+    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+  });
+
   it('names a missing target directory', async () => {
     await render();
     await type(container.querySelector('input[name="targetDirectory"]'), '');
@@ -96,7 +115,6 @@ describe('a failed unload', () => {
     await click(byTestId('unload-database-run-btn'));
     expect(container.textContent).toContain('Permission denied: /out');
     expect(container.textContent).not.toContain(CM.thingsToCheck);
-    for (const line of CM.unloadDbGuidance) expect(container.textContent).not.toContain(line);
     expect(byTestId('modal-status-retry-btn')).not.toBeNull();
   });
 });

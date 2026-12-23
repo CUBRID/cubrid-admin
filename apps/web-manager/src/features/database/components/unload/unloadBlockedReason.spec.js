@@ -23,6 +23,14 @@ describe('unloadBlockedReason', () => {
     expect(unloadBlockedReason(ready, { cachedPages: null, estimateInstances: checkIntInRange('x', 1) }, CM)).toMatch(new RegExp(`^${CM.estimatedInstances}: .+`));
   });
 
+  it('says the table list is being read, or has no table, before asking for one', () => {
+    const noneChosen = { ...ready, selectedTables: [] };
+    expect(unloadBlockedReason(noneChosen, noIssues, CM, { tablesLoading: true, noTables: true })).toBe(CM.unloadTablesLoading);
+    expect(unloadBlockedReason(noneChosen, noIssues, CM, { noTables: true })).toBe(CM.unloadNoTables);
+    expect(unloadBlockedReason(noneChosen, noIssues, CM)).toBe(CM.unloadNeedsTables);
+    expect(unloadBlockedReason(ready, noIssues, CM, { tablesLoading: true })).toBeNull();
+  });
+
   it('speaks the UI language', () => {
     expect(unloadBlockedReason({ ...ready, targetDirectory: '' }, noIssues, CM_KO)).toBe(CM_KO.unloadNeedsTargetDirectory);
   });
