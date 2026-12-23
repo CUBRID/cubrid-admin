@@ -75,8 +75,8 @@ describe('ha-topology-utils', () => {
       expect([...getPerDbHaModeOffDbNames(conf)]).toEqual(offValues.map((_, i) => `db${i}`));
     });
 
-    it('counts an empty ha_mode as off, as the host check does', () => {
-      expect([...getPerDbHaModeOffDbNames(mockCubridConf(['[@demodb]', 'ha_mode=']))]).toEqual(['demodb']);
+    it('does not count an empty ha_mode as off, since the engine refuses it', () => {
+      expect([...getPerDbHaModeOffDbNames(mockCubridConf(['[@demodb]', 'ha_mode=']))]).toEqual([]);
     });
 
     it('leaves out databases whose ha_mode is on or replica', () => {
