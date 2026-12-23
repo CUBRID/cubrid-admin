@@ -720,6 +720,8 @@ export function parseHostsImportFile(rawInput) {
   if (input.startsWith('{')) {
     const native = tryParseNativeJson(input);
     if (native) return native;
+    // JSON that does not parse, or not this export's: never a legacy .prefs file, so not the legacy text.
+    throw new Error(labels().importDamagedFileMsg);
   }
 
   if (input.startsWith('<')) {
