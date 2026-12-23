@@ -56,6 +56,7 @@ const render = async (host = {}) => {
     if (a.type === 'test/loggedIn') {
       return { host: { ...state.host, authorizedHosts: [a.payload.uid], haInfo: { [a.payload.uid]: a.payload.haInfo } } };
     }
+    if (a.type === 'test/select') return { host: { ...state.host, selectedHostUid: a.payload } };
     return state;
   };
   const store = configureStore({ reducer });
@@ -98,4 +99,25 @@ it('takes a host connected after the caller got it (a batch login) as connected,
   expect(of('test/select').map((a) => a.payload)).toEqual(['h1']);
   expect(of('test/edit')).toEqual([]);
   expect(of('test/tab')).toEqual([]);
+});
+
+it('clears the host shown when it is called, not the one shown when the caller got it', async () => {
+  login.result = () => Promise.reject(new Error('must not log in'));
+  const store = await render({ selectedHostUid: 'h0', authorizedHosts: ['h0', 'h1', 'h2'] });
+  const held = activate;
+  await act(async () => store.dispatch({ type: 'test/select', payload: 'h1' }));
+  await act(async () => held('h2', { openDashboard: false }));
+  expect(of('test/resetDb').map((a) => a.payload)).toEqual(['h1']);
+  expect(of('test/resetBroker').map((a) => a.payload)).toEqual(['h1']);
+});
+
+it('after a login, clears the host shown when the login ended', async () => {
+  login.result = (dispatch) => {
+    dispatch({ type: 'test/select', payload: 'h1' });
+    return Promise.resolve('h2');
+  };
+  await render({ selectedHostUid: 'h0', authorizedHosts: ['h0', 'h1'] });
+  await act(async () => activate('h2'));
+  expect(of('test/resetDb').map((a) => a.payload)).toEqual(['h1']);
+  expect(of('test/resetBroker').map((a) => a.payload)).toEqual(['h1']);
 });

@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { useDispatch, useSelector, useStore, shallowEqual } from 'react-redux';
+import { useDispatch, useStore } from 'react-redux';
 import { loginToHostWithSideEffects, fetchHostEnv, openEditHostModal, setSelectedHost } from './hostSlice';
 import { resetDatabaseState, fetchDatabaseStartInfo } from '../database/databaseCoreSlice';
 import { resetBrokerState, fetchBrokerList } from '../broker/brokerSlice';
@@ -19,7 +19,6 @@ import { isHostPasswordError } from './hostLoginError';
 export function useHostActivation() {
   const dispatch = useDispatch();
   const store = useStore();
-  const { selectedHostUid } = useSelector((state) => state.host, shallowEqual);
   const loginInProgressRef = useRef(false);
 
   // Sidebar's per-database HA gates (Load/Rename/Restore/Delete Database)
@@ -45,8 +44,10 @@ export function useHostActivation() {
     if (!uid) return;
     if (loginInProgressRef.current) return;
 
-    // Read at call time: a caller may hold this from before a login that has just ended (a batch login).
-    if (store.getState().host.authorizedHosts.includes(uid)) {
+    // Read at call time: a caller may hold this from before a login that has just ended (a batch login), and the
+    // user may have picked another host since.
+    const { authorizedHosts, selectedHostUid } = store.getState().host;
+    if (authorizedHosts.includes(uid)) {
       // Only wipe the client's dbmt-login belief (loggedInDatabases) and
       // broker state when this is an actual switch to a *different* host —
       // refocusing the host you're already on (tab-away-and-back, a second
@@ -71,9 +72,11 @@ export function useHostActivation() {
     dispatch(loginToHostWithSideEffects(uid))
       .unwrap()
       .then(() => {
+        // The host shown now, which may have changed while the login ran.
+        const leaving = store.getState().host.selectedHostUid;
         dispatch(setSelectedHost(uid));
-        dispatch(resetDatabaseState(selectedHostUid));
-        dispatch(resetBrokerState(selectedHostUid));
+        dispatch(resetDatabaseState(leaving));
+        dispatch(resetBrokerState(leaving));
         dispatch(setActiveMainTab('host:' + uid));
         dispatch(fetchDatabaseStartInfo(uid));
         dispatch(fetchBrokerList(uid));
@@ -91,7 +94,7 @@ export function useHostActivation() {
       .finally(() => {
         loginInProgressRef.current = false;
       });
-  }, [dispatch, store, selectedHostUid, primeHaHeartbeat]);
+  }, [dispatch, store, primeHaHeartbeat]);
 
   return activateHost;
 }
