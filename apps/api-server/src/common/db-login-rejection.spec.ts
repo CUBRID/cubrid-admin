@@ -28,6 +28,16 @@ describe('db-login-rejection', () => {
       expect(isDbPasswordRejected({ status: 'failure', note: 'ERROR: Incorrect or missing password.<end>' })).toBe(true);
     });
 
+    it('matches the CUBRID 11.5 text (ER_AU_REJECT_LOGIN)', () => {
+      expect(isDbPasswordRejected({ status: 'failure', note: 'Invalid username or password.' })).toBe(true);
+      expect(isDbPasswordRejected({ status: 'failure', note: 'ERROR: Invalid username or password.<end>' })).toBe(true);
+    });
+
+    it('matches the Korean texts of a CMS running in ko_KR.utf8', () => {
+      expect(isDbPasswordRejected({ status: 'failure', note: '패스워드를 확인하십시오.' })).toBe(true);
+      expect(isDbPasswordRejected({ status: 'failure', note: '유효하지 않은 사용자명 또는 비밀번호입니다.' })).toBe(true);
+    });
+
     it('does not match a success or another failure', () => {
       expect(isDbPasswordRejected({ status: 'success', note: 'none' })).toBe(false);
       expect(isDbPasswordRejected({ status: 'failure', note: 'Database(demodb) is not active state' })).toBe(false);
@@ -57,10 +67,11 @@ describe('db-login-rejection', () => {
       expect(notified).toEqual([]);
     });
 
-    it('ignores a login, password check or load that sends an empty password', () => {
+    it('ignores a login, password check, load or unload that sends an empty password', () => {
       checkDbLoginRejected('user-1', 'host-1', { task: 'dbmtuserlogin', dbname: 'demodb', dbpasswd: '' }, rejected, 1000);
       checkDbLoginRejected('user-1', 'host-1', { task: 'userverify', dbname: 'demodb', dbpasswd: '' }, rejected, 1000);
       checkDbLoginRejected('user-1', 'host-1', { task: 'loaddb', dbname: 'demodb', _DBPASSWD: '' }, rejected, 1000);
+      checkDbLoginRejected('user-1', 'host-1', { task: 'unloaddb', dbname: 'demodb', dbuser: 'dba', dbpasswd: '' }, rejected, 1000);
 
       expect(notified).toEqual([]);
     });
@@ -79,11 +90,11 @@ describe('db-login-rejection', () => {
 
     it('fails with MISSING_DB_CREDENTIALS even when the job checks the status itself', async () => {
       const cmsClient = {
-        postAuthenticated: jest.fn(async () => ({ ...rejected, task: 'unloaddb' })),
+        postAuthenticated: jest.fn(async () => ({ ...rejected, task: 'optimizedb' })),
       } as unknown as CmsHttpsClientService;
       const service = new JobService(hostService, cmsClient);
 
-      const error = (await service.runJob({ task: 'unloaddb', dbname: 'demodb' }).catch((e) => e)) as ValidationError;
+      const error = (await service.runJob({ task: 'optimizedb', dbname: 'demodb' }).catch((e) => e)) as ValidationError;
 
       expect(error).toBeInstanceOf(ValidationError);
       expect(error.additionalData).toMatchObject({ dbname: 'demodb', reason: 'credentialsRejected' });
@@ -91,11 +102,11 @@ describe('db-login-rejection', () => {
     });
 
     it('returns any other failure to the job, as before', async () => {
-      const failed = { status: 'failure', note: 'unloaddb failed', task: 'unloaddb' };
+      const failed = { status: 'failure', note: 'optimizedb failed', task: 'optimizedb' };
       const cmsClient = { postAuthenticated: jest.fn(async () => failed) } as unknown as CmsHttpsClientService;
       const service = new JobService(hostService, cmsClient);
 
-      await expect(service.runJob({ task: 'unloaddb', dbname: 'demodb' })).resolves.toMatchObject(failed);
+      await expect(service.runJob({ task: 'optimizedb', dbname: 'demodb' })).resolves.toMatchObject(failed);
       expect(notified).toEqual([]);
     });
   });

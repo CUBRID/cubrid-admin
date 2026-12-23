@@ -742,6 +742,36 @@ describe('DatabaseUserService', () => {
       });
     });
 
+    it('answers a task rejected with the CUBRID 11.5 text the same way', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'Invalid username or password.', task: 'userinfo' });
+
+      const error = await service.getUserInfo(mockUserId, mockHostUid, 'demodb').catch((e) => e);
+
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error.additionalData).toMatchObject({ dbname: 'demodb', reason: 'credentialsRejected' });
+      expect(isLoggedIn()).toBe(false);
+    });
+
+    it('answers a task rejected with the Korean text the same way', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: '유효하지 않은 사용자명 또는 비밀번호입니다.', task: 'userinfo' });
+
+      const error = await service.getUserInfo(mockUserId, mockHostUid, 'demodb').catch((e) => e);
+
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error.additionalData).toMatchObject({ dbname: 'demodb', reason: 'credentialsRejected' });
+      expect(isLoggedIn()).toBe(false);
+    });
+
+    it('answers a login with a saved password rejected with the CUBRID 11.5 text the same way', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'ERROR: Invalid username or password.<end>', task: 'dbmtuserlogin' });
+
+      const error = await service.loginDatabase(mockUserId, mockHostUid, 'demodb').catch((e) => e);
+
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error.additionalData).toMatchObject({ dbname: 'demodb', reason: 'credentialsRejected' });
+      expect(isLoggedIn()).toBe(false);
+    });
+
     it('answers a login with the saved password the same way, keeping the saved profile', async () => {
       cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'ERROR: Incorrect or missing password.<end>', task: 'dbmtuserlogin' });
 

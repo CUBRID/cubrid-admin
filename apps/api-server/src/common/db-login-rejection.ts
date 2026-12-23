@@ -18,7 +18,11 @@ type DbLoginRejectedListener = (userId: string, hostUid: string, dbname: string,
 
 const listeners = new Set<DbLoginRejectedListener>();
 
-const REJECTED_PASSWORD_NOTE = /incorrect or missing password/i;
+// The engine's messages for ER_AU_INVALID_PASSWORD (-171) and, since 11.5,
+// ER_AU_REJECT_LOGIN (-1385), in the languages CMS may run in (CUBRID_MSG_LANG).
+// A CMS running in EUC-KR is not matched: that waits for CMS error codes.
+const REJECTED_PASSWORD_NOTE =
+  /incorrect or missing password|invalid username or password|패스워드를 확인하십시오|유효하지 않은 사용자명 또는 비밀번호/i;
 
 /** Registers `listener` for rejected database logins; returns its removal. */
 export function onDbLoginRejected(listener: DbLoginRejectedListener): () => void {
@@ -71,13 +75,13 @@ export function checkDbLoginRejected(
 
 // Tasks that always authenticate with the password they carry, even an empty
 // one (a user without a password): a rejection is about that password.
-const OWN_PASSWORD_TASKS = new Set(['dbmtuserlogin', 'userverify', 'loaddb']);
+// unloaddb: CMS checks the dbuser/dbpasswd it is sent, never the database login.
+const OWN_PASSWORD_TASKS = new Set(['dbmtuserlogin', 'userverify', 'loaddb', 'unloaddb']);
 
 function sendsOwnPassword(request: object): boolean {
   const task = (request as { task?: unknown }).task;
   if (typeof task === 'string' && OWN_PASSWORD_TASKS.has(task)) return true;
-  // Elsewhere an empty password field (gettransactioninfo's legacy dbpasswd,
-  // unloaddb without a typed password) is not used: CMS falls back to the
-  // database login.
+  // Elsewhere an empty password field (gettransactioninfo's legacy dbpasswd)
+  // is not used: CMS falls back to the database login.
   return Object.entries(request).some(([key, value]) => /passw/i.test(key) && value !== undefined && value !== '');
 }
