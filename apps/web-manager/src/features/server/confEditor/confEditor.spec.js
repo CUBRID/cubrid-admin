@@ -139,6 +139,14 @@ describe('confDiagnostics', () => {
     // A host section: the message names the host whose values fail.
     expect(confDiagnostics(KO, doc('[common]\nha_node_list=g@a:b:c\n[%a|*]\nha_copy_sync_mode=sync'), 'haconf', ha).map((m) => m.message))
       .toEqual([expect.stringContaining('a 호스트에서 cubrid heartbeat 명령')]);
+    // [%a] or [%b|] (no "|", or nothing after it) is never read: each line is said to have no effect,
+    // and the hosts read [common]'s value, so its problem stays.
+    const unread = '[common]\nha_node_list=g@a:b\nha_copy_sync_mode=sync\n[%a]\nha_copy_sync_mode=sync:sync\n[%b|]\nha_copy_sync_mode=sync:sync';
+    expect(confDiagnostics(KO, doc(unread), 'haconf', ha).map((m) => [doc(unread).lineAt(m.from).number, m.severity, m.message])).toEqual([
+      [3, 'warning', expect.stringContaining('호스트는 2개인데 모드는 1개')],
+      [5, 'warning', expect.stringContaining('[%a] 구역을 읽지 않으므로')],
+      [7, 'warning', expect.stringContaining('[%b|] 구역을 읽지 않으므로')],
+    ]);
     expect(confDiagnostics(KO, doc('hadb\t/d/hadb\ta:b\t/d/hadb\tfile:/d/hadb/lob\nnot = a key'), 'databases', schemas)).toEqual([]);
   });
 
