@@ -252,12 +252,14 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   // { initialSelected: dbname[] } while the database selection modal is open.
   const [selectDatabasesModal, setSelectDatabasesModal] = useState(null);
 
-  const { hosts, hostGroups, selectedHostUid, highlightedHostUid, selectedGroupUid, loading: hostsLoading, authorizedHosts, isLoggingIntoHost, loggingInHosts = NO_LOGGING_IN, hostAuthErrors, haInfo, reconnectQueue = NO_RECONNECT } = useSelector((state) => state.host, shallowEqual);
-  // A click on a host that is not connected highlights it without selecting
-  // it: the Resources panel then shows that host, not the selected one's trees.
-  const resourcePanel = resourcePanelHost({ selectedHostUid, highlightedHostUid, authorizedHosts, loggingInHosts });
+  const { hosts, hostGroups, selectedHostUid, selectedGroupUid, loading: hostsLoading, authorizedHosts, isLoggingIntoHost, hostAuthErrors, haInfo, reconnectQueue = NO_RECONNECT } = useSelector((state) => state.host, shallowEqual);
   const selectedHostStatus = useHostConnectionStatus(selectedHostUid);
   const { databasesByHost, loggedInDatabases, haDbNamesByHost, navigatorDatabasesByHost, navigatorActiveDatabasesByHost } = useSelector((state) => state.database, shallowEqual);
+  // A click on a host that is not connected highlights it without selecting
+  // it: the Resources panel then shows that host, not the selected one's trees.
+  // (Read from the same host state, compared the same way, as the line above.)
+  const { highlightedHostUid, loggingInHosts = NO_LOGGING_IN } = useSelector((state) => state.host, shallowEqual);
+  const resourcePanel = resourcePanelHost({ selectedHostUid, highlightedHostUid, authorizedHosts, loggingInHosts });
   const { brokersByHost, navigatorBrokersByHost } = useSelector((state) => state.broker, shallowEqual);
   // The lists the trees show; a multi-selection is kept within them.
   const navigatorDbNames = useSelector(
