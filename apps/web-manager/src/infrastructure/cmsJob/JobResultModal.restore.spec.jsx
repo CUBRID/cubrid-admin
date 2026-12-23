@@ -30,16 +30,29 @@ const render = (result) => act(async () => {
 // The engine's -633 message as CMS passes it on.
 const OTHER_DB_BACKUP = '/backup/demodb_bk0v000 is a backup of database demodb created on 12/01/26 10:00:00 instead of given database demodb created on 12/10/26 09:00:00';
 
-it('shows a failed restore continued in the background as the restore dialog does: CMS\'s message, and the -633 note', async () => {
+const detailsButton = (CM) => [...document.querySelectorAll('button')].find((b) => b.textContent.includes(CM.showDetails));
+
+it('shows a failed restore continued in the background as the restore dialog does: CMS\'s message in the body, and the -633 note', async () => {
   const CM = getCM('en');
   await render({ jobId: 'j1', type: 'restore', dbname: 'demodb', status: 'failed', error: { message: OTHER_DB_BACKUP, cmsNote: OTHER_DB_BACKUP } });
-  expect(document.body.textContent).toContain(CM.restoreOtherDbBackupGuidance[0]);
+  expect(document.body.textContent).toContain(OTHER_DB_BACKUP);
+  for (const line of CM.restoreOtherDbBackupGuidance) expect(document.body.textContent).toContain(line);
   for (const line of CM.restoreDbGuidance) expect(document.body.textContent).not.toContain(line);
 
-  await render({ jobId: 'j2', type: 'restore', dbname: 'demodb', status: 'failed', error: { message: 'restoredb: the database is running' } });
-  const details = [...document.querySelectorAll('button')].find((b) => b.textContent.includes(CM.showDetails));
-  await act(async () => details.click());
-  expect(document.body.textContent).toContain('restoredb: the database is running');
+  await render({ jobId: 'j2', type: 'restore', dbname: 'demodb', status: 'failed', error: { message: 'LOG FATAL ERROR: logpb_restore<end>Restoredb cancelled or an error occurred.<end>' } });
+  expect(detailsButton(CM)).toBeUndefined();
+  expect(document.body.textContent).toContain('LOG FATAL ERROR: logpb_restore Restoredb cancelled or an error occurred.');
+  expect(document.body.textContent).not.toContain('<end>');
+  expect(document.body.textContent).not.toContain(CM.operationCouldNotBeCompleted);
   expect(document.body.textContent).not.toContain(CM.restoreOtherDbBackupGuidance[0]);
   for (const line of CM.restoreDbGuidance) expect(document.body.textContent).not.toContain(line);
+});
+
+it('keeps another job\'s failure under its details', async () => {
+  const CM = getCM('en');
+  await render({ jobId: 'j3', type: 'backup', dbname: 'demodb', status: 'failed', error: { message: 'backupdb: no room<end>' } });
+  expect(document.body.textContent).toContain(CM.operationCouldNotBeCompleted);
+  await act(async () => detailsButton(CM).click());
+  expect(document.body.textContent).toContain('backupdb: no room');
+  expect(document.body.textContent).not.toContain('<end>');
 });

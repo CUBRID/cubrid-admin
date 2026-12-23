@@ -16,11 +16,11 @@ export function isOtherDatabaseBackupFailure(err) {
 }
 
 /**
- * The note a failed restore's result gives in place of the usual "could not be completed" line: the restore
- * dialog's -633 guidance, for a job continued in the background (`result`: the job result window's, with its
- * job `error` and `errorMessage`). Undefined for any other job or failure.
+ * The guidance a failed restore's result gives: the restore dialog's -633 guidance, for a job continued in the
+ * background (`result`: the job result window's, with its job `error` and `errorMessage`). Undefined for any
+ * other job or failure.
  */
 export function restoreFailureNote(result, CM) {
   if (result?.type !== 'restore') return undefined;
-  return isOtherDatabaseBackupFailure({ job: result, message: result.errorMessage }) ? CM.restoreOtherDbBackupGuidance.join(' ') : undefined;
+  return isOtherDatabaseBackupFailure({ job: result, message: result.errorMessage }) ? CM.restoreOtherDbBackupGuidance : undefined;
 }

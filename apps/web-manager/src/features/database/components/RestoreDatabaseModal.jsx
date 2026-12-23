@@ -3,6 +3,7 @@ import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { closeRestoreDatabaseModal, fetchBackupList } from '../databaseSlice';
 import { dbKey } from '../dbKey';
 import { isOtherDatabaseBackupFailure } from '../restoreFailure';
+import { cleanNote } from '../../../infrastructure/errors/serverErrorText';
 import { databaseJobApi } from '../databaseJobApi';
 import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
@@ -478,7 +479,7 @@ export default function RestoreDatabaseModal() {
     } catch (error) {
       if (!wasBackgrounded()) {
         setIsOtherDbBackup(isOtherDatabaseBackupFailure(error));
-        endError(typeof error === 'string' ? error : (error.message || CM.restoreErrorFallback));
+        endError(cleanNote(typeof error === 'string' ? error : (error.message || CM.restoreErrorFallback)));
       }
     }
   };
