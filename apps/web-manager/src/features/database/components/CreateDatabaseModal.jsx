@@ -54,18 +54,18 @@ const BASE_LOCALE_VALUES = ['en_US.iso88591', 'en_US.utf8', 'ko_KR.euckr', 'ko_K
 
 // Numbers the extra volumes per type (<db>_<type>_001, ...). A name the user
 // typed (nameTyped) stays as it is; it still takes its number, so the others
-// keep theirs.
+// keep theirs. An automatic name a typed one already has skips to the next
+// number.
 const renameVolumesSequentially = (volumes, dbName) => {
   const typeCounters = {};
+  const typedNames = new Set(volumes.filter((vol) => vol.nameTyped).map((vol) => vol.name));
   return volumes.map((vol) => {
     const type = vol.type;
     typeCounters[type] = (typeCounters[type] || 0) + 1;
     if (vol.nameTyped) return vol;
-    const padNum = String(typeCounters[type]).padStart(3, '0');
-    const name = dbName 
-      ? `${dbName}_${type}_${padNum}` 
-      : `vol_${type}_${padNum}`;
-    return { ...vol, name };
+    const autoName = () => `${dbName || 'vol'}_${type}_${String(typeCounters[type]).padStart(3, '0')}`;
+    while (typedNames.has(autoName())) typeCounters[type] += 1;
+    return { ...vol, name: autoName() };
   });
 };
 
@@ -272,7 +272,13 @@ export default function CreateDatabaseModal() {
 
   if (!isCreateDatabaseModalOpen) return null;
 
-  const handleNext = () => setStep(prev => prev + 1);
+  const handleNext = () => {
+    // A volume name emptied on the volume step takes its automatic name before the step is left.
+    if (step === 2) {
+      setFormData(prev => ({ ...prev, volumes: renameVolumesSequentially(prev.volumes, prev.dbName) }));
+    }
+    setStep(prev => prev + 1);
+  };
   const handleBack = () => setStep(prev => prev - 1);
   const handleInputChange = (field, value) => {
     if (field === 'genericVolPath' || field === 'logVolPath') {

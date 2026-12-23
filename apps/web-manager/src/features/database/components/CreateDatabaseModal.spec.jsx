@@ -174,3 +174,43 @@ it('keeps a volume name the user typed when the volumes are numbered again', asy
   await act(async () => choice(1, 'data').click());
   expect(nameInput(0).value).toBe('newdb_data_001');
 });
+
+const volumeHelpers = () => {
+  const addBtn = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent.trim().endsWith('Add Volume'));
+  const nameInput = (i) => document.body.querySelector(`[data-testid="create-database-extra-volume-size-${i}"]`).closest('div.grid').querySelector('input');
+  const typeVolumeName = (i, value) => act(async () => {
+    const input = nameInput(i);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  return { addBtn, nameInput, typeVolumeName };
+};
+
+it('gives a new volume a number no typed name has, so two volumes never share a name', async () => {
+  await render([]);
+  await typeName('newdb');
+  await act(async () => next().click());
+  const { addBtn, nameInput, typeVolumeName } = volumeHelpers();
+  await act(async () => addBtn().click());
+  await act(async () => addBtn().click());
+  await typeVolumeName(1, 'newdb_data_003');
+
+  await act(async () => addBtn().click());
+  expect(nameInput(0).value).toBe('newdb_data_001');
+  expect(nameInput(1).value).toBe('newdb_data_003');
+  expect(nameInput(2).value).toBe('newdb_data_004');
+});
+
+it('names a volume whose name was emptied before the volume step is left', async () => {
+  await render([]);
+  await typeName('newdb');
+  await act(async () => next().click());
+  const { addBtn, nameInput, typeVolumeName } = volumeHelpers();
+  await act(async () => addBtn().click());
+  await typeVolumeName(0, '');
+  expect(nameInput(0).value).toBe('');
+
+  await act(async () => next().click());
+  await act(async () => container.querySelector('[data-testid="create-database-back-btn"]').click());
+  expect(nameInput(0).value).toBe('newdb_data_001');
+});
