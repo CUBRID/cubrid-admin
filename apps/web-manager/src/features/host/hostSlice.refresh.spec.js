@@ -89,4 +89,26 @@ describe('refreshing the host list', () => {
     await store.dispatch(refreshServerList());
     expect(tree()).toEqual([['query_editor', 'OFF']]);
   });
+
+  it("reads every host's databases without waiting for another host's HA read", async () => {
+    const now = Date.now();
+    hostApi.getHosts.mockResolvedValue({ host_groups: groups(host('a', now + 60_000), host('b', now + 60_000)) });
+    let answerB;
+    hostApi.getHaInfo.mockImplementation((uid) => (uid === 'b'
+      ? new Promise((resolve) => { answerB = resolve; })
+      : Promise.resolve({ success: true, isHA: false })));
+    hostApi.getHostEnv.mockResolvedValue({});
+    databaseApi.readStartInfo.mockReset();
+    databaseApi.readStartInfo.mockResolvedValue({ ok: true, value: { dblist: { dbs: [{ dbname: 'demodb' }] }, activelist: { active: [] } }, seq: 1 });
+    brokerApi.getBrokerList.mockReset();
+    brokerApi.getBrokerList.mockResolvedValue({ result: [] });
+    const store = configureStore({ reducer: { host: reducer, database: databaseReducer, broker: brokerReducer } });
+
+    const refreshing = store.dispatch(refreshServerList());
+    await vi.waitFor(() => expect(databaseApi.readStartInfo.mock.calls.map(([uid]) => uid).sort()).toEqual(['a', 'b']));
+    expect(store.getState().database.navigatorDatabasesByHost.a).toEqual([{ dbname: 'demodb' }]);
+
+    answerB({ success: true, isHA: false });
+    await refreshing;
+  });
 });

@@ -386,14 +386,16 @@ export const loadHosts = createAsyncThunk(
 // polls never do, so the tree's running state would otherwise stay as it
 // was at the last explicit read. Its brokers the same way, for the broker
 // tree. A host whose read fails keeps the lists it last gave
-// (keepListsOnFailure) rather than an empty tree.
+// (keepListsOnFailure) rather than an empty tree. The reads start together:
+// none uses another's answer, so a host that does not answer its HA read
+// does not hold back the others' trees.
 export const refreshServerList = createAsyncThunk(
   'host/refreshServerList',
   async (_, { dispatch, getState }) => {
     await dispatch(fetchHosts());
     const { authorizedHosts } = getState().host;
-    await Promise.all(authorizedHosts.map((hostUid) => dispatch(refreshHaInfo(hostUid))));
     await Promise.all(authorizedHosts.flatMap((hostUid) => [
+      dispatch(refreshHaInfo(hostUid)),
       dispatch(fetchHostEnv(hostUid)),
       dispatch(fetchDatabaseStartInfo({ hostUid, keepListsOnFailure: true })),
       dispatch(fetchBrokerList({ hostUid, keepListsOnFailure: true })),
