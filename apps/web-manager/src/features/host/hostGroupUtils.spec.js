@@ -41,4 +41,9 @@ describe('findImportGroupId', () => {
     expect(findImportGroupId(groups, ' UNGROUPED')).toBe(UNGROUPED_GROUP_ID);
     expect(findImportGroupId({ ...groups, g1: { name: 'Ungrouped', hosts: {} } }, 'ungrouped')).toBe('g1');
   });
+
+  it('takes the Korean name the bucket shows ("미분류") to the no-group bucket too, unless a group already has it', () => {
+    expect(findImportGroupId(groups, ' 미분류 ')).toBe(UNGROUPED_GROUP_ID);
+    expect(findImportGroupId({ ...groups, g2: { name: '미분류', hosts: {} } }, '미분류')).toBe('g2');
+  });
 });

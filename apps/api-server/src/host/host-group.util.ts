@@ -18,6 +18,8 @@ export const UNGROUPED_GROUP_ID = '__ungrouped__';
 
 /** Display name of the reserved bucket (UNGROUPED_GROUP_ID); no group may take it. */
 export const UNGROUPED_GROUP_NAME = 'Ungrouped';
+/** Names the UI shows for the reserved bucket (en, ko); no group may take them. */
+export const RESERVED_GROUP_NAMES = [UNGROUPED_GROUP_NAME, '미분류'];
 
 /** Host alias is a free-form webmanager-only label (unlike DB/user names, it
  * has no engine-imposed identifier limit), so it needs its own cap to stop
@@ -213,7 +215,7 @@ export function findGroupNameConflict(
 ): GroupNameConflict | null {
   const key = (value: string | undefined) => String(value ?? '').trim().toLowerCase();
   const wanted = key(name);
-  if (wanted === key(UNGROUPED_GROUP_NAME)) return 'RESERVED_GROUP_NAME';
+  if (RESERVED_GROUP_NAMES.some((reserved) => key(reserved) === wanted)) return 'RESERVED_GROUP_NAME';
   for (const [groupId, group] of Object.entries(readHostGroups(user))) {
     if (groupId === excludeGroupId || groupId === UNGROUPED_GROUP_ID) continue;
     if (key(group.name) === wanted) return 'DUPLICATED_GROUP_NAME';

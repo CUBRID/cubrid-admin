@@ -141,6 +141,8 @@ describe('group name conflicts', () => {
     const user = groups();
     expect(findGroupNameConflict(user, 'Ungrouped')).toBe('RESERVED_GROUP_NAME');
     expect(findGroupNameConflict(user, '  ungROUPED ')).toBe('RESERVED_GROUP_NAME');
+    // The name the Korean screen shows for the bucket.
+    expect(findGroupNameConflict(user, ' 미분류 ')).toBe('RESERVED_GROUP_NAME');
     expect(findGroupNameConflict(user, 'production')).toBe('DUPLICATED_GROUP_NAME');
     expect(findGroupNameConflict(user, ' DEV\t')).toBe('DUPLICATED_GROUP_NAME');
     expect(findGroupNameConflict(user, 'Staging')).toBeNull();
