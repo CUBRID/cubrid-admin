@@ -232,3 +232,23 @@ export function formatConfTextProblem({ lineNo, message }: ConfTextProblem): str
 }
 
 export const isBlockingConfTextProblem = (problem: ConfTextProblem) => problem.severity !== 'warning';
+
+// What makes the engine drop the whole file (src/base/ini_parser.c: ini_parser_load returns NULL on a line
+// longer than its buffer or a line ini_parse_line cannot read), and in cubrid_broker.conf what makes the broker
+// load fail (src/broker/broker_config.c: no [broker] section or MASTER_SHM_ID, a broker without BROKER_PORT or
+// APPL_SERVER_SHM_ID, each read as 0) or `cubrid broker start` refuse (a port or shared memory id used twice, or
+// a broker's id equal to MASTER_SHM_ID).
+const UNREADABLE_CODES = new Set([
+  'SYNTAX_NOT_KEY_VALUE', 'SYNTAX_LINE_TOO_LONG', 'MISSING_COMMON_SECTION', 'REQUIRED',
+  'BROKER_PORT_DUPLICATE', 'SHM_ID_DUPLICATE', 'SHM_ID_SAME_AS_MASTER',
+]);
+// An empty value of these keys reads as 0 too (ini_getint / ini_gethex), the same as the key missing.
+const REQUIRED_BROKER_KEYS = new Set(['MASTER_SHM_ID', 'BROKER_PORT', 'APPL_SERVER_SHM_ID']);
+
+/**
+ * A problem the engine cannot read the file past: a save with one is refused. Every other problem (a key the
+ * catalog does not know, a value the rules do not accept) may still be right for the host's engine, so it is only
+ * a warning.
+ */
+export const isUnreadableConfTextProblem = (problem: ConfTextProblem) => UNREADABLE_CODES.has(problem.code)
+  || (problem.code === 'EMPTY_READS_AS_ZERO' && REQUIRED_BROKER_KEYS.has(String(problem.key ?? '').toUpperCase()));

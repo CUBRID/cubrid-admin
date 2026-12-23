@@ -41,6 +41,7 @@ import {
   EngineKnownKeys,
   ParamSchemaEntry,
   formatConfTextProblem,
+  isUnreadableConfTextProblem,
   validateConfText,
 } from '@api-interfaces';
 
@@ -571,11 +572,13 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
   }
 
   /**
-   * Hand-edited conf text is checked with the shared rules (`validateConfText`, as the property tables use) but
-   * never refused (the name is kept from when it refused): a key the catalog does not know or a value it does not
-   * accept may still be right for the host's engine, so the file is saved and every problem goes back as a warning,
-   * its severity kept ('error' for what the rules do not accept) so the screen can say the parameters could not be
-   * verified.
+   * Checks hand-edited conf text with the shared rules (`validateConfText`, as the property tables use) and
+   * refuses it with a 400 that lists each problem ("Line N: [section] key — reason") only for what the engine
+   * cannot read at all (`isUnreadableConfTextProblem`: a line its INI parser cannot read, a broker.conf without a
+   * required key or with a port or shared memory id used twice). Every other problem (a key the catalog does not
+   * know, a value the rules do not accept) may still be right for the host's engine: returned for the success
+   * response as a warning, its severity kept ('error' for what the rules do not accept) so the screen can say the
+   * parameters could not be verified.
    */
   private assertValidConfText(
     schema: ParamSchemaEntry[],
@@ -584,6 +587,15 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     knownKeys: EngineKnownKeys
   ): ConfTextProblem[] {
     const problems = validateConfText(schema, lines, kind, knownKeys);
+    const blocking = problems.filter(isUnreadableConfTextProblem);
+    if (blocking.length > 0) {
+      throw ValidationError.InvalidFieldFormat('confdata', undefined, {
+        confname: kind,
+        reason: 'INVALID_CONF_TEXT',
+        message: `Invalid configuration: ${blocking.map(formatConfTextProblem).join('; ')}`,
+        problems: blocking.map((problem) => ({ ...problem, lineNo: problem.lineNo ?? null, key: problem.key ?? null })),
+      });
+    }
     return problems;
   }
 

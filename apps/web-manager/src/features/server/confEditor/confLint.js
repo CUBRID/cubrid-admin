@@ -1,4 +1,4 @@
-import { validateConfText } from '@api-interfaces';
+import { isUnreadableConfTextProblem, validateConfText } from '@api-interfaces';
 import { confProblemText } from '../../../infrastructure/errors/paramIssueText';
 
 const SCHEMA_OF = { cubridconf: 'database', brokerconf: 'broker', cmconf: 'cm' };
@@ -6,11 +6,12 @@ const SCHEMA_OF = { cubridconf: 'database', brokerconf: 'broker', cmconf: 'cm' }
 /**
  * Underlines for a conf text: the same check the server runs on save
  * (validateConfText — unknown keys, values out of range, a key twice in a
- * section, ...), only shown, never blocking the save. Each problem marks
- * its key on its line, or the whole line when it names no key. Every problem
- * is a warning: the file is saved with it, for the user to check.
+ * section, ...), only shown. Each problem marks its key on its line, or the
+ * whole line when it names no key. What the engine cannot read at all (the
+ * server refuses the save) is an error; every other problem is a warning: the
+ * file is saved with it, for the user to check.
  *
- * @returns {{ from: number, to: number, severity: 'warning', message: string }[]}
+ * @returns {{ from: number, to: number, severity: 'error'|'warning', message: string }[]}
  */
 export function confDiagnostics(CM, doc, kind, paramSchemas) {
   if (!paramSchemas) return [];
@@ -27,7 +28,7 @@ export function confDiagnostics(CM, doc, kind, paramSchemas) {
     return {
       from,
       to: Math.max(to, from),
-      severity: 'warning',
+      severity: isUnreadableConfTextProblem(problem) ? 'error' : 'warning',
       // The underline is on the line already; leave out the "Line N:" prefix.
       message: confProblemText({ ...problem, lineNo: undefined }, CM),
     };

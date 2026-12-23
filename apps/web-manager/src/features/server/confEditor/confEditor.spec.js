@@ -109,6 +109,12 @@ describe('confDiagnostics', () => {
     expect(marks.every((m) => !/^\d+번째 줄: /.test(m.message))).toBe(true);
   });
 
+  it('underlines what the engine cannot read (the save is refused) as an error', () => {
+    const text = '[common]\nmax_clients 100\nno_such_param=1';
+    const marks = confDiagnostics(KO, doc(text), 'cubridconf', schemas);
+    expect(marks.map((m) => [doc(text).lineAt(m.from).number, m.severity])).toEqual(expect.arrayContaining([[2, 'error'], [3, 'warning']]));
+  });
+
   it('marks nothing before the host schema is read', () => {
     expect(confDiagnostics(KO, doc('[common]\nno_such=1'), 'cubridconf', undefined)).toEqual([]);
   });

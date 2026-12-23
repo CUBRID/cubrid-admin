@@ -87,14 +87,17 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
     });
   });
 
-  describe('setBrokerParamFromRawEdit — assertValidConfText finds required/crossField problems through formatting noise, and saves anyway', () => {
-    it('treats a whitespace-only value as blank for a required key (MASTER_SHM_ID)', async () => {
+  describe('setBrokerParamFromRawEdit — assertValidConfText refuses a blank required key and saves a crossField problem with a warning, through formatting noise', () => {
+    it('treats a whitespace-only value as blank for a required key (MASTER_SHM_ID): the broker reads it as 0 and fails to load, so it is refused', async () => {
       postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task)));
-      const confdata = ['[broker]', '\tMASTER_SHM_ID\t=\t   ', '[%broker1]', 'BROKER_PORT=30000'];
+      const confdata = ['[broker]', '\tMASTER_SHM_ID\t=\t   ', '[%broker1]', 'BROKER_PORT=30000', 'APPL_SERVER_SHM_ID=30000'];
 
-      const res = await service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, confdata, []);
-      expect(res).toMatchObject({ success: true, warnings: expect.arrayContaining([expect.stringContaining('MASTER_SHM_ID')]) });
-      expect(postAuthenticated).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ task: 'broker_setparam' }));
+      await expect(
+        service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, confdata, [])
+      ).rejects.toMatchObject({
+        additionalData: { reason: 'INVALID_CONF_TEXT', message: expect.stringContaining('MASTER_SHM_ID') },
+      });
+      expect(postAuthenticated.mock.calls.some(([, req]) => req.task === 'broker_setparam')).toBe(false);
     });
 
     it('still enforces MAX_NUM_APPL_SERVER >= MIN_NUM_APPL_SERVER when both sides are tab/space-padded', async () => {
@@ -104,6 +107,7 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
         'MASTER_SHM_ID=1',
         '[%broker1]',
         'BROKER_PORT=30000',
+        'APPL_SERVER_SHM_ID=30000',
         '  MIN_NUM_APPL_SERVER = 10',
         'MAX_NUM_APPL_SERVER\t=\t5',
       ];
@@ -114,16 +118,26 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
     });
   });
 
-  describe('engine-fatal input: saved as written, with a warning per line (the user decides)', () => {
+  describe('what the engine cannot read is refused; everything else is saved with a warning', () => {
     beforeEach(() => postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task))));
 
     const written = (task) => postAuthenticated.mock.calls.some(([, req]) => req.task === task);
 
-    it('saves a cubrid.conf line with no "=" and warns that the engine fails to load the file', async () => {
+    it('refuses a cubrid.conf line with no "=" (the engine fails to load the whole file)', async () => {
+      const error = await service
+        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', 'max_clients 100'], [])
+        .catch((e) => e);
+      expect(error.additionalData).toMatchObject({ reason: 'INVALID_CONF_TEXT', message: expect.stringContaining('Line 2') });
+      expect(error.additionalData.problems).toEqual([expect.objectContaining({ lineNo: 2, code: 'SYNTAX_NOT_KEY_VALUE' })]);
+      expect(error.toProblemDetails().status).toBe(400);
+      expect(written('setsysparam')).toBe(false);
+    });
+
+    it('refuses a line longer than the engine reads (it fails to load the whole file)', async () => {
       await expect(
-        service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', 'max_clients 100'], [])
-      ).resolves.toMatchObject({ success: true, warnings: [expect.stringContaining('Line 2')], warningProblems: [expect.objectContaining({ code: 'SYNTAX_NOT_KEY_VALUE' })] });
-      expect(written('setsysparam')).toBe(true);
+        service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', `java_class_path=${'x'.repeat(600)}`], [])
+      ).rejects.toMatchObject({ additionalData: { reason: 'INVALID_CONF_TEXT', problems: expect.arrayContaining([expect.objectContaining({ code: 'SYNTAX_LINE_TOO_LONG' })]) } });
+      expect(written('setsysparam')).toBe(false);
     });
 
     it('saves a present-but-empty value for a non-string cubrid.conf key, with its warning', async () => {
@@ -132,11 +146,25 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
       ).resolves.toMatchObject({ success: true, warningProblems: [expect.objectContaining({ key: 'max_clients', code: 'EMPTY_VALUE' })] });
     });
 
-    it('saves broker.conf with no [broker] section, with its warning', async () => {
+    it('refuses broker.conf with no [broker] section', async () => {
       await expect(
-        service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, ['[%broker1]', 'BROKER_PORT=30000'], [])
-      ).resolves.toMatchObject({ success: true, warnings: expect.arrayContaining([expect.stringContaining('[broker]')]) });
-      expect(written('broker_setparam')).toBe(true);
+        service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, ['[%broker1]', 'BROKER_PORT=30000', 'APPL_SERVER_SHM_ID=30000'], [])
+      ).rejects.toMatchObject({ additionalData: { reason: 'INVALID_CONF_TEXT', message: expect.stringContaining('[broker]') } });
+      expect(written('broker_setparam')).toBe(false);
+    });
+
+    it('refuses a broker without BROKER_PORT, and two brokers on one port', async () => {
+      await expect(
+        service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, ['[broker]', 'MASTER_SHM_ID=30001', '[%b1]', 'APPL_SERVER_SHM_ID=30000'], [])
+      ).rejects.toMatchObject({ additionalData: { problems: expect.arrayContaining([expect.objectContaining({ key: 'BROKER_PORT', code: 'REQUIRED' })]) } });
+      await expect(
+        service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, [
+          '[broker]', 'MASTER_SHM_ID=30001',
+          '[%b1]', 'BROKER_PORT=30000', 'APPL_SERVER_SHM_ID=30000',
+          '[%b2]', 'BROKER_PORT=30000', 'APPL_SERVER_SHM_ID=33000',
+        ], [])
+      ).rejects.toMatchObject({ additionalData: { problems: expect.arrayContaining([expect.objectContaining({ key: 'BROKER_PORT', code: 'BROKER_PORT_DUPLICATE' })]) } });
+      expect(written('broker_setparam')).toBe(false);
     });
 
     it('saves a key the host\'s engine (11.4.5, catalogued exactly) does not know, with its warning', async () => {
@@ -144,7 +172,7 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
         service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', 'max_client=100'], [])
       ).resolves.toMatchObject({ success: true, warnings: [expect.stringContaining('max_client')] });
       await expect(
-        service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, ['[broker]', 'MASTER_SHM_ID=30001', '[%b1]', 'BROKER_PORT=30000', 'BROKR_PORT=1'], [])
+        service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, ['[broker]', 'MASTER_SHM_ID=30001', '[%b1]', 'BROKER_PORT=30000', 'APPL_SERVER_SHM_ID=30000', 'BROKR_PORT=1'], [])
       ).resolves.toMatchObject({ success: true, warnings: expect.arrayContaining([expect.stringContaining('BROKR_PORT')]) });
     });
 
