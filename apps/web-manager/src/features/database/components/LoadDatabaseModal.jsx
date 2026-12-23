@@ -27,9 +27,17 @@ import { ModalStatusLoading,
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 import { loadLoginRefused } from './load/loadLoginRefused';
 
-// A failed load job's error says loaddb ran: not one the server turned away before sending it
-// (MISSING_DB_CREDENTIALS) or one that stopped at its login (loadLoginRefused).
-const loadJobRan = (job) => job?.error?.code !== 'MISSING_DB_CREDENTIALS' && !loadLoginRefused(job);
+// loaddb ran only when CMS gave back its output (the job's log) or its exit status (ts_loaddb's
+// "loaddb failed with exit status"). A load turned away before it (no login, an HA database,
+// a missing file, a running database) or interrupted has neither. One that stopped at its
+// login (loadLoginRefused) loaded nothing.
+const LOADDB_EXIT_STATUS = /loaddb failed with exit status/i;
+const loaddbRan = (job) => {
+  const log = job?.result?.log;
+  if (Array.isArray(log) ? log.length > 0 : Boolean(log)) return true;
+  return [job?.error?.cmsNote, job?.error?.message].some((text) => typeof text === 'string' && LOADDB_EXIT_STATUS.test(text));
+};
+const loadJobRan = (job) => loaddbRan(job) && !loadLoginRefused(job);
 const loadRanAndFailed = (err) => Boolean(err?.jobTerminalFailure) && loadJobRan(err.job);
 
 export default function LoadDatabaseModal() {

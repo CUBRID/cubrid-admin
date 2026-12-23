@@ -99,7 +99,10 @@ describe('load count limits', () => {
 });
 
 describe('load without logging', () => {
-  const ranAndFailed = () => Object.assign(new Error('loaddb exited with 254'), { jobTerminalFailure: true });
+  const ranAndFailed = () => Object.assign(new Error('loaddb failed with exit status: 3'), {
+    jobTerminalFailure: true,
+    job: { jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3', cmsNote: 'loaddb failed with exit status: 3' } },
+  });
   const retryButton = () => container.querySelector('[data-testid="modal-status-retry-btn"]');
 
   it('warns while "No log" is checked', async () => {
@@ -129,6 +132,9 @@ describe('load without logging', () => {
     await click(runButton());
     const { failureGuidance } = mocks.runOptions.mock.calls.at(-1)[0];
     expect(failureGuidance({ jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3' } })).toBe('loadNoLogFailedGuidance');
+    expect(failureGuidance({ jobStatus: 'failed', error: { message: 'CMS operation failed' }, result: { log: ['Error occurred during object loading.'] } })).toBe('loadNoLogFailedGuidance');
+    expect(failureGuidance({ jobStatus: 'failed', error: { message: 'file does not exists: /tmp/no_such_schema', cmsNote: 'file does not exists: /tmp/no_such_schema' } })).toBeUndefined();
+    expect(failureGuidance({ jobStatus: 'failed', error: { code: 'JOB_INTERRUPTED', message: 'The job was interrupted.' } })).toBeUndefined();
     expect(failureGuidance({ jobStatus: 'failed', error: { code: 'MISSING_DB_CREDENTIALS' } })).toBeUndefined();
     expect(failureGuidance({ jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3' }, result: { log: ['Time: 12/23/26 10:00:00.000 - ERROR *** ERROR CODE = -1385, Tran = -1, EID = 1', 'Invalid username or password.'] } })).toBeUndefined();
   });
@@ -153,6 +159,10 @@ describe('load without logging', () => {
     ['the server had no login', { jobStatus: 'failed', error: { code: 'MISSING_DB_CREDENTIALS' } }],
     ['the database refused the login', { jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3' }, result: { log: ['Time: 12/23/26 10:00:00.000 - ERROR *** ERROR CODE = -1385, Tran = -1, EID = 1', 'Invalid username or password.'] } }],
     ['the database refused the login, in Korean', { jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3' }, result: { log: ['유효하지 않은 사용자명 또는 비밀번호입니다.'] } }],
+    ['CMS found no such file', { jobStatus: 'failed', error: { code: 'REQUEST_FAILED', message: 'file does not exists: /tmp/no_such_schema', cmsNote: 'file does not exists: /tmp/no_such_schema' } }],
+    ['CMS found the database running', { jobStatus: 'failed', error: { code: 'REQUEST_FAILED', message: 'Database(testdb) is active state.', cmsNote: 'Database(testdb) is active state.' } }],
+    ['the server refused an HA database', { jobStatus: 'failed', error: { code: 'LOAD_NOT_SUPPORTED_FOR_HA_DATABASE', message: 'Load is not supported for an HA database.' } }],
+    ['the job was interrupted', { jobStatus: 'failed', error: { code: 'JOB_INTERRUPTED', message: 'The job was interrupted.' } }],
   ])('a load turned away before it ran (%s) is not called damaged', async (_why, job) => {
     mocks.submitLoad.mockRejectedValue(Object.assign(ranAndFailed(), { job }));
     await render();
