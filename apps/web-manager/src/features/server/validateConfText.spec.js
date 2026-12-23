@@ -250,6 +250,16 @@ describe('isUnreadableConfTextProblem — only what the engine cannot read stops
     expect(unreadable(BROKER_PARAM_SCHEMA, '[broker]\nMASTER_SHM_ID=30001\n[%b1]\nBROKER_PORT=\nAPPL_SERVER_SHM_ID=30000', 'brokerconf')).toEqual(['EMPTY_READS_AS_ZERO']);
   });
 
+  it('a port or shared memory id the engine reads as 0 (not a number, 0) or `cubrid broker start` refuses (below 1, a port above 65535)', () => {
+    const conf = (master, port, shm) => `[broker]\nMASTER_SHM_ID=${master}\n[%b1]\nBROKER_PORT=${port}\nAPPL_SERVER_SHM_ID=${shm}`;
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('30001', 'abc', '30000'), 'brokerconf')).toEqual(['NOT_INT32']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('30001', '33000x', '30000'), 'brokerconf')).toEqual(['NOT_INT32']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('30001', '0', '30000'), 'brokerconf')).toEqual(['MIN']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('30001', '70000', '30000'), 'brokerconf')).toEqual(['MAX']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('0', '30000', '30000'), 'brokerconf')).toEqual(['MIN']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('30001', '30000', 'xyz'), 'brokerconf')).toEqual(['NOT_HEX_INT32']);
+  });
+
   it('a port or shared memory id used twice, or a broker id equal to MASTER_SHM_ID', () => {
     const two = (b2) => `[broker]\nMASTER_SHM_ID=30001\n[%b1]\nBROKER_PORT=30000\nAPPL_SERVER_SHM_ID=30000\n[%b2]\n${b2}`;
     expect(unreadable(BROKER_PARAM_SCHEMA, two('BROKER_PORT=30000\nAPPL_SERVER_SHM_ID=33000'), 'brokerconf')).toEqual(['BROKER_PORT_DUPLICATE']);

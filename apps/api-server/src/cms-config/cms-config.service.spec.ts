@@ -167,6 +167,16 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
       expect(written('broker_setparam')).toBe(false);
     });
 
+    it('refuses a port or shared memory id the broker reads as 0: not a number, or 0', async () => {
+      await expect(
+        service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, ['[broker]', 'MASTER_SHM_ID=30001', '[%b1]', 'BROKER_PORT=abc', 'APPL_SERVER_SHM_ID=30000'], [])
+      ).rejects.toMatchObject({ additionalData: { reason: 'INVALID_CONF_TEXT', problems: expect.arrayContaining([expect.objectContaining({ key: 'BROKER_PORT', code: 'NOT_INT32' })]) } });
+      await expect(
+        service.setBrokerParamFromRawEdit(mockUserId, mockHostUid, ['[broker]', 'MASTER_SHM_ID=0', '[%b1]', 'BROKER_PORT=30000', 'APPL_SERVER_SHM_ID=30000'], [])
+      ).rejects.toMatchObject({ additionalData: { reason: 'INVALID_CONF_TEXT', problems: expect.arrayContaining([expect.objectContaining({ key: 'MASTER_SHM_ID', code: 'MIN' })]) } });
+      expect(written('broker_setparam')).toBe(false);
+    });
+
     it('saves a key the host\'s engine (11.4.5, catalogued exactly) does not know, with its warning', async () => {
       await expect(
         service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', 'max_client=100'], [])

@@ -242,8 +242,11 @@ const UNREADABLE_CODES = new Set([
   'SYNTAX_NOT_KEY_VALUE', 'SYNTAX_LINE_TOO_LONG', 'MISSING_COMMON_SECTION', 'REQUIRED',
   'BROKER_PORT_DUPLICATE', 'SHM_ID_DUPLICATE', 'SHM_ID_SAME_AS_MASTER',
 ]);
-// An empty value of these keys reads as 0 too (ini_getint / ini_gethex), the same as the key missing.
+// A value of these keys that is empty, not a number or 0 reads as 0 (ini_getint / ini_gethex: parse_int sets 0
+// and keeps it when the text does not parse), the same as the key missing. `cubrid broker start` also refuses
+// one below 1, or a port above 65535 (broker_config.c, the admin checks after the load).
 const REQUIRED_BROKER_KEYS = new Set(['MASTER_SHM_ID', 'BROKER_PORT', 'APPL_SERVER_SHM_ID']);
+const REQUIRED_BROKER_VALUE_CODES = new Set(['EMPTY_READS_AS_ZERO', 'NOT_INT32', 'NOT_HEX_INT32', 'MIN', 'MAX']);
 
 /**
  * A problem the engine cannot read the file past: a save with one is refused. Every other problem (a key the
@@ -251,4 +254,4 @@ const REQUIRED_BROKER_KEYS = new Set(['MASTER_SHM_ID', 'BROKER_PORT', 'APPL_SERV
  * a warning.
  */
 export const isUnreadableConfTextProblem = (problem: ConfTextProblem) => UNREADABLE_CODES.has(problem.code)
-  || (problem.code === 'EMPTY_READS_AS_ZERO' && REQUIRED_BROKER_KEYS.has(String(problem.key ?? '').toUpperCase()));
+  || (REQUIRED_BROKER_VALUE_CODES.has(problem.code ?? '') && REQUIRED_BROKER_KEYS.has(String(problem.key ?? '').toUpperCase()));
