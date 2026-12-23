@@ -35,6 +35,9 @@ export const brokerApi = {
   getAdminLogs: (hostUid) => {
     return apiClient.get(`/${hostUid}/log/admin`);
   },
+  getEngineLogs: (hostUid) => {
+    return apiClient.get(`/${hostUid}/log/engine`);
+  },
   getCMSLogs: (hostUid) => {
     return apiClient.get(`/${hostUid}/log/cms`);
   },

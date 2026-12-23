@@ -8,6 +8,7 @@ import { appSessionKey } from '../../api/apiClient';
 import { createSharedReads } from '../../infrastructure/utils/singleFlight';
 import { dbKey } from '../database/dbKey';
 import { hostKey, deleteHostKeys } from '../host/hostKey';
+import { engineLogDbOfFile } from '@api-interfaces';
 import { isDbLoginGone, dbOfLoginGone } from '../database/dbLoginGone';
 import { requestErrorText } from '../../infrastructure/errors/serverErrorText';
 
@@ -569,6 +570,8 @@ const brokerSlice = createSlice({
       .addCase(fetchLogContent.pending, (state, action) => {
         const key = hostKey(action.meta.arg.hostUid, action.meta.arg.path);
         if (!state.viewingLogs[key]) state.viewingLogs[key] = {};
+        // An engine log's view goes with its database's login (isDbLoginGone below).
+        if (action.meta.arg.engineLog) state.viewingLogs[key].engineLog = true;
         state.viewingLogs[key].loading = true;
         state.viewingLogs[key].error = null;
       })
@@ -656,7 +659,7 @@ const brokerSlice = createSlice({
         (state, action) => {
           const tabId = action.payload;
           const statusMatch = tabId.match(/^broker_status:([^:]+):([^:]+)/);
-          const logMatch = tabId.match(/^log:([^:]+):(.+)/);
+          const logMatch = tabId.match(/^(?:engine)?log:([^:]+):(.+)/);
           const allLogsMatch = tabId.match(/^all_logs:([^:]+):([^:]+)/);
           const allDbLogsMatch = tabId.match(/^all_db_logs:([^:]+):([^:]+)/);
           
@@ -679,13 +682,19 @@ const brokerSlice = createSlice({
           }
         }
       )
-      // A database's log list was read under its login; drop it with the login.
+      // A database's log list, and what was read of its engine logs, came
+      // under its login; drop them with the login.
       .addMatcher(isDbLoginGone, (state, action) => {
         const { hostUid, dbname } = dbOfLoginGone(action);
         if (!hostUid || !dbname) return;
         const key = dbKey(hostUid, dbname);
         delete state.dbLogsByDb[key];
         delete state.dbLogsFailedByDb[key];
+        const prefix = hostKey(hostUid, '');
+        Object.keys(state.viewingLogs).forEach((logKey) => {
+          if (logKey.startsWith(prefix) && state.viewingLogs[logKey].engineLog
+            && engineLogDbOfFile(logKey.slice(prefix.length)) === dbname) delete state.viewingLogs[logKey];
+        });
       })
       .addMatcher(
         (action) => action.type === 'layout/closeHostTabs',
