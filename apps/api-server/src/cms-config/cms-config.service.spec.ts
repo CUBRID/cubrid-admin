@@ -217,15 +217,25 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
 
     it('saves out-of-range / mistyped / unknown cm.conf values and lists each line as a warning', async () => {
       const result = await service
-        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cmconf', ['[cm]', 'cm_port=70000', 'auto_job_timeout=abc', 'cm_prot=8001'], []);
+        .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cmconf', ['[cm]', 'cm_port=8001', 'auto_job_timeout=abc', 'cm_prot=8001', 'max_log_files=0'], []);
       expect(result.warningProblems).toEqual([
-        { lineNo: 2, key: 'cm_port', code: 'MAX', params: { max: 65535 }, message: expect.stringContaining('≤ 65535') },
         { lineNo: 3, key: 'auto_job_timeout', code: 'NOT_INT32', message: expect.stringContaining('32-bit integer') },
         { lineNo: 4, key: 'cm_prot', code: 'CM_UNKNOWN_KEY', message: expect.stringContaining('not a cm.conf parameter') },
+        expect.objectContaining({ lineNo: 5, key: 'max_log_files', code: 'MIN' }),
       ]);
       expect(result.warnings).toHaveLength(3);
       expect(writes()).toHaveLength(1);
     });
+
+    it.each([['cm_port=abc', 'NOT_INT32'], ['cm_port=70000', 'MAX'], ['cm_port=0', 'MIN']])(
+      'refuses %s: CMS would bind no usable port and the host could not be reached to fix it',
+      async (line, code) => {
+        await expect(
+          service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cmconf', ['[cm]', line], [])
+        ).rejects.toMatchObject({ additionalData: { reason: 'INVALID_CONF_TEXT', problems: [expect.objectContaining({ key: 'cm_port', code })] } });
+        expect(writes()).toHaveLength(0);
+      }
+    );
 
     it('accepts CMS aliases case-insensitively', async () => {
       await expect(

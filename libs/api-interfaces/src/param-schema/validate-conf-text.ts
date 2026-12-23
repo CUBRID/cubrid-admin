@@ -245,8 +245,10 @@ const UNREADABLE_CODES = new Set([
 // A value of these keys that is empty, not a number or 0 reads as 0 (ini_getint / ini_gethex: parse_int sets 0
 // and keeps it when the text does not parse), the same as the key missing. `cubrid broker start` also refuses
 // one below 1, or a port above 65535 (broker_config.c, the admin checks after the load).
-const REQUIRED_BROKER_KEYS = new Set(['MASTER_SHM_ID', 'BROKER_PORT', 'APPL_SERVER_SHM_ID']);
-const REQUIRED_BROKER_VALUE_CODES = new Set(['EMPTY_READS_AS_ZERO', 'NOT_INT32', 'NOT_HEX_INT32', 'MIN', 'MAX']);
+// cm.conf's cm_port: CMS binds whatever atoi() gives (cm_config.cpp uReadSystemConfig), so a bad one leaves CMS,
+// and this web manager's connection to the host, without its port; it could not be fixed from here then.
+const REQUIRED_VALUE_KEYS = new Set(['MASTER_SHM_ID', 'BROKER_PORT', 'APPL_SERVER_SHM_ID', 'CM_PORT']);
+const REQUIRED_VALUE_CODES = new Set(['EMPTY_READS_AS_ZERO', 'NOT_INT32', 'NOT_HEX_INT32', 'MIN', 'MAX']);
 
 /**
  * A problem the engine cannot read the file past: a save with one is refused. Every other problem (a key the
@@ -254,4 +256,4 @@ const REQUIRED_BROKER_VALUE_CODES = new Set(['EMPTY_READS_AS_ZERO', 'NOT_INT32',
  * a warning.
  */
 export const isUnreadableConfTextProblem = (problem: ConfTextProblem) => UNREADABLE_CODES.has(problem.code)
-  || (REQUIRED_BROKER_VALUE_CODES.has(problem.code ?? '') && REQUIRED_BROKER_KEYS.has(String(problem.key ?? '').toUpperCase()));
+  || (REQUIRED_VALUE_CODES.has(problem.code ?? '') && REQUIRED_VALUE_KEYS.has(String(problem.key ?? '').toUpperCase()));
