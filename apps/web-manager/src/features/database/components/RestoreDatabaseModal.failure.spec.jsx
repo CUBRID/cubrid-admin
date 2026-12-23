@@ -4,6 +4,7 @@ import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import RestoreDatabaseModal from './RestoreDatabaseModal';
+import { ConfirmProvider } from '../../../infrastructure/context/ConfirmContext';
 import { CM } from '../../../constants/cmLabels';
 
 const mocks = vi.hoisted(() => ({ submitRestore: vi.fn(), getBackupList: vi.fn() }));
@@ -45,9 +46,17 @@ const render = async () => {
     databaseOperation: { databaseBackups: {} },
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
-  await act(async () => root.render(<Provider store={store}><RestoreDatabaseModal /></Provider>));
+  await act(async () => root.render(<Provider store={store}><ConfirmProvider><RestoreDatabaseModal /></ConfirmProvider></Provider>));
 };
-const runRestore = () => act(async () => container.querySelector('[data-testid="restore-database-execute-btn"]').click());
+// Where the restore asks to be confirmed first, agree.
+const agree = async () => {
+  const button = document.querySelector('[data-testid="restore-database-confirm-confirm-btn"]');
+  if (button) await act(async () => button.click());
+};
+const runRestore = async () => {
+  await act(async () => container.querySelector('[data-testid="restore-database-execute-btn"]').click());
+  await agree();
+};
 
 describe('a failed restore', () => {
   it('is titled "Restore failed" and shows the engine text as it is, without a fixed checklist', async () => {
@@ -75,6 +84,7 @@ describe('a failed restore', () => {
     await render();
     await runRestore();
     await act(async () => container.querySelector('[data-testid="modal-status-retry-btn"]').click());
+    await agree();
     expect(mocks.submitRestore).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain('Database(demodb) is active state.');
     expect(container.textContent).not.toContain(CM.restoreOtherDbBackupGuidance[0]);

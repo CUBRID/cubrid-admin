@@ -5,6 +5,7 @@ import { ModalStatusSuccess, ModalStatusError } from '../../components/ds/feedba
 import { useCM } from '../../constants/useCM';
 import { getCmsJobTypeLabel, getCmsJobGuidance } from './cmsJobLabels';
 import { MaintenanceDetails } from './MaintenanceDetails';
+import { restoreFailureNote } from '../../features/database/restoreFailure';
 
 export function JobResultModal({ result, onClose }) {
   const CM = useCM();
@@ -50,7 +51,7 @@ export function JobResultModal({ result, onClose }) {
     >
       <ModalStatusError
         title={result.outcomeUnknown ? CM.jobOutcomeUnknown : CM.jobNotifyFailed(op, db)}
-        message={result.outcomeUnknown ? CM.jobOutcomeUnknownMessage : undefined}
+        message={result.outcomeUnknown ? CM.jobOutcomeUnknownMessage : restoreFailureNote(result, CM)}
         error={errMsg}
         guidance={result.outcomeUnknown ? undefined : getCmsJobGuidance(result.type, CM)}
         onCancel={onClose}
