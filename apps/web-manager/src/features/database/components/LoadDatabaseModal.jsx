@@ -25,10 +25,11 @@ import { ModalStatusLoading,
   ModalStatusError,
 } from '../../../components/ds/feedback/ActionStatus';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
+import { loadLoginRefused } from './load/loadLoginRefused';
 
 // A failed load job's error says loaddb ran: not one the server turned away before sending it
-// (MISSING_DB_CREDENTIALS) or one the database refused for its login (dbLoginCleared).
-const loadJobRan = (job) => job?.error?.code !== 'MISSING_DB_CREDENTIALS' && !job?.error?.dbLoginCleared;
+// (MISSING_DB_CREDENTIALS) or one that stopped at its login (loadLoginRefused).
+const loadJobRan = (job) => job?.error?.code !== 'MISSING_DB_CREDENTIALS' && !loadLoginRefused(job);
 const loadRanAndFailed = (err) => Boolean(err?.jobTerminalFailure) && loadJobRan(err.job);
 
 export default function LoadDatabaseModal() {

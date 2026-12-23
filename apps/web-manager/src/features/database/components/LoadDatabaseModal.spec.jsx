@@ -130,7 +130,7 @@ describe('load without logging', () => {
     const { failureGuidance } = mocks.runOptions.mock.calls.at(-1)[0];
     expect(failureGuidance({ jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3' } })).toBe('loadNoLogFailedGuidance');
     expect(failureGuidance({ jobStatus: 'failed', error: { code: 'MISSING_DB_CREDENTIALS' } })).toBeUndefined();
-    expect(failureGuidance({ jobStatus: 'failed', error: { code: 'REQUEST_FAILED', dbLoginCleared: true } })).toBeUndefined();
+    expect(failureGuidance({ jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3' }, result: { log: ['Time: 12/23/26 10:00:00.000 - ERROR *** ERROR CODE = -1385, Tran = -1, EID = 1', 'Invalid username or password.'] } })).toBeUndefined();
   });
 
   it('leaves the background result its usual guidance for a load with logging', async () => {
@@ -150,10 +150,11 @@ describe('load without logging', () => {
   });
 
   it.each([
-    ['the server had no login', { code: 'MISSING_DB_CREDENTIALS' }],
-    ['the database refused the login', { code: 'REQUEST_FAILED', dbLoginCleared: true }],
-  ])('a load turned away before it ran (%s) is not called damaged', async (_why, error) => {
-    mocks.submitLoad.mockRejectedValue(Object.assign(ranAndFailed(), { job: { jobStatus: 'failed', error } }));
+    ['the server had no login', { jobStatus: 'failed', error: { code: 'MISSING_DB_CREDENTIALS' } }],
+    ['the database refused the login', { jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3' }, result: { log: ['Time: 12/23/26 10:00:00.000 - ERROR *** ERROR CODE = -1385, Tran = -1, EID = 1', 'Invalid username or password.'] } }],
+    ['the database refused the login, in Korean', { jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3' }, result: { log: ['유효하지 않은 사용자명 또는 비밀번호입니다.'] } }],
+  ])('a load turned away before it ran (%s) is not called damaged', async (_why, job) => {
+    mocks.submitLoad.mockRejectedValue(Object.assign(ranAndFailed(), { job }));
     await render();
     await click(checkbox('noLog'));
     await click(runButton());
