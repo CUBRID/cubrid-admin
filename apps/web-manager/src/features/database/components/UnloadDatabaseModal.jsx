@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { checkIntInRange, UNLOAD_CACHED_PAGES_MIN, UNLOAD_ESTIMATED_SIZE_MIN } from '@api-interfaces';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { closeUnloadDatabaseModal, openUnloadResultModal, fetchDatabaseStartInfo } from '../databaseSlice';
@@ -74,14 +74,18 @@ export default function UnloadDatabaseModal() {
   const [isTablesLoading, setIsTablesLoading] = useState(false);
   // Why the table list could not be read; null when it was read (even empty).
   const [tablesError, setTablesError] = useState(null);
+  // Only the latest read's result counts: one a newer read replaced is dropped.
+  const tablesReadRef = useRef(0);
 
   const fetchTables = useCallback(async () => {
     if (!selectedHostUid || !selectedDatabase) return;
+    const read = ++tablesReadRef.current;
     setIsTablesLoading(true);
     setTablesError(null);
     try {
       const status = activeDatabases.includes(selectedDatabase) ? 'on' : 'off';
       const res = await databaseApi.getClassInfo(selectedHostUid, selectedDatabase, status);
+      if (read !== tablesReadRef.current) return;
       const userTables = res.userclass?.[0]?.class?.map((c) => c.classname) || [];
       setDynamicTables(userTables);
       setFormData((prev) => ({
@@ -89,10 +93,11 @@ export default function UnloadDatabaseModal() {
         selectedTables: prev.schemaScope === 'all' ? userTables : prev.selectedTables,
       }));
     } catch (err) {
+      if (read !== tablesReadRef.current) return;
       setDynamicTables([]);
       setTablesError(requestErrorText(err));
     } finally {
-      setIsTablesLoading(false);
+      if (read === tablesReadRef.current) setIsTablesLoading(false);
     }
   }, [selectedHostUid, selectedDatabase, activeDatabases]);
 

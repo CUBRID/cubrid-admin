@@ -32,7 +32,7 @@ afterEach(async () => {
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
-const render = async ({ dbdir = '/db/testdb' } = {}) => {
+const render = async ({ dbdir = '/db/testdb', active = {} } = {}) => {
   const fixed = {
     user: { preferences: { uiLocale: 'en' } },
     host: { selectedHostUid: 'host-1' },
@@ -40,7 +40,7 @@ const render = async ({ dbdir = '/db/testdb' } = {}) => {
     database: {
       selectedDatabase: 'testdb',
       databasesByHost: { 'host-1': [{ dbname: 'testdb', dbdir }] },
-      activeDatabasesByHost: {},
+      activeDatabasesByHost: active,
     },
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
@@ -59,6 +59,21 @@ describe('the unload table list', () => {
 
     await click(byTestId('unload-tables-retry-btn'));
     expect(mocks.getClassInfo).toHaveBeenCalledTimes(2);
+    expect(byTestId('unload-tables-error')).toBeNull();
+    expect(container.textContent).toContain('t1');
+    expect(container.textContent).not.toContain(CM.noTablesAvailableMsg);
+  });
+
+  it('shows the latest read\'s list when an earlier read fails after it', async () => {
+    let failFirst;
+    mocks.getClassInfo
+      .mockReturnValueOnce(new Promise((_, reject) => { failFirst = reject; }))
+      .mockResolvedValueOnce(classInfo('t1', 't2'));
+    await render();
+    // The database starts while the first read is still waiting: the list is read again.
+    await render({ active: { 'host-1': ['testdb'] } });
+    expect(mocks.getClassInfo).toHaveBeenCalledTimes(2);
+    await act(async () => failFirst(new Error('CMS is not reachable')));
     expect(byTestId('unload-tables-error')).toBeNull();
     expect(container.textContent).toContain('t1');
     expect(container.textContent).not.toContain(CM.noTablesAvailableMsg);
