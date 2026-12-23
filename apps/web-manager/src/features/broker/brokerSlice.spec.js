@@ -587,20 +587,23 @@ describe('engine logs of a database whose login is gone', () => {
   ])('drops what was read of that database\'s engine logs on %s, and keeps the others', async (_, gone) => {
     const store = makeStore();
     brokerApi.viewLog.mockResolvedValue({ total: '1', log: [{ line: ['CREATE TABLE t'] }] });
+    // Engine logs (opened from their tree), and a broker's error log in a "log" folder of its own.
     const read = [
-      ['hostA', `${LOG}/ddl_audit/csql_hadb_ddl.log`],
-      ['hostA', `${LOG}/hadb@haslave_copylogdb.err`],
-      ['hostA', `${LOG}/hadb_createdb.err`],
-      ['hostA', `${LOG}/demodb_createdb.err`],
-      ['hostA', `${LOG}/hamaster_master.err`],
-      ['hostA', `${LOG}/broker/query_editor.err`],
-      ['hostB', `${LOG}/ddl_audit/csql_hadb_ddl.log`],
+      ['hostA', `${LOG}/ddl_audit/csql_hadb_ddl.log`, true],
+      ['hostA', `${LOG}/hadb@haslave_copylogdb.err`, true],
+      ['hostA', `${LOG}/hadb_createdb.err`, true],
+      ['hostA', `${LOG}/demodb_createdb.err`, true],
+      ['hostA', `${LOG}/hamaster_master.err`, true],
+      ['hostA', `${LOG}/broker/query_editor.err`, false],
+      ['hostA', '/data/cubrid/log/hadb_1.err', false],
+      ['hostB', `${LOG}/ddl_audit/csql_hadb_ddl.log`, true],
     ];
-    for (const [hostUid, path] of read) await store.dispatch(fetchLogContent({ hostUid, path }));
+    for (const [hostUid, path, engineLog] of read) await store.dispatch(fetchLogContent({ hostUid, path, engineLog }));
 
     store.dispatch(gone);
 
     expect(Object.keys(store.getState().broker.viewingLogs).sort()).toEqual([
+      hostKey('hostA', '/data/cubrid/log/hadb_1.err'),
       hostKey('hostA', `${LOG}/broker/query_editor.err`),
       hostKey('hostA', `${LOG}/demodb_createdb.err`),
       hostKey('hostA', `${LOG}/hamaster_master.err`),

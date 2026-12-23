@@ -67,17 +67,20 @@ describe('dbTabScope', () => {
     expect(dbTabScope('all_logs:h1:query_editor')).toBeNull();
   });
 
-  it('reads the database of a log tab from an engine log of that database only', () => {
-    expect(dbTabScope('log:h1:/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log')).toEqual({ hostUid: 'h1', dbname: 'hadb' });
-    expect(dbTabScope('log:h1:/home/cubrid/CUBRID/log/hadb@haslave_copylogdb.err')).toEqual({ hostUid: 'h1', dbname: 'hadb' });
-    expect(dbTabScope('log:h1:/home/cubrid/CUBRID/log/hadb@localhost_applylogdb_hadb_haslave.err')).toEqual({ hostUid: 'h1', dbname: 'hadb' });
-    expect(dbTabScope('log:h1:/home/cubrid/CUBRID/log/hadb_createdb.err.bak')).toEqual({ hostUid: 'h1', dbname: 'hadb' });
-    expect(dbTabScope('log:h1:C:\\CUBRID\\LOG\\DDL_AUDIT\\CSQL_hadb_DDL.LOG')).toEqual({ hostUid: 'h1', dbname: 'hadb' });
-    expect(dbTabScope('log:h1:/home/cubrid/CUBRID/log/hamaster_master.err')).toBeNull();
-    expect(dbTabScope('log:h1:/home/cubrid/CUBRID/log/cub_client.err')).toBeNull();
-    expect(dbTabScope('log:h1:/home/cubrid/CUBRID/log/ddl_audit/broker1_1_ddl.log')).toBeNull();
-    expect(dbTabScope('log:h1:/home/cubrid/CUBRID/log/broker/query_editor.err')).toBeNull();
-    expect(dbTabScope('log:h1:/home/cubrid/CUBRID/log/server/hadb_20261217_1200.err')).toBeNull();
+  it('reads the database of an engine log tab from a log of that database only', () => {
+    expect(dbTabScope('enginelog:h1:/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log')).toEqual({ hostUid: 'h1', dbname: 'hadb' });
+    expect(dbTabScope('enginelog:h1:/home/cubrid/CUBRID/log/hadb@haslave_copylogdb.err')).toEqual({ hostUid: 'h1', dbname: 'hadb' });
+    expect(dbTabScope('enginelog:h1:/home/cubrid/CUBRID/log/hadb@localhost_applylogdb_hadb_haslave.err')).toEqual({ hostUid: 'h1', dbname: 'hadb' });
+    expect(dbTabScope('enginelog:h1:/home/cubrid/CUBRID/log/hadb_createdb.err.bak')).toEqual({ hostUid: 'h1', dbname: 'hadb' });
+    expect(dbTabScope('enginelog:h1:C:\\CUBRID\\LOG\\DDL_AUDIT\\CSQL_hadb_DDL.LOG')).toEqual({ hostUid: 'h1', dbname: 'hadb' });
+    expect(dbTabScope('enginelog:h1:/home/cubrid/CUBRID/log/hamaster_master.err')).toBeNull();
+    expect(dbTabScope('enginelog:h1:/home/cubrid/CUBRID/log/cub_client.err')).toBeNull();
+    expect(dbTabScope('enginelog:h1:/home/cubrid/CUBRID/log/ddl_audit/broker1_1_ddl.log')).toBeNull();
+    expect(dbTabScope('enginelog:h1:/home/cubrid/CUBRID/log/broker/query_editor.err')).toBeNull();
+    expect(dbTabScope('enginelog:h1:/home/cubrid/CUBRID/log/server/hadb_20261217_1200.err')).toBeNull();
+    // A broker's log, also one in a folder named "log" (ERROR_LOG_DIR moved there), belongs to no database.
+    expect(dbTabScope('log:h1:/data/cubrid/log/query_editor_1.err')).toBeNull();
+    expect(dbTabScope('log:h1:/home/cubrid/CUBRID/log/hadb_createdb.err')).toBeNull();
   });
 });
 
@@ -108,16 +111,18 @@ describe('useLoggedOutDbCleanup', () => {
   it('closes the tabs of a database\'s engine logs on logout, and keeps the host-wide ones and other databases\'', async () => {
     await startInfo('h1', [{ dbname: 'hadb', isLoggedIn: true }, { dbname: 'demodb', isLoggedIn: true }]);
     const LOG = '/home/cubrid/CUBRID/log';
-    await dispatch(openTab(`log:h1:${LOG}/ddl_audit/csql_hadb_ddl.log`));
-    await dispatch(openTab(`log:h1:${LOG}/hadb@haslave_copylogdb.err`));
-    await dispatch(openTab(`log:h1:${LOG}/demodb_createdb.err`));
-    await dispatch(openTab(`log:h1:${LOG}/hamaster_master.err`));
+    await dispatch(openTab(`enginelog:h1:${LOG}/ddl_audit/csql_hadb_ddl.log`));
+    await dispatch(openTab(`enginelog:h1:${LOG}/hadb@haslave_copylogdb.err`));
+    await dispatch(openTab(`enginelog:h1:${LOG}/demodb_createdb.err`));
+    await dispatch(openTab(`enginelog:h1:${LOG}/hamaster_master.err`));
     await dispatch(openTab(`log:h1:${LOG}/broker/query_editor.err`));
+    await dispatch(openTab('log:h1:/data/cubrid/log/hadb_1.err'));
 
     await dispatch(logoutDatabase.fulfilled({ dbname: 'hadb' }, 'logout', { hostUid: 'h1', dbname: 'hadb' }));
 
     expect(openTabs()).toEqual([
-      `log:h1:${LOG}/demodb_createdb.err`, `log:h1:${LOG}/hamaster_master.err`, `log:h1:${LOG}/broker/query_editor.err`,
+      `enginelog:h1:${LOG}/demodb_createdb.err`, `enginelog:h1:${LOG}/hamaster_master.err`, `log:h1:${LOG}/broker/query_editor.err`,
+      'log:h1:/data/cubrid/log/hadb_1.err',
     ]);
   });
 

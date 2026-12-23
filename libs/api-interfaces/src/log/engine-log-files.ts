@@ -100,13 +100,28 @@ export function classifyEngineLogFiles(cubridDir: string, logFiles: string[], dd
 }
 
 /**
- * Whether `path` is one of these logs (a file directly in .../log or
- * .../log/ddl_audit), whose view is read in pages only: viewlog reads the
- * whole file on every call and holds a full answer in memory (about 30 times
- * the file in cub_manager), so a whole-file view of a large one can stop it.
+ * Whether `path` is a file directly in a folder named "log", or in its
+ * "ddl_audit" folder: where the engine logs are under $CUBRID, but a broker's
+ * ERROR_LOG_DIR or SQL_LOG_DIR may be such a folder too (isEngineLogPath
+ * tells them apart).
  */
-export function isEngineLogPath(path: string): boolean {
+export function isInLogFolder(path: string): boolean {
   return /\/log\/(ddl_audit\/)?[^/]+$/i.test(normalizeLogPath(path));
+}
+
+/**
+ * Whether `path` is one of these logs (a file directly in $CUBRID/log or
+ * $CUBRID/log/ddl_audit, `cubridDir` being $CUBRID), whose view is read in
+ * pages only: viewlog reads the whole file on every call and holds a full
+ * answer in memory (about 30 times the file in cub_manager), so a whole-file
+ * view of a large one can stop it. A file of another "log" folder (a broker's
+ * ERROR_LOG_DIR moved to one) is not. False without `cubridDir`.
+ */
+export function isEngineLogPath(path: string, cubridDir: string): boolean {
+  const root = normalizeLogPath(cubridDir).replace(/\/+$/, '').toLowerCase();
+  if (!root) return false;
+  const normalized = normalizeLogPath(path);
+  return normalized.toLowerCase().startsWith(`${root}/log/`) && isInLogFolder(normalized);
 }
 
 /**
@@ -129,14 +144,25 @@ export function normalizeLogPath(path: string): string {
 }
 
 /**
- * The database an engine log path is about (see engineLogDbOf), or null for
- * a host-wide file or a path that is not an engine log.
+ * The database the engine log at `path` is about, from its name and whether
+ * it is in ddl_audit (see engineLogDbOf); null for a host-wide file or a file
+ * in no "log" folder. For a path known to be an engine log (listed as one, or
+ * isEngineLogPath).
  */
-export function engineLogDbOfPath(path: string): string | null {
-  if (!isEngineLogPath(path)) return null;
+export function engineLogDbOfFile(path: string): string | null {
+  if (!isInLogFolder(path)) return null;
   const parts = normalizeLogPath(path).split('/');
   const name = parts[parts.length - 1];
   return engineLogDbOf(name, parts[parts.length - 2]?.toLowerCase() === 'ddl_audit');
+}
+
+/**
+ * The database an engine log path is about (see engineLogDbOf), or null for
+ * a host-wide file or a path that is not an engine log of $CUBRID
+ * (`cubridDir`).
+ */
+export function engineLogDbOfPath(path: string, cubridDir: string): string | null {
+  return isEngineLogPath(path, cubridDir) ? engineLogDbOfFile(path) : null;
 }
 
 /** The largest line number viewlog takes: it reads start and end with atoi (an int). */

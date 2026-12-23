@@ -12,7 +12,6 @@ import { MenuItem, MenuDivider } from '../../../components/common/DropdownMenu';
 import { menuOffReason } from '../../layout/menuOffReason';
 import { useCM } from '../../../constants/useCM';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
-import { isEngineLogPath } from '@api-interfaces';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const MODE_KEYS = [
@@ -113,7 +112,7 @@ const SQLHighlight = ({ sql }) => {
 // testable without dragging in this component's Redux/API import chain).
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-function LogViewer({ hostUid, path }) {
+function LogViewer({ hostUid, path, engineLog = false }) {
   const CM = useCM();
   const dispatch = useDispatch();
   const [currentPage, setCurrentPage] = useState(1);
@@ -131,10 +130,11 @@ function LogViewer({ hostUid, path }) {
   const lowerFileName = fileName.toLowerCase();
   const isErrorLogFile = lowerFileName.endsWith('.err') || lowerFileName.endsWith('.error');
   // The engine's own logs (copylogdb, applylogdb, cub_master, DDL audit,
-  // utilities) are read in pages only, never whole: CMS viewlog holds a whole
-  // answer in cub_manager's memory (about 30 times the file), and these can
-  // grow large. The server refuses a longer range too.
-  const pagedOnly = isEngineLogPath(path);
+  // utilities; `engineLog`, opened from their tree) are read in pages only,
+  // never whole: CMS viewlog holds a whole answer in cub_manager's memory
+  // (about 30 times the file), and these can grow large. The server refuses
+  // a longer range too.
+  const pagedOnly = engineLog;
   const isAll = allLines && !pagedOnly;
   const isRawOnlyLog = isErrorLogFile || /\.access(?:\.|$)/i.test(lowerFileName) || pagedOnly;
   const activeViewMode = isRawOnlyLog ? 'raw' : viewMode;
@@ -157,8 +157,8 @@ function LogViewer({ hostUid, path }) {
 
   useEffect(() => {
     if (isTop) return;
-    dispatch(fetchLogContent({ hostUid, path, start: String(startLine), end: String(endLine) }));
-  }, [dispatch, hostUid, path, currentPage, isAll, startLine, endLine, isTop]);
+    dispatch(fetchLogContent({ hostUid, path, start: String(startLine), end: String(endLine), engineLog }));
+  }, [dispatch, hostUid, path, currentPage, isAll, startLine, endLine, isTop, engineLog]);
 
   // Top SQL analyzes the log again each time it is entered or refreshed: until
   // that result lands, the earlier one is not shown as complete (copy and
@@ -203,7 +203,7 @@ function LogViewer({ hostUid, path }) {
   const copyDisabled = isTop ? topLoading || !!topError || top.length === 0 : lines.length === 0;
   const refresh = () => {
     if (isTop) setTopRevision(revision => revision + 1);
-    else dispatch(fetchLogContent({ hostUid, path, start: String(startLine), end: String(endLine) }));
+    else dispatch(fetchLogContent({ hostUid, path, start: String(startLine), end: String(endLine), engineLog }));
   };
 
   const handleCopy = () => {

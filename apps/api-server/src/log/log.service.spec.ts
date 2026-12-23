@@ -152,6 +152,13 @@ describe('LogService', () => {
       return Promise.reject(new Error(`unexpected ${req.task}`));
     };
     const names = (files: { name: string }[]) => files.map((f) => f.name);
+    const viewlogs = () => postAuthenticated.mock.calls.filter(([, req]) => req.task === 'viewlog');
+    // CMS answering getenv with `cubridDir` as $CUBRID, and viewlog with `viewlog` (none: not expected).
+    const withCubrid = (cubridDir: string, viewlog?: unknown) => postAuthenticated.mockImplementation((_url: string, req: { task: string }) => {
+      if (req.task === 'getenv') return Promise.resolve({ status: 'success', note: 'none', task: 'getenv', CUBRID: cubridDir });
+      if (req.task === 'viewlog' && viewlog !== undefined) return Promise.resolve(viewlog);
+      return Promise.reject(new Error(`unexpected ${req.task}`));
+    });
 
     it('groups the files of $CUBRID/log by the names the engine gives them, with full paths', async () => {
       postAuthenticated.mockImplementation(answer(null));
@@ -174,18 +181,19 @@ describe('LogService', () => {
       ]);
     });
 
-    it('reads an engine log only in pages: a whole-file or too long range is refused before CMS is asked', async () => {
+    it('reads an engine log only in pages: a whole-file or too long range is refused before viewlog is asked', async () => {
       const path = '/home/cubrid/CUBRID/log/hamaster_master.err';
+      withCubrid('/home/cubrid/CUBRID/');
       // viewlog answers with the whole file when start or end is missing, so both are required here.
       for (const [start, end] of [['1', '1001'], ['-1', '-1'], ['10', '5'], ['abc', '100'], [undefined, '100'], ['1', undefined], ['', '']]) {
         await expect(service.viewLog('user', 'host', path, start as string, end as string)).rejects.toMatchObject({ additionalData: { reason: 'LOG_RANGE_TOO_LARGE', maxLines: 1000 } });
       }
       await expect(service.viewLog('user', 'host', '/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log', '1', '5000')).rejects.toBeDefined();
-      expect(postAuthenticated).not.toHaveBeenCalled();
-      postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'viewlog', path, log: [{ line: ['x'] }], start: '901', end: '1000', total: '1000' });
+      expect(viewlogs()).toEqual([]);
+      withCubrid('/home/cubrid/CUBRID/', { status: 'success', note: 'none', task: 'viewlog', path, log: [{ line: ['x'] }], start: '901', end: '1000', total: '1000' });
       await expect(service.viewLog('user', 'host', path, '901', '1000')).resolves.toMatchObject({ total: '1000' });
       // Other logs keep their whole-file view.
-      postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'viewlog', log: [{ line: [] }], total: '0' });
+      withCubrid('/home/cubrid/CUBRID/', { status: 'success', note: 'none', task: 'viewlog', log: [{ line: [] }], total: '0' });
       await expect(service.viewLog('user', 'host', '/home/cubrid/CUBRID/log/server/hadb_20261207.err', '1', '500000')).resolves.toBeDefined();
     });
 
@@ -213,6 +221,7 @@ describe('LogService', () => {
 
     it('sends only plain digits within an int (CMS reads them with atoi), and reads a database\'s log only while logged in to it', async () => {
       const path = '/home/cubrid/CUBRID/log/hamaster_master.err';
+      withCubrid('/home/cubrid/CUBRID');
       for (const [start, end] of [['1', '4294967295'], ['4294967295', '4294967296'], ['+1', '100'], ['1e2', '150'], [' 1', '100'], ['1.0', '100']]) {
         await expect(service.viewLog('user', 'host', path, start, end)).rejects.toMatchObject({ additionalData: { reason: 'LOG_RANGE_TOO_LARGE' } });
       }
@@ -221,18 +230,44 @@ describe('LogService', () => {
         await expect(service.viewLog('user', 'host', dbPath, '1', '100')).rejects.toMatchObject({ additionalData: { reason: 'notLoggedIn' } });
       }
       expect(ensureDbLogin.mock.calls.map(([, , db]) => db)).toEqual(['hadb', 'hadb', 'hadb']);
-      expect(postAuthenticated).not.toHaveBeenCalled();
+      expect(viewlogs()).toEqual([]);
       // A host-wide file needs no database login.
-      postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'viewlog', log: [{ line: [] }], total: '0' });
+      withCubrid('/home/cubrid/CUBRID', { status: 'success', note: 'none', task: 'viewlog', log: [{ line: [] }], total: '0' });
       await expect(service.viewLog('user', 'host', path, '2147483547', '2147483647')).resolves.toBeDefined();
     });
 
-    it('sees through repeated separators, "." and "..", and a Windows path, and refuses a whole capture of an engine log', async () => {
-      for (const path of ['/home/cubrid/CUBRID/log//./hamaster_master.err', '/home/cubrid/CUBRID/log/server/../hamaster_master.err', 'C:\\CUBRID\\LOG\\cub_client.err']) {
+    it('sees through repeated separators, "." and "..", and refuses a whole capture of an engine log', async () => {
+      withCubrid('/home/cubrid/CUBRID');
+      for (const path of ['/home/cubrid/CUBRID/log//./hamaster_master.err', '/home/cubrid/CUBRID/log/server/../hamaster_master.err', '/home/cubrid//CUBRID/./log/cub_client.err']) {
         await expect(service.viewLog('user', 'host', path, '1', '5000')).rejects.toMatchObject({ additionalData: { reason: 'LOG_RANGE_TOO_LARGE' } });
       }
       await expect(service.captureLogSnapshot('user', 'host', '/home/cubrid/CUBRID/log/cubrid_utility.log')).rejects.toMatchObject({ additionalData: { reason: 'ENGINE_LOG_PAGES_ONLY' } });
-      expect(postAuthenticated).not.toHaveBeenCalled();
+      expect(viewlogs()).toEqual([]);
+    });
+
+    it('sees a Windows path as the file system does: "\\" for "/", any case', async () => {
+      withCubrid('C:\\CUBRID');
+      for (const path of ['C:\\CUBRID\\LOG\\cub_client.err', 'c:\\cubrid\\log\\ddl_audit\\broker1_1_ddl.log']) {
+        await expect(service.viewLog('user', 'host', path, '1', '5000')).rejects.toMatchObject({ additionalData: { reason: 'LOG_RANGE_TOO_LARGE' } });
+      }
+      expect(viewlogs()).toEqual([]);
+    });
+
+    it('takes a file in another "log" folder (a broker\'s ERROR_LOG_DIR moved there) as the broker log it is', async () => {
+      withCubrid('/home/cubrid/CUBRID', { status: 'success', note: 'none', task: 'viewlog', log: [{ line: [] }], start: '1', end: '0', total: '0' });
+      await expect(service.viewLog('user', 'host', '/data/cubrid/log/query_editor_1.err', '1', '500000')).resolves.toBeDefined();
+      await expect(service.captureLogSnapshot('user', 'host', '/data/cubrid/log/query_editor_1.sql.log')).resolves.toBeDefined();
+      expect(ensureDbLogin).not.toHaveBeenCalled();
+      expect(viewlogs()).toHaveLength(2);
+      // $CUBRID is asked once for the host, and not at all for a path in no "log" folder.
+      await service.viewLog('user', 'host', '/home/cubrid/CUBRID/log/broker/sql_log/query_editor_1_1.sql.log', '1', '500000');
+      expect(postAuthenticated.mock.calls.filter(([, req]) => req.task === 'getenv')).toHaveLength(1);
+    });
+
+    it('keeps the engine log limits on a file in a "log" folder when $CUBRID cannot be read', async () => {
+      postAuthenticated.mockRejectedValue(new Error('CMS is not reachable'));
+      await expect(service.viewLog('user', 'host', '/data/cubrid/log/query_editor_1.err', '1', '5000')).rejects.toMatchObject({ additionalData: { reason: 'LOG_RANGE_TOO_LARGE' } });
+      expect(viewlogs()).toEqual([]);
     });
 
     it('takes the database from a file name as the engine writes it, also for commands with a "_"', () => {
@@ -261,9 +296,9 @@ describe('LogService', () => {
     });
 
     it('asks for the database login before reading its log named in another case', async () => {
+      withCubrid('C:\\CUBRID');
       ensureDbLogin.mockRejectedValue(ValidationError.MissingDBCredentials('hadb', ['id', 'password'], { reason: 'notLoggedIn', message: 'Not logged in to database hadb.' }));
       const paths = [
-        '/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.LOG',
         'C:\\CUBRID\\LOG\\DDL_AUDIT\\CSQL_hadb_DDL.LOG',
         'C:\\CUBRID\\log\\ddl_audit\\loaddb_hadb_ddl.log.BAK',
         'C:\\CUBRID\\LOG\\hadb@haslave_COPYLOGDB.ERR',
@@ -275,7 +310,7 @@ describe('LogService', () => {
         await expect(service.viewLog('user', 'host', path, '1', '100')).rejects.toMatchObject({ additionalData: { reason: 'notLoggedIn' } });
       }
       expect(ensureDbLogin.mock.calls.map(([, , db]) => db)).toEqual(paths.map(() => 'hadb'));
-      expect(postAuthenticated).not.toHaveBeenCalled();
+      expect(viewlogs()).toEqual([]);
     });
   });
 });

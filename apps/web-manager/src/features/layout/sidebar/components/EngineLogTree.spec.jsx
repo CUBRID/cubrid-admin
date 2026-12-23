@@ -79,7 +79,7 @@ it('shows the HA groups when there are copylogdb and applylogdb logs, and opens 
   expect(node('engine-logs-applylogdb').textContent).toContain('hadb@localhost_applylogdb_hadb_haslave.err');
   const leaf = [...node('engine-logs-ddlAudit').querySelectorAll('*')].find((el) => el.textContent === 'csql_hadb_ddl.log' && el.closest('[role="treeitem"], div'));
   await act(async () => leaf.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
-  expect(store.getState().layout.openTabs).toContain('log:h1:/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log');
+  expect(store.getState().layout.openTabs).toContain('enginelog:h1:/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log');
 });
 
 it('says why when the list cannot be read', async () => {

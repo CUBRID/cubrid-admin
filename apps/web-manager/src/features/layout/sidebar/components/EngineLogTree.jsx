@@ -124,7 +124,7 @@ export default function EngineLogTree({ hostUid }) {
                 level={3}
                 isActive={selected === file.path}
                 onSelect={() => select(file.path)}
-                onDoubleClick={() => dispatch(openTab(`log:${hostUid}:${file.path}`))}
+                onDoubleClick={() => dispatch(openTab(`enginelog:${hostUid}:${file.path}`))}
               />
             ))}
             {files.length === 0 && empty}

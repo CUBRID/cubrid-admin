@@ -11,7 +11,8 @@ import {
   EngineLogList,
   classifyEngineLogFiles,
   isEngineLogPath,
-  engineLogDbOfPath,
+  isInLogFolder,
+  engineLogDbOfFile,
   ENGINE_LOG_GROUPS,
   ENGINE_LOG_MAX_VIEW_LINES,
   VIEWLOG_MAX_LINE,
@@ -34,8 +35,17 @@ const cmsErrorNote = (err: unknown): string => {
   return String(data?.response?.note ?? data?.message ?? '');
 };
 
+/** What viewLog and captureLogSnapshot know of a path: whether it is an engine log, and its database if so. */
+interface EngineLogOfPath {
+  engineLog: boolean;
+  db: string | null;
+}
+
 @Injectable()
 export class LogService extends BaseService {
+  /** Each host's $CUBRID (getenv), read again with each engine log list. */
+  private readonly cubridDirs = new Map<string, string>();
+
   constructor(
     protected readonly client: CmsHttpsClientService,
     protected readonly hostService: HostService,
@@ -94,6 +104,7 @@ export class LogService extends BaseService {
     const env = await this.executeCmsRequest<BaseCmsRequest, BaseCmsRequest & { CUBRID?: string }>(
       userId, hostUid, { task: 'getenv' }
     );
+    if (env.CUBRID) this.cubridDirs.set(hostUid, env.CUBRID);
     const logFiles = await this.listDirFiles(userId, hostUid, 'log');
     let ddlAuditFiles: string[] = [];
     try {
@@ -118,6 +129,33 @@ export class LogService extends BaseService {
     }));
     for (const group of ENGINE_LOG_GROUPS) list[group] = list[group].filter((file) => !file.db || loggedIn.has(file.db));
     return list;
+  }
+
+  /**
+   * Whether `path` is one of the host's engine logs: a file directly in
+   * $CUBRID/log or $CUBRID/log/ddl_audit, not in another "log" folder (a
+   * broker's ERROR_LOG_DIR or SQL_LOG_DIR may be one). $CUBRID is asked
+   * (getenv) only for a path in a "log" folder, and kept. When it cannot be
+   * read, such a path is taken as an engine log, so its limits hold.
+   */
+  private async engineLogOfPath(userId: string, hostUid: string, path: string): Promise<EngineLogOfPath> {
+    if (!isInLogFolder(path)) return { engineLog: false, db: null };
+    let cubridDir = this.cubridDirs.get(hostUid);
+    if (cubridDir === undefined) {
+      try {
+        const env = await this.executeCmsRequest<BaseCmsRequest, BaseCmsRequest & { CUBRID?: string }>(
+          userId, hostUid, { task: 'getenv' }
+        );
+        if (env.CUBRID) {
+          cubridDir = env.CUBRID;
+          this.cubridDirs.set(hostUid, cubridDir);
+        }
+      } catch {
+        // $CUBRID unknown: kept as an engine log below
+      }
+    }
+    if (cubridDir !== undefined && !isEngineLogPath(path, cubridDir)) return { engineLog: false, db: null };
+    return { engineLog: true, db: engineLogDbOfFile(path) };
   }
 
   /** The file names list_dir gives for $CUBRID/<path> (its "file" group). */
@@ -170,7 +208,8 @@ export class LogService extends BaseService {
   ): Promise<ViewLogClientResponse> {
     // An engine log is read in pages only: viewlog keeps its whole answer in
     // cub_manager's memory, and these logs can grow large.
-    if (isEngineLogPath(path)) {
+    const engineLog = await this.engineLogOfPath(userId, hostUid, path);
+    if (engineLog.engineLog) {
       // CMS reads both with atoi and answers the whole file when either is
       // missing or negative, so only plain digits within an int are sent.
       const digits = (value: unknown) => typeof value === 'string' && /^\d+$/.test(value) && Number(value) <= VIEWLOG_MAX_LINE;
@@ -183,8 +222,7 @@ export class LogService extends BaseService {
           message: `An engine log is read at most ${ENGINE_LOG_MAX_VIEW_LINES} lines at a time (start ${start}, end ${end}).`,
         });
       }
-      const db = engineLogDbOfPath(path);
-      if (db) await this.databaseUserService.ensureDbLogin(userId, hostUid, db);
+      if (engineLog.db) await this.databaseUserService.ensureDbLogin(userId, hostUid, engineLog.db);
     }
     const cmsRequest: BaseCmsRequest & { path: string; start: string; end: string } = {
       task: 'viewlog',
@@ -207,7 +245,7 @@ export class LogService extends BaseService {
    */
   async captureLogSnapshot(userId: string, hostUid: string, path: string): Promise<ViewLogClientResponse> {
     // The whole-file capture is for SQL logs; an engine log is read in pages only.
-    if (isEngineLogPath(path)) {
+    if ((await this.engineLogOfPath(userId, hostUid, path)).engineLog) {
       throw ValidationError.InvalidFieldFormat('path', 'a broker SQL log', {
         reason: 'ENGINE_LOG_PAGES_ONLY',
         message: 'An engine log is read in pages only, not captured whole.',
