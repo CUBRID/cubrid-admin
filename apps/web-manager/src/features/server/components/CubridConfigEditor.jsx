@@ -9,13 +9,25 @@ import { StatusBadge } from '../../../components/ds/foundation/StatusBadge';
 import { PageToolbar } from '../../../components/ds/layout/PageToolbar';
 import { useCM } from '../../../constants/useCM';
 import { createSingleFlight } from '../../../infrastructure/utils/singleFlight';
-import { confSaveProblems, confSaveWarnings, isConfChangedSinceLoaded } from '../confSaveProblems';
+import { confSaveProblems, confSaveWarnings, isConfChangedSinceLoaded, isConfSaveAdminRequired } from '../confSaveProblems';
+import { confFileName } from '../confFileName';
 import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 import EditorLoadBoundary from '../../../components/domain/EditorLoadBoundary';
 import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 
 // The editor (CodeMirror) is loaded only when a conf file is opened.
 const ConfEditor = lazy(() => import('../confEditor/ConfEditor'));
+
+// When a saved file takes effect, said before the save. cubrid_ha.conf: `cubrid
+// heartbeat reload` makes cub_master read the parameters again and rebuild its
+// node, replica and ping host lists (master_heartbeat.c hb_reload_config);
+// processes already running keep their values. databases.txt is read by each
+// client and utility when it looks a database up.
+const SAVE_CONFIRM_DESC = {
+  cmconf: (CM) => CM.cmConfSaveConfirmDesc,
+  haconf: (CM) => CM.haConfSaveConfirmDesc,
+  databases: (CM) => CM.databasesTxtSaveConfirmDesc,
+};
 
 // ── Main Component ─────────────────────────────────────────────────────────
 export default function CubridConfigEditor({ hostUid, confname }) {
@@ -114,13 +126,13 @@ export default function CubridConfigEditor({ hostUid, confname }) {
   // No client-side check here: the server parses and validates the text
   // (cubrid.conf and cm.conf alike) and rejects it with per-line reasons.
   const handleSave = async () => {
-    // Both files are read only when their process starts: cubrid.conf by the
+    // cubrid.conf and cm.conf are read only when their process starts: cubrid.conf by the
     // database server and by each client (boot_sr.c / boot_cl.c, brokers in
     // broker.c), cm.conf by cub_manager (cub_cm_init_env); nothing re-reads
-    // them while running.
+    // them while running. cubrid_ha.conf and databases.txt: see SAVE_CONFIRM_DESC.
     if (!(await confirm({
       title: CM.saveConfigConfirmTitle,
-      description: confname === 'cmconf' ? CM.cmConfSaveConfirmDesc : CM.cubridConfSaveConfirmDesc,
+      description: SAVE_CONFIRM_DESC[confname]?.(CM) ?? CM.cubridConfSaveConfirmDesc,
       confirmLabel: CM.saveChanges,
       variant: 'warning',
     }))) return;
@@ -132,7 +144,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       originalContentRef.current = content;
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));
-      dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confname), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
+      dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confFileName(confname)), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
     } catch (err) {
       if (isConfChangedSinceLoaded(err)) {
         setSaving(false);
@@ -152,6 +164,10 @@ export default function CubridConfigEditor({ hostUid, confname }) {
         title: CM.invalidConfigValues,
         message: CM.invalidConfigValuesMsg,
         guidance: problems,
+      } : isConfSaveAdminRequired(err) ? {
+        type: 'error',
+        title: CM.saveFailed,
+        message: CM.confSaveNeedsCmsAdminMsg(confFileName(confname)),
       } : {
         type: 'error',
         title: CM.saveFailed,
@@ -172,7 +188,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       {/* ── Toolbar ─────────────────────────────────────────────────────────── */}
       <PageToolbar
         icon="settings_applications"
-        title={CM.configEditorColonLabel(confname)}
+        title={CM.configEditorColonLabel(confFileName(confname))}
         subtitle={hostDisplayName}
         actions={(
           <>
@@ -233,7 +249,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
           <div className="shrink-0 flex items-center justify-between px-4 py-2 bg-white dark:bg-bk-side border-b border-slate-200 dark:border-slate-800">
             <div className="flex items-center gap-2 text-slate-400">
               <Icon name="description" size="sm" weight={300} />
-              <span className="text-13 font-semibold text-slate-500 dark:text-slate-400 font-mono">{confname}</span>
+              <span className="text-13 font-semibold text-slate-500 dark:text-slate-400 font-mono">{confFileName(confname)}</span>
             </div>
             <span className="text-12 font-medium text-slate-400 dark:text-slate-500 font-mono uppercase tracking-widest">
               {CM.linesLabel(lineCount)}

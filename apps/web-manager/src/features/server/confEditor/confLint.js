@@ -1,7 +1,7 @@
 import { validateConfText } from '@api-interfaces';
 import { confProblemText } from '../../../infrastructure/errors/paramIssueText';
 
-const SCHEMA_OF = { cubridconf: 'database', brokerconf: 'broker', cmconf: 'cm' };
+const SCHEMA_OF = { cubridconf: 'database', haconf: 'database', brokerconf: 'broker', cmconf: 'cm' };
 
 /**
  * Underlines for a conf text: the same check the server runs on save
@@ -12,8 +12,13 @@ const SCHEMA_OF = { cubridconf: 'database', brokerconf: 'broker', cmconf: 'cm' }
  * @returns {{ from: number, to: number, severity: 'error'|'warning', message: string }[]}
  */
 export function confDiagnostics(CM, doc, kind, paramSchemas) {
-  if (!paramSchemas) return [];
-  const problems = validateConfText(paramSchemas[SCHEMA_OF[kind]] ?? [], doc.toString(), kind, paramSchemas.knownKeys);
+  // databases.txt is not a key=value file; the server does not check it either.
+  if (!paramSchemas || kind === 'databases') return [];
+  // cubrid_ha.conf: the editor does not read cubrid.conf, which may set
+  // ha_replica_list; as the server does when it cannot tell, the per-node
+  // checks only warn here.
+  const options = kind === 'haconf' ? { replicaListElsewhere: true } : {};
+  const problems = validateConfText(paramSchemas[SCHEMA_OF[kind]] ?? [], doc.toString(), kind, paramSchemas.knownKeys, options);
   return problems.map((problem) => {
     const line = problem.lineNo && problem.lineNo <= doc.lines ? doc.line(problem.lineNo) : doc.line(1);
     let from = line.from;
