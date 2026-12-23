@@ -13,6 +13,12 @@ vi.hoisted(() => {
 vi.mock('../sidebar/useRefillNavigatorLists', () => ({ useRefillNavigatorLists: () => undefined }));
 const activateHost = vi.fn();
 vi.mock('../../host/useHostActivation', () => ({ useHostActivation: () => activateHost }));
+// A batch login gives what the test sets, without a server.
+const batch = vi.hoisted(() => ({ result: null }));
+vi.mock('../../host/hostSlice', async (importOriginal) => ({
+  ...(await importOriginal()),
+  loginHostsBatch: () => () => ({ unwrap: () => Promise.resolve(batch.result) }),
+}));
 vi.mock('../../../infrastructure/hooks/useCmsJobs', () => ({
   useCmsJobs: () => ({ jobs: [], activeCount: 0, panelExpanded: false, setPanelExpanded: () => undefined, dismissJob: () => undefined, clearCompleted: () => undefined }),
 }));
@@ -78,17 +84,22 @@ const render = async (hostState) => {
   await act(async () => root.render(
     <Provider store={store}><MemoryRouter><ConfirmProvider><Sidebar isCollapsed={false} onAddHost={() => undefined} /></ConfirmProvider></MemoryRouter></Provider>
   ));
+  return store;
 };
 const treeSection = () => container.querySelector('#tree-section-container');
+// The selected host's trees: kept mounted, hidden while another host's panel is shown.
+const trees = () => container.querySelector('[data-testid="resource-panel-trees"]');
+const treesShown = () => Boolean(trees()) && !trees().classList.contains('hidden');
 
 it("shows the selected host's databases while it is the highlighted host", async () => {
   await render({ highlightedHostUid: 'a' });
-  expect(treeSection().textContent).toContain('demodb_of_a');
+  expect(treesShown()).toBe(true);
+  expect(trees().textContent).toContain('demodb_of_a');
 });
 
 it('shows a not-connected host instead of the previous host once it is highlighted', async () => {
   await render({ highlightedHostUid: 'b' });
-  expect(treeSection().textContent).not.toContain('demodb_of_a');
+  expect(treesShown()).toBe(false);
   expect(treeSection().textContent).toContain('Not Connected');
   expect(treeSection().textContent).toContain('Double-click the host to connect.');
 
@@ -98,6 +109,30 @@ it('shows a not-connected host instead of the previous host once it is highlight
 
 it('shows the login of the highlighted host while it logs in', async () => {
   await render({ highlightedHostUid: 'b', loggingInHosts: ['b'], isLoggingIntoHost: true });
-  expect(treeSection().textContent).not.toContain('demodb_of_a');
+  expect(treesShown()).toBe(false);
   expect(treeSection().textContent).toContain('Host login');
+});
+
+it("keeps the selected host's trees (and what is open in them) while a not-connected host is shown", async () => {
+  const store = await render({ highlightedHostUid: 'a' });
+  const tree = container.querySelector('#db-tree-container').firstElementChild;
+  await act(async () => store.dispatch({ type: 'host/setHighlightedHost', payload: 'b' }));
+  expect(treesShown()).toBe(false);
+  await act(async () => store.dispatch({ type: 'host/setHighlightedHost', payload: 'a' }));
+  expect(container.querySelector('#db-tree-container').firstElementChild).toBe(tree);
+  expect(treesShown()).toBe(true);
+});
+
+it('selects the highlighted host once a batch login has connected it', async () => {
+  batch.result = { successCount: 1, failed: [], attempted: 1, results: [{ uid: 'b', name: 'b', status: 'connected' }] };
+  await render({ highlightedHostUid: 'b' });
+  await act(async () => container.querySelector('.server-toolbar-login-action').click());
+  expect(activateHost).toHaveBeenCalledWith('b', { openDashboard: false });
+});
+
+it('leaves the selection when the batch login did not connect the highlighted host', async () => {
+  batch.result = { successCount: 0, failed: [{ name: 'b', reason: 'x' }], attempted: 1, results: [{ uid: 'b', name: 'b', status: 'failed', reason: 'x' }] };
+  await render({ highlightedHostUid: 'b' });
+  await act(async () => container.querySelector('.server-toolbar-login-action').click());
+  expect(activateHost).not.toHaveBeenCalled();
 });

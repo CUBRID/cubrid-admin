@@ -22,3 +22,14 @@ export function resourcePanelHost({ selectedHostUid, highlightedHostUid, authori
   if (loggingInHosts.includes(hostUid)) return { kind: RESOURCE_PANEL_LOGGING_IN, hostUid };
   return { kind: RESOURCE_PANEL_NOT_CONNECTED, hostUid };
 }
+
+/**
+ * After a batch login (`results` as loginHostsBatch gives them): the highlighted host when the batch left it
+ * connected (connected now, or already) and it is not the selected one, else null. The Resources panel shows the
+ * selected host's trees for a connected host, so this one is to be selected.
+ */
+export function hostToSelectAfterBatch({ selectedHostUid, highlightedHostUid, results = [] }) {
+  if (!highlightedHostUid || highlightedHostUid === selectedHostUid) return null;
+  const done = (results ?? []).some((r) => r?.uid === highlightedHostUid && (r.status === 'connected' || r.status === 'skipped'));
+  return done ? highlightedHostUid : null;
+}

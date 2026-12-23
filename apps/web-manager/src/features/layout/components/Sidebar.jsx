@@ -107,7 +107,7 @@ import BrokerTree from '../sidebar/components/BrokerTree';
 import LogTree from '../sidebar/components/LogTree';
 import SidebarEmptyState from '../sidebar/components/SidebarEmptyState';
 import HostLoginOverlay from '../sidebar/components/HostLoginOverlay';
-import { resourcePanelHost, RESOURCE_PANEL_SELECTED, RESOURCE_PANEL_NOT_CONNECTED, RESOURCE_PANEL_LOGGING_IN } from '../sidebar/resourcePanelHost';
+import { resourcePanelHost, hostToSelectAfterBatch, RESOURCE_PANEL_NONE, RESOURCE_PANEL_SELECTED, RESOURCE_PANEL_NOT_CONNECTED, RESOURCE_PANEL_LOGGING_IN } from '../sidebar/resourcePanelHost';
 import CMSUserManagementModal from '../../host/components/CMSUserManagementModal';
 import { HostStatusDot } from '../../host/components/HostStatusDot';
 import { useHostConnectionStatus } from '../../host/useHostConnectionStatus';
@@ -450,6 +450,13 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   // Login (if needed) + open dashboard — only ever called from an explicit
   // "activate" gesture (double-click), never as a side effect of selection.
   const handleHostLogin = useHostActivation();
+  // A batch login that connected the highlighted host selects it, as a click on it would: the Resources panel
+  // shows the selected host's trees for a connected host. Read after the batch (the highlight may have moved).
+  const selectHighlightedAfterBatch = useCallback((batch) => {
+    const { selectedHostUid: selected, highlightedHostUid: highlighted } = dispatch((_, getState) => getState().host);
+    const uid = hostToSelectAfterBatch({ selectedHostUid: selected, highlightedHostUid: highlighted, results: batch?.results });
+    if (uid) handleHostLogin(uid, { openDashboard: false });
+  }, [dispatch, handleHostLogin]);
 
   const pendingLoginAllUids = getUnauthorizedHostUids(hostGroups, authorizedHosts, null);
   const pendingLoginCount = pendingLoginAllUids.length;
@@ -466,6 +473,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
       .then((batch) => {
         const report = hostLoginResultStatusModal(CM, { title: CM.loginAll, batch });
         if (report) dispatch(showStatusModal(report));
+        selectHighlightedAfterBatch(batch);
       })
       .catch(() => {
         dispatch(showStatusModal({
@@ -474,7 +482,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           message: CM.loginToHostsFailedMsg,
         }));
       });
-  }, [dispatch, hostGroups, authorizedHosts, CM]);
+  }, [dispatch, hostGroups, authorizedHosts, CM, selectHighlightedAfterBatch]);
 
   const handleServiceAction = async (hostUid, action) => {
     if (!hostUid) return;
@@ -643,6 +651,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
       .then((batch) => {
         const report = hostLoginResultStatusModal(CM, { title: CM.loginSelectedHosts, batch });
         if (report) dispatch(showStatusModal(report));
+        selectHighlightedAfterBatch(batch);
       })
       .catch(() => {
         dispatch(showStatusModal({
@@ -1145,8 +1154,10 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           </div>
 
           <div className="h-full flex flex-col overflow-hidden" id="tree-section-container">
-            {resourcePanel.kind === RESOURCE_PANEL_SELECTED ? (
-              <>
+            {/* The selected host's trees stay mounted while another host's panel is shown (hidden), so their
+                open nodes and lists are kept. */}
+            {selectedHostUid && (
+              <div className={resourcePanel.kind === RESOURCE_PANEL_SELECTED ? 'contents' : 'hidden'} data-testid="resource-panel-trees">
                 <div
                   className={`flex-none px-3 py-2 border-b border-t border-slate-200 dark:border-white/5 flex items-center justify-between cursor-pointer transition-all duration-300 group/tree-header
                     ${!isTreeCollapsed
@@ -1290,8 +1301,9 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                     </div>
                   </>
                 )}
-              </>
-            ) : resourcePanel.kind === RESOURCE_PANEL_NOT_CONNECTED ? (
+              </div>
+            )}
+            {resourcePanel.kind === RESOURCE_PANEL_NOT_CONNECTED ? (
               <SidebarEmptyState
                 icon="link_off"
                 title={CM.hostNotConnectedTitle}
@@ -1306,9 +1318,9 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
               <div className="flex-1 relative">
                 <HostLoginOverlay />
               </div>
-            ) : (
+            ) : resourcePanel.kind === RESOURCE_PANEL_NONE ? (
               <SidebarEmptyState />
-            )}
+            ) : null}
           </div>
         </SplitPane>
 

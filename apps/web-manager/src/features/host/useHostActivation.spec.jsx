@@ -60,6 +60,7 @@ const render = async (host = {}) => {
   };
   const store = configureStore({ reducer });
   await act(async () => root.render(<Provider store={store}><Probe /></Provider>));
+  return store;
 };
 const of = (type) => actions.filter((a) => a.type === type);
 
@@ -86,4 +87,15 @@ it('reads the HA heartbeat of an HA host right after logging in to it', async ()
   await render();
   await act(async () => activate('h1'));
   expect(of('test/hb').map((a) => a.payload)).toEqual(['h1']);
+});
+
+it('takes a host connected after the caller got it (a batch login) as connected, without logging in again', async () => {
+  login.result = () => Promise.reject(new Error('must not log in'));
+  const store = await render({ selectedHostUid: 'h0', authorizedHosts: ['h0'] });
+  const held = activate;
+  await act(async () => store.dispatch({ type: 'test/loggedIn', payload: { uid: 'h1', haInfo: null } }));
+  await act(async () => held('h1', { openDashboard: false }));
+  expect(of('test/select').map((a) => a.payload)).toEqual(['h1']);
+  expect(of('test/edit')).toEqual([]);
+  expect(of('test/tab')).toEqual([]);
 });
