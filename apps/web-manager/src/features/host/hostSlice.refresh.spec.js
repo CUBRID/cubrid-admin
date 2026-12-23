@@ -7,10 +7,13 @@ vi.hoisted(() => {
 });
 vi.mock('./hostApi', () => ({ hostApi: { getHosts: vi.fn(), getHaInfo: vi.fn(), getHostEnv: vi.fn() } }));
 vi.mock('../database/databaseApi', () => ({ databaseApi: { readStartInfo: vi.fn() } }));
+vi.mock('../broker/brokerApi', () => ({ brokerApi: { getBrokerList: vi.fn(), getBrokerStatusBulk: vi.fn() } }));
 import reducer, { refreshServerList } from './hostSlice';
 import databaseReducer from '../database/databaseCoreSlice';
 import { hostApi } from './hostApi';
 import { databaseApi } from '../database/databaseApi';
+import brokerReducer from '../broker/brokerSlice';
+import { brokerApi } from '../broker/brokerApi';
 
 const host = (uid, cmsSessionExpiresAt) => ({ uid, id: 'admin', alias: uid, address: '10.0.0.1', port: 8001, cmsSessionExpiresAt });
 const groups = (...hosts) => ({ g: { name: 'G', hosts: Object.fromEntries(hosts.map((h) => [h.uid, h])) } });
@@ -60,5 +63,30 @@ describe('refreshing the host list', () => {
     expect(database.navigatorDatabasesByHost.live).toEqual([{ dbname: 'demodb' }]);
     expect(database.navigatorActiveDatabasesByHost.live).toEqual(['demodb']);
     expect(database.databasesByHost.live).toEqual([{ dbname: 'demodb' }]);
+  });
+
+  it("re-reads each connected host's brokers for the broker tree, and keeps them when the read fails", async () => {
+    const now = Date.now();
+    hostApi.getHosts.mockResolvedValue({ host_groups: groups(host('live', now + 60_000)) });
+    hostApi.getHaInfo.mockResolvedValue({ success: true, isHA: false });
+    hostApi.getHostEnv.mockResolvedValue({});
+    databaseApi.readStartInfo.mockReset();
+    databaseApi.readStartInfo.mockResolvedValue({ ok: true, value: { dblist: { dbs: [] }, activelist: { active: [] } }, seq: 1 });
+    brokerApi.getBrokerStatusBulk.mockResolvedValue({});
+    brokerApi.getBrokerList
+      .mockResolvedValueOnce({ result: [{ name: 'query_editor', state: 'ON', port: '30000' }] })
+      .mockResolvedValueOnce({ result: [{ name: 'query_editor', state: 'OFF', port: '30000' }] })
+      .mockRejectedValueOnce(new Error('timeout of 30000ms exceeded'));
+    const store = configureStore({ reducer: { host: reducer, database: databaseReducer, broker: brokerReducer } });
+    const tree = () => store.getState().broker.navigatorBrokersByHost.live?.map((b) => [b.name, b.state]);
+
+    await store.dispatch(refreshServerList());
+    expect(tree()).toEqual([['query_editor', 'ON']]);
+    // Stopped elsewhere: the next refresh shows it.
+    await store.dispatch(refreshServerList());
+    expect(tree()).toEqual([['query_editor', 'OFF']]);
+    // A refresh the host did not answer keeps what it last gave.
+    await store.dispatch(refreshServerList());
+    expect(tree()).toEqual([['query_editor', 'OFF']]);
   });
 });

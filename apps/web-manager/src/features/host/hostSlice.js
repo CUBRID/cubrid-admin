@@ -384,8 +384,9 @@ export const loadHosts = createAsyncThunk(
 // It also re-reads each logged-in host's databases (start-info) as a
 // foreground read, the kind that moves the resource tree: the background
 // polls never do, so the tree's running state would otherwise stay as it
-// was at the last explicit read. A host whose read fails keeps the lists
-// it last gave (keepListsOnFailure) rather than an empty tree.
+// was at the last explicit read. Its brokers the same way, for the broker
+// tree. A host whose read fails keeps the lists it last gave
+// (keepListsOnFailure) rather than an empty tree.
 export const refreshServerList = createAsyncThunk(
   'host/refreshServerList',
   async (_, { dispatch, getState }) => {
@@ -395,6 +396,7 @@ export const refreshServerList = createAsyncThunk(
     await Promise.all(authorizedHosts.flatMap((hostUid) => [
       dispatch(fetchHostEnv(hostUid)),
       dispatch(fetchDatabaseStartInfo({ hostUid, keepListsOnFailure: true })),
+      dispatch(fetchBrokerList({ hostUid, keepListsOnFailure: true })),
     ]));
     return true;
   }
