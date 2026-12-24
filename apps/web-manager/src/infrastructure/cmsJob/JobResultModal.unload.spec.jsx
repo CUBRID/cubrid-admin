@@ -27,11 +27,11 @@ const render = (result) => act(async () => {
   root.render(<Provider store={store}><JobResultModal result={result} onClose={vi.fn()} /></Provider>);
 });
 
-it('shows a failed unload continued in the background with CMS\'s message only, as the unload dialog does', async () => {
+it('shows a failed unload continued in the background with CMS\'s message in the body, as the unload dialog does', async () => {
   const CM = getCM('en');
   await render({ jobId: 'j1', type: 'unload', dbname: 'demodb', status: 'failed', error: { message: 'unloaddb: the output directory is not allowed' } });
-  const details = [...document.querySelectorAll('button')].find((b) => b.textContent.includes(CM.showDetails));
-  await act(async () => details.click());
   expect(document.body.textContent).toContain('unloaddb: the output directory is not allowed');
+  expect(document.body.textContent).not.toContain(CM.operationCouldNotBeCompleted);
+  expect([...document.querySelectorAll('button')].find((b) => b.textContent.includes(CM.showDetails))).toBeUndefined();
   expect(document.body.textContent).not.toContain(CM.thingsToCheck);
 });
