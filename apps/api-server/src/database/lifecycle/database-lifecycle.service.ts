@@ -176,6 +176,20 @@ function stepError(error: unknown, fallback: string, code: string, details: unkn
  */
 const haResultCode = (code: string) => ({ code, type: `/errors/database/${code.toLowerCase()}` });
 
+// The stop step's answers that a later read of the running list settles (not a failed ha_stop request).
+const HA_STOP_SETTLED_CODES = new Set(['HA_STILL_RUNNING_AFTER_STOP', 'HA_STOP_NOT_CHECKED']);
+
+/** The HA databases were seen down after the stop: its "still running" or "not checked" entry becomes done. */
+function settleHaStopStep(stop: BulkDatabaseActionResult) {
+  const settled = stop.failed.find((f) => {
+    const entry = f as { dbname?: string; code?: string; sendFailure?: unknown };
+    return entry.dbname === HA_NODE_STEP && HA_STOP_SETTLED_CODES.has(entry.code ?? '') && !entry.sendFailure;
+  });
+  if (!settled) return;
+  stop.failed = stop.failed.filter((f) => f !== settled);
+  if (!stop.succeeded.includes(HA_NODE_STEP)) stop.succeeded.push(HA_NODE_STEP);
+}
+
 export const BULK_SKIP_REASON = {
   notFound: 'Not a database on this host',
   alreadyRunning: 'Already running',
@@ -1244,10 +1258,13 @@ export class DatabaseLifecycleService extends BaseService {
     return this.holdingDatabases(userId, hostUid, [...haNode.haDbNames], 'restartHaNode', async () => {
       const stop: BulkDatabaseActionResult = { succeeded: [], failed: [], skipped: [] };
       await this.runHaNodeAction(userId, hostUid, haNode, 'stop', stop);
-      // The stop step failed (or was not sent, an HA job holding the node): nothing is started.
-      if (!stop.succeeded.includes(HA_NODE_STEP) && !(await this.haDatabasesDown(userId, hostUid, haNode.haDbNames))) {
+      // The start waits until the running list shows the HA databases down, also after a stop step taken as done
+      // without that list (it could not be read then); not seen down in time: nothing is started.
+      if (!(await this.haDatabasesDown(userId, hostUid, haNode.haDbNames))) {
         return { role: role ?? 'unknown', stop, start: null, stopNotFinished: true as const, roleAfter: await this.readHaRole(userId, hostUid) };
       }
+      // Seen down after the wait: the stop step's "still running" or "not checked" answer no longer holds.
+      if (haNode.haDbNames.size > 0) settleHaStopStep(stop);
       const start: BulkDatabaseActionResult = { succeeded: [], failed: [], skipped: [] };
       await this.runHaNodeAction(userId, hostUid, haNode, 'start', start);
       return { role: role ?? 'unknown', stop, start, roleAfter: await this.readHaRole(userId, hostUid) };
