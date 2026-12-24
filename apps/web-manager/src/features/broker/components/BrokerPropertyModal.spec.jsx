@@ -103,7 +103,7 @@ it('surfaces a stored crossField violation as a passive "invalid" diagnostic, no
     confdata: ['[%broker1]', 'BROKER_PORT=30000', 'MIN_NUM_APPL_SERVER=10', 'MAX_NUM_APPL_SERVER=5'],
   }));
   expect(control('guard-error-count')).not.toBeNull();
-  expect(container.textContent).toContain('1 invalid');
+  expect(container.textContent).toContain('1 warning');
 });
 
 it.each([

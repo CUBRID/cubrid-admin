@@ -73,12 +73,12 @@ export default function HeaderMenu({ folded = false }) {
         {...action(MENU_ACTIONS.editHost)}
       />
       <MenuItem
-        icon="file_upload"
+        icon="file_download"
         label={CM.exportHost}
         {...action(MENU_ACTIONS.exportHosts)}
       />
       <MenuItem
-        icon="file_download"
+        icon="file_upload"
         label={CM.importHost}
         {...action(MENU_ACTIONS.importHosts)}
       />
@@ -92,12 +92,12 @@ export default function HeaderMenu({ folded = false }) {
             {...offWhileRunning}
           />
           <MenuItem
-            icon="upload_file"
+            icon="file_save"
             label={CM.exportWorkspace}
             {...action(MENU_ACTIONS.exportWorkspace)}
           />
           <MenuItem
-            icon="drive_folder_upload"
+            icon="upload_file"
             label={CM.importWorkspace}
             {...action(MENU_ACTIONS.importWorkspace)}
             {...offWhileRunning}

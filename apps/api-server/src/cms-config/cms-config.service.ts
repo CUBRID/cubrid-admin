@@ -42,7 +42,7 @@ import {
   EngineKnownKeys,
   ParamSchemaEntry,
   formatConfTextProblem,
-  isBlockingConfTextProblem,
+  isUnreadableConfTextProblem,
   validateConfText,
 } from '@api-interfaces';
 
@@ -573,11 +573,13 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
   }
 
   /**
-   * Rejects hand-edited conf text with a 400 that lists every blocking
-   * problem ("Line N: [section] key — reason") — the same shared check
-   * (`validateConfText`) the property tables use, run here so no client
-   * (editor or direct API call) can write a value the rules refuse.
-   * Returns the non-blocking warnings for the success response.
+   * Checks hand-edited conf text with the shared rules (`validateConfText`, as the property tables use) and
+   * refuses it with a 400 that lists each problem ("Line N: [section] key — reason") only for what the engine
+   * cannot read at all (`isUnreadableConfTextProblem`: a line its INI parser cannot read, a broker.conf without a
+   * required key or with a port or shared memory id used twice). Every other problem (a key the catalog does not
+   * know, a value the rules do not accept) may still be right for the host's engine: returned for the success
+   * response as a warning, its severity kept ('error' for what the rules do not accept) so the screen can say the
+   * parameters could not be verified.
    */
   private assertValidConfText(
     schema: ParamSchemaEntry[],
@@ -586,7 +588,7 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     knownKeys: EngineKnownKeys
   ): ConfTextProblem[] {
     const problems = validateConfText(schema, lines, kind, knownKeys);
-    const blocking = problems.filter(isBlockingConfTextProblem);
+    const blocking = problems.filter(isUnreadableConfTextProblem);
     if (blocking.length > 0) {
       throw ValidationError.InvalidFieldFormat('confdata', undefined, {
         confname: kind,

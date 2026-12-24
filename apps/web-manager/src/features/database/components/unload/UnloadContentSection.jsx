@@ -4,6 +4,7 @@ import { RadioGroup } from '../../../../components/ds/forms/Radio';
 import { SectionHeader } from '../../../../components/ds/foundation/SectionHeader';
 import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Spinner } from '../../../../components/ds/foundation/Spinner';
+import { Button } from '../../../../components/ds/foundation/Button';
 import { useCM } from '../../../../constants/useCM';
 
 export default function UnloadContentSection({
@@ -14,6 +15,8 @@ export default function UnloadContentSection({
   handleSelectAllTables,
   dynamicTables,
   isTablesLoading,
+  tablesError = null,
+  onRetryTables,
 }) {
   const CM = useCM();
 
@@ -72,7 +75,7 @@ export default function UnloadContentSection({
           <SectionHeader
             title={CM.availableClasses}
             icon="table_rows"
-            badge={dynamicTables.length}
+            badge={tablesError ? undefined : dynamicTables.length}
           />
           {!isTablesLoading && dynamicTables.length > 0 && !isTableDisabled && (
             <Checkbox
@@ -87,6 +90,20 @@ export default function UnloadContentSection({
         {isTablesLoading ? (
           <div className="flex justify-center py-8">
             <Spinner />
+          </div>
+        ) : tablesError ? (
+          <div role="alert" data-testid="unload-tables-error" className="p-3 border border-rose-200 dark:border-rose-700/30 bg-rose-50 dark:bg-rose-900/20 rounded-lg flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <Typography variant="caption" className="block text-12 font-semibold text-rose-600 dark:text-rose-400">
+                {CM.tableListLoadFailed}
+              </Typography>
+              <Typography variant="caption" className="block text-12 text-rose-600/90 dark:text-rose-400/90 break-words">
+                {tablesError}
+              </Typography>
+            </div>
+            <Button data-testid="unload-tables-retry-btn" variant="secondary" size="sm" icon="refresh" onClick={onRetryTables}>
+              {CM.retry}
+            </Button>
           </div>
         ) : (
           <div className={`max-h-[160px] overflow-y-auto border border-slate-200 dark:border-white/10 rounded-lg divide-y divide-slate-100 dark:divide-white/5 bg-white dark:bg-white/[0.02] ${isTableDisabled ? 'opacity-50 pointer-events-none' : ''}`}>
@@ -105,7 +122,7 @@ export default function UnloadContentSection({
             ))}
           </div>
         )}
-        {dynamicTables.length === 0 && !isTablesLoading && (
+        {dynamicTables.length === 0 && !isTablesLoading && !tablesError && (
           <Typography variant="caption" className="text-slate-500">
             {CM.noTablesAvailableMsg}
           </Typography>

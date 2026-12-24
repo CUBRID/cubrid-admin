@@ -65,7 +65,7 @@ function ParamRow({ param, value, error, isDefaultValue, isImplicit }) {
         <span className={`text-13 font-mono ${hasValue ? 'text-slate-600 dark:text-slate-300' : 'text-slate-400 dark:text-slate-500 italic'}`}>
           {hasValue ? value : (param.default || '—')}
         </span>
-        {error && <p className="text-11 text-rose-500 mt-0.5">{error}</p>}
+        {error && <p className="text-11 text-amber-600 dark:text-amber-400 mt-0.5">{error}</p>}
       </div>
     </div>
   );
@@ -192,9 +192,9 @@ export default function BrokerPropertyModal() {
               flags a value already stored in broker.conf that fails its
               own guard, not something an Apply could block. */}
           {guardErrorCount > 0 && (
-            <div data-testid="broker-property-guard-error-count" className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-rose-500/10 border border-rose-500/20 shrink-0">
-              <div className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-              <span className="text-12 font-bold text-rose-600 dark:text-rose-400 uppercase">{guardErrorCount} invalid</span>
+            <div data-testid="broker-property-guard-error-count" className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-amber-500/10 border border-amber-500/30 shrink-0">
+              <div className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+              <span className="text-12 font-bold text-amber-600 dark:text-amber-400">{CM.paramWarningCount(guardErrorCount)}</span>
             </div>
           )}
         </div>
