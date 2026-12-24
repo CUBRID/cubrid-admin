@@ -58,7 +58,7 @@ export function JobResultModal({ result, onClose }) {
         title={result.outcomeUnknown ? CM.jobOutcomeUnknown : CM.jobNotifyFailed(op, db)}
         message={result.outcomeUnknown ? CM.jobOutcomeUnknownMessage : (failedRestore ? errText : undefined)}
         error={errMsg}
-        guidance={result.outcomeUnknown ? undefined : (restoreFailureNote(result, CM) ?? getCmsJobGuidance(result.type, CM))}
+        guidance={result.outcomeUnknown ? undefined : (restoreFailureNote(result, CM) ?? ((result.failureGuidanceKey && CM[result.failureGuidanceKey]) || getCmsJobGuidance(result.type, CM)))}
         onCancel={onClose}
         cancelText={CM.dismiss}
       >
