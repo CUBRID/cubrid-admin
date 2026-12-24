@@ -32,6 +32,8 @@ export default function Header({ theme, toggleTheme }) {
   const { user, isAuthenticated, loading: authLoading, error: authError } = useSelector((state) => state.auth, shallowEqual);
   const toast = useContext(ToastContext);
   const { open: openUserAdministration, confirmDialog: userAdministrationConfirm } = useOpenUserAdministration();
+  // Off while an HA node add runs: leaving the dashboard would drop its wizard.
+  const haRunning = useSelector((state) => Boolean(state.haAddNodes?.running));
   // Every administrator hears of new sign-ups: a count on the button, and a
   // note when one arrives while they work.
   const pendingApprovals = usePendingApprovals(!desktopApp && user?.isAdmin === true, (added) =>
@@ -123,7 +125,8 @@ export default function Header({ theme, toggleTheme }) {
                     data-testid="header-user-accounts-btn"
                     className={`${iconBtn} relative`}
                     onClick={openUserAdministration}
-                    title={pendingApprovals ? `${CM.userAdministration} · ${CM.pendingApprovalsBadge(pendingApprovals)}` : CM.userAdministration}
+                    disabled={haRunning}
+                    title={haRunning ? CM.haAddSlave.runLocked : pendingApprovals ? `${CM.userAdministration} · ${CM.pendingApprovalsBadge(pendingApprovals)}` : CM.userAdministration}
                     aria-label={pendingApprovals ? `${CM.userAdministration}, ${CM.pendingApprovalsBadge(pendingApprovals)}` : CM.userAdministration}
                   >
                     <Icon name="manage_accounts" size="19px" weight={300} />

@@ -4,6 +4,7 @@ import { CmsConfigService } from './cms-config.service';
 import { HostModule } from '@host';
 import { CmsHttpsClientModule } from '@cms-https-client/cms-https-client.module';
 import { DatabaseUserModule } from '@database/user/database-user.module';
+import { HaModule } from '@ha/ha.module';
 
 /**
  * Module for managing CMS configuration operations.
@@ -15,7 +16,7 @@ import { DatabaseUserModule } from '@database/user/database-user.module';
  * @since 1.0.0
  */
 @Module({
-  imports: [HostModule, CmsHttpsClientModule, DatabaseUserModule],
+  imports: [HostModule, CmsHttpsClientModule, DatabaseUserModule, HaModule],
   controllers: [CmsConfigController],
   providers: [CmsConfigService],
   exports: [CmsConfigService],

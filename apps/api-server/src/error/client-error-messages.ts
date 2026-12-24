@@ -406,6 +406,10 @@ export function getPublicClientErrorMessage(payload: PublicErrorPayload): string
   }
 
   if (kind === 'LOCK') {
+    // An HA job holds the node: the job named.
+    if (code === (LockErrorCode.LOCK_ALREADY_HELD as string) && additionalData?.reason === 'HA_JOB' && typeof additionalData?.message === 'string') {
+      return additionalData.message;
+    }
     switch (code as LockErrorCode) {
       case LockErrorCode.LOCK_NOT_FOUND:
         return 'Lock not found.';

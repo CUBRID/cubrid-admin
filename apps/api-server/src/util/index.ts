@@ -43,6 +43,7 @@ export {
 } from './concurrency/host-conf-cache';
 export {
   parseHaDbListDbNamesFromHaConf,
+  parseHaPortIdFromHaConf,
   parseDatabasesTxt,
   isHostHaModeOnFromCubridConf,
   readHaDbNames,

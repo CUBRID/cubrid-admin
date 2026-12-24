@@ -1,6 +1,25 @@
 import apiClient from '../../api/apiClient';
 
 export const hostApi = {
+  // POC (HA node add, run on the master or a single server): passwords go only into these requests.
+  haAddNodesCheck: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/check-connection`, body),
+  haAddNodesStart: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/start`, body),
+  haAddNodesJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/add-nodes/jobs`, {}),
+  // The jobs of the host's CMS that hold the HA lock (either kind) and its HA group lock (CMS action jobs).
+  haHeldJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/add-nodes/held`, {}),
+  haAddNodesStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/add-nodes/status`, { uuid, offset }),
+  haAddNodesCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/cancel`, { uuid }),
+  // abandonNodes: nodes gone for good, left out of the undo (their undo lines stay, listed as abandoned).
+  // overwriteChanged: undo also over the files changed again after the job (CMS keeps each as a copy first).
+  haAddNodesRollback: (hostUid, uuid, nodes, abandonNodes = [], { takeOverLostOwner = false, overwriteChanged = false, confirmAbandonUnchecked = false } = {}) => apiClient.post(`/${hostUid}/ha/add-nodes/rollback`, {
+    uuid, ...nodes, ...(abandonNodes.length ? { abandonNodes } : {}), ...(takeOverLostOwner ? { takeOverLostOwner: true } : {}),
+    ...(overwriteChanged ? { overwriteChanged: true } : {}), ...(confirmAbandonUnchecked && abandonNodes.length ? { confirmAbandonUnchecked: true } : {}),
+  }),
+  haAddNodesCleanup: (hostUid, uuid, newNodes) => apiClient.post(`/${hostUid}/ha/add-nodes/cleanup`, { uuid, newNodes }),
+  // The HA lock of a stopped job let go by force, after HA was brought back by hand (nothing undone).
+  haAddNodesForceUnlock: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/force-unlock`, { uuid }),
+  // That job's HA group lock line left on another node of it (its host is this one in NCA), removed after it.
+  haAddNodesForceUnlockLine: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/force-unlock-line`, { uuid }),
   getHosts: () => {
     return apiClient.get('/host');
   },

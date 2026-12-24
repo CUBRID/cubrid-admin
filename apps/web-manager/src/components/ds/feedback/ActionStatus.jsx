@@ -3,6 +3,7 @@ import { Icon } from '../foundation/Icon';
 import { Button } from '../foundation/Button';
 import { Typography } from '../foundation/Typography';
 import { useCM } from '../../../constants/useCM';
+import { isHaRunLockedError } from '../../../infrastructure/haRunLock';
 
 export const ModalStatusLoading = ({ title, subtitle, onBackground }) => {
   const CM = useCM();
@@ -99,6 +100,8 @@ export const ModalStatusError = ({
   const displayCancelText = cancelText || CM.close;
   const guidanceItems = Array.isArray(guidance) ? guidance : (guidance ? [guidance] : []);
   const rawDetail = error ? (typeof error === 'string' ? error : (error?.message || CM.unknownErrorFallback)) : null;
+  // A change refused while an HA node add runs: the reason itself, not the general line.
+  const summary = isHaRunLockedError(error) ? CM.haAddSlave.runLocked : (message || CM.operationCouldNotBeCompleted);
   return (
     <div className="flex flex-col items-center justify-center py-10 gap-6 text-center animate-in fade-in slide-in-from-bottom-4 duration-500">
       <div className="relative">
@@ -111,7 +114,7 @@ export const ModalStatusError = ({
       <div className="w-full min-w-0 space-y-2 px-6">
         <Typography variant="h4" className="text-17 font-bold text-rose-600 dark:text-rose-400 break-words">{displayTitle}</Typography>
         <Typography variant="p" className="text-14 text-slate-500 dark:text-slate-400 leading-relaxed break-words">
-          {message || CM.operationCouldNotBeCompleted}
+          {summary}
         </Typography>
       </div>
 

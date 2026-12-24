@@ -115,6 +115,8 @@ export class AppError extends Error {
       'maxBytes',
       'timeoutMs',
       'invalidFields',
+      // The HA job that holds a node (LockError reason HA_JOB): uuid, task, status, node.
+      'haJob',
     ];
 
     const sensitiveFields = [
