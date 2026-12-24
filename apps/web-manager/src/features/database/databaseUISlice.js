@@ -37,6 +37,11 @@ const initialState = {
   // Modal Data
   deleteDatabaseName: null,
   loginDatabaseName: null,
+  // Host of loginDatabaseName when the dialog was opened for one; null means
+  // the selected host.
+  loginDatabaseHostUid: null,
+  // The saved password of loginDatabaseName was rejected (dbLoginRejected).
+  loginDatabaseRejected: false,
   unloadDatabaseName: null,
   loadDatabaseName: null,
   restoreDatabaseName: null,
@@ -194,11 +199,21 @@ const databaseUISlice = createSlice({
     },
     closeDeleteQueryPlanModal: (state) => { state.isDeleteQueryPlanModalOpen = false; },
     
+    // Payload: the dbname, or { dbname, hostUid, loginRejected }.
     openLoginDatabaseModal: (state, action) => { 
+      const { dbname, hostUid = null, loginRejected = false } = typeof action.payload === 'object' && action.payload !== null
+        ? action.payload
+        : { dbname: action.payload };
       state.isLoginDatabaseModalOpen = true; 
-      state.loginDatabaseName = action.payload;
+      state.loginDatabaseName = dbname;
+      state.loginDatabaseHostUid = hostUid;
+      state.loginDatabaseRejected = Boolean(loginRejected);
     },
-    closeLoginDatabaseModal: (state) => { state.isLoginDatabaseModalOpen = false; },
+    closeLoginDatabaseModal: (state) => {
+      state.isLoginDatabaseModalOpen = false;
+      state.loginDatabaseHostUid = null;
+      state.loginDatabaseRejected = false;
+    },
     
     setSelectedBackupId: (state, action) => { state.selectedBackupId = action.payload; },
     clearSelectedBackupId: (state) => { state.selectedBackupId = null; },

@@ -186,7 +186,8 @@ export default function DatabaseTree({
   const handleDbActivate = useCallback((db, isLoggedIn) => {
     if (!isLoggedIn) {
       if (db.isProfileExists) {
-        dispatch(loginDatabase({ hostUid: selectedHostUid, dbname: db.dbname, isBackground: true })).unwrap()
+        // A rejected saved password opens the login dialog (promptOnRejected).
+        dispatch(loginDatabase({ hostUid: selectedHostUid, dbname: db.dbname, isBackground: true, promptOnRejected: true })).unwrap()
           .then(() => {
             dispatch(fetchDatabaseUsers({ hostUid: selectedHostUid, dbname: db.dbname }));
             dispatch(fetchBackupSchedule({ hostUid: selectedHostUid, dbname: db.dbname }));

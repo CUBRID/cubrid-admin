@@ -7,14 +7,19 @@ import {
 import {
   BaseService,
   HandleCmsErrors,
+  dbLoginRejectedError,
+  isDbPasswordRejected,
+  noteDbLoginRejected,
+  onDbLoginRejected,
 } from '@common';
 import { HostService } from '@host';
 import { getHost } from '@host/host-group.util';
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { UserRepositoryService } from '@repository';
 import { DBAuthResolver } from '@util';
 import { ValidationError } from '@error/validation/validation-error';
 import { DatabaseError } from '@error/database/database-error';
+import { CmsError } from '@error/cms/cms-error';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { BaseCmsResponse } from '@type';
 import {
@@ -33,8 +38,12 @@ import {
   UserVerifyCmsResponse,
 } from '@type/cms-response';
 
-/** A DB login the user made, as ensureDbLogin trusts it. No password is kept. */
-type DbLogin = { loggedInAt: number; hostToken: string; dbUser: string };
+/**
+ * A DB login the user made, as ensureDbLogin trusts it. No password is kept.
+ * `confirmedAt`: when CMS last accepted its password (the login, or a
+ * re-login after a host login, which keeps `loggedInAt`).
+ */
+type DbLogin = { loggedInAt: number; hostToken: string; dbUser: string; confirmedAt?: number };
 
 /** Bounds each re-login after a host login, so one stuck database can't hold the others' requests. */
 const DBMT_RELOGIN_TIMEOUT_MS = 30_000;
@@ -49,7 +58,7 @@ const DBMT_LOGIN_TTL_MS = 2 * 60 * 60 * 1000;
  * @since 1.0.0
  */
 @Injectable()
-export class DatabaseUserService extends BaseService {
+export class DatabaseUserService extends BaseService implements OnModuleDestroy {
   // In-memory only, keyed by "userId:hostUid:dbname". CMS's own conlist
   // (populated by dbmtuserlogin) has no expiry and is keyed by our outbound
   // ip:port, not by any session we control — we can't ask CMS "is this still
@@ -63,6 +72,10 @@ export class DatabaseUserService extends BaseService {
   // Re-logins started by a host login, same keys; ensureDbLogin waits for
   // its own database's.
   private readonly pendingRelogins = new Map<string, Promise<void>>();
+  // When the latest loginDatabase of each database started, same keys.
+  private readonly loginStarts = new Map<string, number>();
+  // CMS rejected the password of a database's login (db-login-rejection).
+  private readonly stopListeningForRejections: () => void;
 
   constructor(
     private readonly repository: UserRepositoryService,
@@ -70,6 +83,13 @@ export class DatabaseUserService extends BaseService {
     protected readonly hostService: HostService
   ) {
     super(hostService, cmsClient);
+    this.stopListeningForRejections = onDbLoginRejected((userId, hostUid, dbname, requestStartedAt) =>
+      this.forgetDbLogin(userId, hostUid, dbname, requestStartedAt)
+    );
+  }
+
+  onModuleDestroy(): void {
+    this.stopListeningForRejections();
   }
 
   /**
@@ -146,6 +166,27 @@ export class DatabaseUserService extends BaseService {
   }
 
   /**
+   * Drops one database's login because CMS rejected its password: the next
+   * request for it needs a new login. The saved profile is kept, so the user
+   * can see which account it was and replace the password.
+   *
+   * Only the login the rejected request relied on, one CMS last accepted
+   * before `requestStartedAt`: an async job's failure can be read long after
+   * the user logged in again with the new password. A login started since
+   * is left to finish, since it may carry the new password.
+   */
+  forgetDbLogin(userId: string, hostUid: string, dbname: string, requestStartedAt: number): void {
+    const key = `${userId}:${hostUid}:${dbname}`;
+    const cached = this.dbLoginCache.get(key);
+    if (cached && (cached.confirmedAt ?? cached.loggedInAt) > requestStartedAt) return;
+    this.dbLoginCache.delete(key);
+    if ((this.loginStarts.get(key) ?? -Infinity) > requestStartedAt) return;
+    // A re-login still running fails its generation check and sets nothing.
+    this.logoutGenerations.set(key, this.logoutGeneration(userId, hostUid, dbname) + 1);
+    this.pendingRelogins.delete(key);
+  }
+
+  /**
    * Drops every database login of the host without logging back in, and
    * stops re-logins still running: the host now points at another CMS server
    * or account, where these logins do not exist and the saved DB passwords
@@ -208,7 +249,7 @@ export class DatabaseUserService extends BaseService {
       if (this.logoutGeneration(userId, hostUid, dbname) !== generation) return;
       if ((await this.hostService.findHostInternal(userId, hostUid)).token !== newToken) return;
       if (!stillOld()) return;
-      this.dbLoginCache.set(key, { loggedInAt: login.loggedInAt, hostToken: newToken, dbUser: login.dbUser });
+      this.dbLoginCache.set(key, { loggedInAt: login.loggedInAt, hostToken: newToken, dbUser: login.dbUser, confirmedAt: Date.now() });
     } catch {
       dropOld();
     }
@@ -313,6 +354,8 @@ export class DatabaseUserService extends BaseService {
     clientPassword?: string
   ): Promise<boolean> {
     const generation = this.logoutGeneration(userId, hostUid, dbname);
+    const startedAt = Date.now();
+    this.loginStarts.set(`${userId}:${hostUid}:${dbname}`, startedAt);
     const host = await this.hostService.findHostInternal(userId, hostUid);
     const dbAuth = DBAuthResolver.resolve(host, dbname, clientId, clientPassword);
 
@@ -324,11 +367,22 @@ export class DatabaseUserService extends BaseService {
       dbpasswd: dbAuth.password,
     };
 
-    await this.executeCmsRequest<LoginDBCmsRequest, BaseCmsResponse>(
-      userId,
-      hostUid,
-      cmsRequest
-    );
+    try {
+      await this.executeCmsRequest<LoginDBCmsRequest, BaseCmsResponse>(
+        userId,
+        hostUid,
+        cmsRequest
+      );
+    } catch (error) {
+      // The saved password no longer works (changed outside Admin). A password
+      // the user just typed being wrong stays an ordinary login failure.
+      const usedSavedLogin = clientId == null || clientPassword == null;
+      if (usedSavedLogin && error instanceof CmsError && isDbPasswordRejected(error.additionalData?.response)) {
+        noteDbLoginRejected(userId, hostUid, dbname, startedAt);
+        throw dbLoginRejectedError(dbname);
+      }
+      throw error;
+    }
 
     if (this.logoutGeneration(userId, hostUid, dbname) !== generation) {
       throw DatabaseError.LoginDatabaseFailed({ dbname, reason: 'LOGGED_OUT_WHILE_LOGGING_IN', message: 'Logged out while logging in.' });
@@ -337,10 +391,12 @@ export class DatabaseUserService extends BaseService {
     // Freshen ensureDbLogin's cache regardless of which credentials were
     // used (profile or client-provided) — any successful dbmtuserlogin
     // establishes the same server-side conlist state it checks for.
+    const loggedInAt = Date.now();
     this.dbLoginCache.set(`${userId}:${hostUid}:${dbname}`, {
-      loggedInAt: Date.now(),
+      loggedInAt,
       hostToken: host.token,
       dbUser: dbAuth.id,
+      confirmedAt: loggedInAt,
     });
     if (host.dbProfiles?.[dbname]?.loggedOut) {
       await this.setProfileLoggedOut(userId, hostUid, dbname, false, generation);

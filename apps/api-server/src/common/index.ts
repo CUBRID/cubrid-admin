@@ -23,6 +23,13 @@ export {
   isCmsStatusFailure,
 } from './decorators/handle-cms-status-errors.decorator';
 export { HandleCmsErrors } from './decorators/handle-cms-errors.decorator';
+export {
+  checkDbLoginRejected,
+  dbLoginRejectedError,
+  isDbPasswordRejected,
+  noteDbLoginRejected,
+  onDbLoginRejected,
+} from './db-login-rejection';
 export { warningFields } from './warning';
 export type { Warning } from './warning';
 export type { HandleCmsErrorsOptions } from './decorators/handle-cms-errors.decorator';
