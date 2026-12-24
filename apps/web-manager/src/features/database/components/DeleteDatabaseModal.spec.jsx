@@ -146,3 +146,21 @@ it('shows each volume\'s free space as a size in M, like its size, and none for 
   expect(text).toContain(CM.freeSpaceLabel('—'));
   expect(text).not.toContain(CM.freeSpaceLabel('3904'));
 });
+
+it('reads page counts written with thousands separators, and shows none for a "-" count', async () => {
+  mocks.getVolumeInfo.mockResolvedValue({
+    pagesize: '16384',
+    spaceinfo: [
+      { spacename: 'demodb', type: 'PERMANENT', totalpage: '8,192', freepage: '3,904', location: '/db/demodb' },
+      { spacename: 'demodb_x001', type: 'PERMANENT', totalpage: '1,024', freepage: '-', location: '/db/demodb' },
+    ],
+  });
+  await render();
+  await act(async () => {});
+  const text = container.textContent;
+  expect(text).toContain('128.0 M');
+  expect(text).toContain('16.0 M');
+  expect(text).toContain(CM.freeSpaceLabel('61.0 M'));
+  expect(text).toContain(CM.freeSpaceLabel('—'));
+  expect(text).not.toContain('NaN');
+});
