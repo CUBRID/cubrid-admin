@@ -11,6 +11,8 @@ export type CreateDatabaseCmsRequest = BaseCmsRequest & {
    * Task type - must be 'createdb'
    */
   task: 'createdb';
+  /** An ended HA job's group lock line CMS passes over (HaService.withHaJobLock). */
+  ignore_ha_job?: string;
 
   /**
    * Database name to create

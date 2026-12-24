@@ -71,6 +71,13 @@ export class StartStopAllDatabasesDto {
   dbnames: string[];
 }
 
+/** Restart HA on one node; `agreeMasterFailover`: the failover a restart of the Master causes is agreed. */
+export class HaNodeRestartDto {
+  @IsOptional()
+  @IsBoolean()
+  agreeMasterFailover?: boolean;
+}
+
 export class SelectedDatabasesActionDto {
   @IsIn(['start', 'stop', 'restart'])
   action: 'start' | 'stop' | 'restart';

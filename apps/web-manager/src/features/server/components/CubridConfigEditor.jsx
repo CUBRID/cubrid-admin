@@ -1,21 +1,40 @@
 import React, { lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { hostApi } from '../../host/hostApi';
+import { monitoringApi } from '../monitoringApi';
 import { fetchHostEnv } from '../../host/hostSlice';
 import { showStatusModal, setTabDirty } from '../../layout/layoutSlice';
 import { Icon } from '../../../components/ds/foundation/Icon';
 import { Spinner } from '../../../components/ds/foundation/Spinner';
 import { StatusBadge } from '../../../components/ds/foundation/StatusBadge';
 import { PageToolbar } from '../../../components/ds/layout/PageToolbar';
+import { openHaNodeRestart, openHaRestart } from '../../host/haRestartSlice';
 import { useCM } from '../../../constants/useCM';
 import { createSingleFlight } from '../../../infrastructure/utils/singleFlight';
-import { confSaveProblems, confSaveUnverified, confSaveWarnings, isConfChangedSinceLoaded } from '../confSaveProblems';
+import { confSaveProblems, confSaveUnverified, confSaveWarnings, isConfChangedSinceLoaded, isConfSaveAdminRequired } from '../confSaveProblems';
+import { confFileName } from '../confFileName';
 import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 import EditorLoadBoundary from '../../../components/domain/EditorLoadBoundary';
 import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
+import HaSavedNotice from './HaSavedNotice';
+import HaCommonCompare from './HaCommonCompare';
+import { commonKeysDiffering, haPeersToCompare, heartbeatNodes } from '../haCommonCompare';
+import { haSaveChanges } from '../haSaveChanges';
 
 // The editor (CodeMirror) is loaded only when a conf file is opened.
 const ConfEditor = lazy(() => import('../confEditor/ConfEditor'));
+// POC (HA group restart): the HA settings take effect when the whole group restarts; these files' toolbar
+// opens that restart (HaRestartModal, over the app).
+const HA_FILES = new Set(['haconf', 'databases']);
+
+// When a saved file takes effect, said before the save. cubrid_ha.conf: when the whole
+// HA group restarts (every node stops, the old Master starts first).
+// databases.txt is read by each client and utility when it looks a database up.
+const SAVE_CONFIRM_DESC = {
+  cmconf: (CM) => CM.cmConfSaveConfirmDesc,
+  haconf: (CM) => CM.haConfSaveConfirmDesc,
+  databases: (CM) => CM.databasesTxtSaveConfirmDesc,
+};
 
 // ── Main Component ─────────────────────────────────────────────────────────
 export default function CubridConfigEditor({ hostUid, confname }) {
@@ -24,6 +43,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
   const dispatch = useDispatch();
   const confirm = useConfirm();
   const { hosts, authorizedHosts } = useSelector((state) => state.host, shallowEqual);
+  const isHa = useSelector((state) => Boolean(state.host.haInfo?.[hostUid]?.isHA));
   // Parameter names, rules and defaults for completion, hints and underlines.
   const hostEnv = useSelector((state) => state.host.hostEnvs?.[hostUid]);
   const isAuthorized = Boolean(hostUid && authorizedHosts?.includes(hostUid));
@@ -40,6 +60,45 @@ export default function CubridConfigEditor({ hostUid, confname }) {
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
+  // The HA settings the last save changed, until the notice is closed or the file is read again.
+  const [haSaved, setHaSaved] = useState(null);
+  // cubrid_ha.conf of an HA host: its common keys compared with the other nodes' files, after each read and save.
+  const [compareRows, setCompareRows] = useState(null);
+  const compareVersion = useRef(0);
+  const haNodes = useSelector((state) => state.host.haInfo?.[hostUid]?.haNodes);
+  const peersRef = useLatestRef({ hosts, authorizedHosts, haNodes, isHa });
+  const compareWithPeers = useCallback(async (ownText) => {
+    const version = ++compareVersion.current;
+    const { hosts: allHosts, authorizedHosts: connected, haNodes: nodes, isHa: ha } = peersRef.current;
+    if (confname !== 'haconf' || !ha) { setCompareRows(null); return; }
+    // The nodes as the heartbeat list gives them now (with this node's own name); the ones from login if it can't be read.
+    let fresh = { nodes: [], current: null };
+    try {
+      fresh = heartbeatNodes(await monitoringApi.getHaHeartbeatList(hostUid, { nodesOnly: true }));
+    } catch {
+      // The nodes from login below.
+    }
+    if (version !== compareVersion.current) return;
+    const peers = haPeersToCompare({
+      hostUid, hosts: allHosts, authorizedHosts: connected ?? [],
+      haNodes: fresh.nodes.length > 0 ? fresh.nodes : nodes,
+      currentNode: fresh.nodes.length > 0 ? fresh.current : null,
+    });
+    const rowOf = (peer, status, keys) => ({ name: peer.name, status, keys });
+    setCompareRows(peers.map((p) => rowOf(p, p.status === 'compare' ? 'reading' : p.status)));
+    const rows = await Promise.all(peers.map(async (p) => {
+      if (p.status !== 'compare') return rowOf(p, p.status);
+      try {
+        const lines = (await hostApi.getHostConfig(p.hostUid, 'haconf'))?.conflist?.[0]?.confdata;
+        if (!Array.isArray(lines)) return rowOf(p, 'readFailed');
+        const keys = commonKeysDiffering(ownText, lines.join('\n'));
+        return rowOf(p, keys.length > 0 ? 'different' : 'same', keys);
+      } catch {
+        return rowOf(p, 'readFailed');
+      }
+    }));
+    if (version === compareVersion.current) setCompareRows(rows);
+  }, [confname, hostUid, peersRef]);
 
   useEffect(() => {
     // undefined = not read yet; a failed read leaves null and is not retried here.
@@ -61,11 +120,13 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       if (version !== loadVersion.current) return;
       const lines = response?.conflist?.[0]?.confdata;
       if (!Array.isArray(lines)) throw new Error(cmRef.current.configResponseEmptyMsg);
+      setHaSaved(null);
       const joined = lines.join('\n');
       originalContentRef.current = joined;
       setContent(joined);
       setHasChanges(false);
       setLoaded(true);
+      void compareWithPeers(joined);
       dispatch(setTabDirty({ tabId, isDirty: false }));
     } catch (err) {
       if (version !== loadVersion.current) return;
@@ -79,14 +140,15 @@ export default function CubridConfigEditor({ hostUid, confname }) {
     } finally {
       if (version === loadVersion.current) setLoading(false);
     }
-  }, [hostUid, confname, dispatch, tabId, cmRef]);
+  }, [hostUid, confname, dispatch, tabId, cmRef, compareWithPeers]);
 
   useEffect(() => {
     const read = async () => { await fetchConfig(); };
     void read();
     // The counter of this editor's reads, bumped on unmount so a late answer is dropped.
     const loadVersions = loadVersion;
-    return () => { ++loadVersions.current; };
+    const compareVersions = compareVersion;
+    return () => { ++loadVersions.current; ++compareVersions.current; };
   }, [fetchConfig]);
 
   useEffect(() => {
@@ -114,13 +176,13 @@ export default function CubridConfigEditor({ hostUid, confname }) {
   // No client-side check here: the server parses and validates the text
   // (cubrid.conf and cm.conf alike) and rejects it with per-line reasons.
   const handleSave = async () => {
-    // Both files are read only when their process starts: cubrid.conf by the
+    // cubrid.conf and cm.conf are read only when their process starts: cubrid.conf by the
     // database server and by each client (boot_sr.c / boot_cl.c, brokers in
     // broker.c), cm.conf by cub_manager (cub_cm_init_env); nothing re-reads
-    // them while running.
+    // them while running. cubrid_ha.conf and databases.txt: see SAVE_CONFIRM_DESC.
     if (!(await confirm({
       title: CM.saveConfigConfirmTitle,
-      description: confname === 'cmconf' ? CM.cmConfSaveConfirmDesc : CM.cubridConfSaveConfirmDesc,
+      description: SAVE_CONFIRM_DESC[confname]?.(CM) ?? CM.cubridConfSaveConfirmDesc,
       confirmLabel: CM.saveChanges,
       variant: 'warning',
     }))) return;
@@ -129,10 +191,12 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       const payload = { confname, confdata: content.split('\n'), loaded: originalContentRef.current.split('\n') };
       const result = await hostApi.setHostConfig(hostUid, payload);
       const warnings = confSaveWarnings(result);
+      setHaSaved(haSaveChanges(confname, originalContentRef.current, content, { isHa }));
       originalContentRef.current = content;
+      void compareWithPeers(content);
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));
-      const message = CM.configUpdatedMsg(confname);
+      const message = CM.configUpdatedMsg(confFileName(confname));
       dispatch(showStatusModal({
         type: 'success', title: CM.configSaved, message: confSaveUnverified(result) ? `${message} ${CM.confSavedUnverifiedMsg}` : message,
         ...(warnings.length > 0 ? { guidance: warnings } : {}),
@@ -156,6 +220,10 @@ export default function CubridConfigEditor({ hostUid, confname }) {
         title: CM.invalidConfigValues,
         message: CM.invalidConfigValuesMsg,
         guidance: problems,
+      } : isConfSaveAdminRequired(err) ? {
+        type: 'error',
+        title: CM.saveFailed,
+        message: CM.confSaveNeedsCmsAdminMsg(confFileName(confname)),
       } : {
         type: 'error',
         title: CM.saveFailed,
@@ -176,7 +244,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       {/* ── Toolbar ─────────────────────────────────────────────────────────── */}
       <PageToolbar
         icon="settings_applications"
-        title={CM.configEditorColonLabel(confname)}
+        title={CM.configEditorColonLabel(confFileName(confname))}
         subtitle={hostDisplayName}
         actions={(
           <>
@@ -225,9 +293,32 @@ export default function CubridConfigEditor({ hostUid, confname }) {
             {saving ? <Spinner size="xs" className="text-white dark:text-slate-900" /> : <Icon name="save" size="sm" />}
             <span className="page-toolbar-primary-label">{CM.saveChanges}</span>
           </button>
+          {HA_FILES.has(confname) && (
+            <button
+              type="button"
+              data-testid="cubrid-config-ha-restart-btn"
+              onClick={() => dispatch(openHaRestart({ hostUid }))}
+              disabled={hasChanges || saving || loading || !loaded}
+              title={CM.haRestart.groupButton}
+              className="h-8 flex items-center gap-1.5 px-3 rounded-lg border text-13 font-medium bg-slate-50 dark:bg-white/[0.03] border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-amber-500/50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+            >
+              <Icon name="restart_alt" size="sm" />
+              <span>{CM.haRestart.groupButton}</span>
+            </button>
+          )}
           </>
         )}
       />
+
+      <HaSavedNotice
+        changes={haSaved}
+        onGroupRestart={() => dispatch(openHaRestart({ hostUid }))}
+        // Only when every changed key takes effect with a restart of this node.
+        onNodeRestart={haSaved && haSaved.group.length === 0 && haSaved.groupOnly.length === 0 && haSaved.notWhileRunning.length === 0 ? () => dispatch(openHaNodeRestart({ hostUid })) : undefined}
+        onClose={() => setHaSaved(null)}
+      />
+
+      <HaCommonCompare rows={compareRows} />
 
       {/* ── Content ──────────────────────────────────────────────────────────── */}
       <div className="flex-1 flex flex-col overflow-hidden relative bg-slate-100 dark:bg-black/20">
@@ -237,7 +328,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
           <div className="shrink-0 flex items-center justify-between px-4 py-2 bg-white dark:bg-bk-side border-b border-slate-200 dark:border-slate-800">
             <div className="flex items-center gap-2 text-slate-400">
               <Icon name="description" size="sm" weight={300} />
-              <span className="text-13 font-semibold text-slate-500 dark:text-slate-400 font-mono">{confname}</span>
+              <span className="text-13 font-semibold text-slate-500 dark:text-slate-400 font-mono">{confFileName(confname)}</span>
             </div>
             <span className="text-12 font-medium text-slate-400 dark:text-slate-500 font-mono uppercase tracking-widest">
               {CM.linesLabel(lineCount)}

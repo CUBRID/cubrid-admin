@@ -9,6 +9,8 @@ import { DatabaseConfigService } from '@database/config/database-config.service'
 import { DatabaseError } from '@error/database/database-error';
 import { HostError } from '@error/index';
 import { CmsError } from '@error/cms/cms-error';
+import { LockError } from '@error/lock/lock-error';
+import { HaService } from '@ha';
 import {
   CopyDbRequest,
   UnloadDatabaseRequest,
@@ -33,6 +35,15 @@ import {
 
 
 describe('DatabaseManagementService', () => {
+
+  // As HaService.withHaJobLock: the gate (asked unless given), then the request with an ended job's line passed over.
+  const haService = {
+    haJobGate: jest.fn(),
+    withHaJobLock: jest.fn(async (_u: string, _h: string, send: (f: Record<string, string>) => unknown, gate?: { ignoreHaJob?: string }) => {
+      const g = gate ?? await haService.haJobGate();
+      return send(g.ignoreHaJob ? { ignore_ha_job: g.ignoreHaJob } : {});
+    }),
+  };
   let service: DatabaseManagementService;
   let hostService: jest.Mocked<HostService>;
   let configService: { renameAutoStart: jest.Mock };
@@ -84,6 +95,7 @@ describe('DatabaseManagementService', () => {
       setSystemParam: jest.fn().mockResolvedValue({ success: true }),
     };
 
+    haService.haJobGate.mockReset().mockResolvedValue({});
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         DatabaseManagementService,
@@ -111,6 +123,8 @@ describe('DatabaseManagementService', () => {
           provide: DatabaseUserService,
           useValue: mockDatabaseUserService,
         },
+        // U14: the HA job check before copydb and renamedb (no job by default).
+        { provide: HaService, useValue: haService },
       ],
     }).compile();
 
@@ -1087,6 +1101,21 @@ describe('DatabaseManagementService', () => {
         '/old/path2': '/new/path2',
       },
     ];
+
+    it('sends no renamedb or copydb while an HA job holds the node, and passes an ended job\'s lock line over', async () => {
+      const held = LockError.LockAlreadyHeld({ reason: 'HA_JOB', message: 'An HA job holds this node: ha_add_nodes j1 (running)', haJob: { uuid: 'j1' } });
+      haService.haJobGate.mockRejectedValue(held);
+      await expect(service.renameDatabaseCmsResponse(mockUserId, mockHostUid, mockDbname, { rename: 'newdb', exvolpath: 'none', advanced: 'off', forcedel: 'n' }))
+        .rejects.toMatchObject({ code: 'LOCK_ALREADY_HELD', additionalData: { reason: 'HA_JOB' } });
+      await expect(service.copyDbCmsResponse(mockUserId, mockHostUid, {
+        srcdbname: mockDbname, destdbname: 'newdb', destdbpath: '/db/newdb', exvolpath: '/db/newdb', logpath: '/db/newdb', overwrite: 'n', move: 'n', advanced: 'off',
+      })).rejects.toMatchObject({ code: 'LOCK_ALREADY_HELD', additionalData: { reason: 'HA_JOB' } });
+      expect(cmsClient.postAuthenticated.mock.calls.filter(([, b]) => ['renamedb', 'copydb'].includes((b as { task: string }).task))).toEqual([]);
+      haService.haJobGate.mockResolvedValue({ ignoreHaJob: 'g6' });
+      cmsClient.postAuthenticated.mockResolvedValue(mockSuccessResponse);
+      await service.renameDatabaseCmsResponse(mockUserId, mockHostUid, mockDbname, { rename: 'newdb', exvolpath: 'none', advanced: 'off', forcedel: 'n' });
+      expect(cmsClient.postAuthenticated).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ task: 'renamedb', ignore_ha_job: 'g6' }), expect.anything());
+    });
 
     it('updates autostart only after a successful physical rename', async () => {
       cmsClient.postAuthenticated.mockResolvedValue(mockSuccessResponse);

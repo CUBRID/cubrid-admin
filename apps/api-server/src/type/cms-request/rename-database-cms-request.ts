@@ -11,6 +11,8 @@ export type RenameDatabaseCmsRequest = BaseCmsRequest & {
    * Task type - must be 'renamedb'
    */
   task: 'renamedb';
+  /** An ended HA job's group lock line CMS passes over (HaService.withHaJobLock). */
+  ignore_ha_job?: string;
 
   /**
    * Current database name

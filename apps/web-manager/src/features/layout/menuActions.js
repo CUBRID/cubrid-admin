@@ -27,6 +27,8 @@ export const MENU_ACTIONS = Object.freeze({
   editCubridConfig: 'edit-cubrid-config',
   editBrokerConfig: 'edit-broker-config',
   editCmConfig: 'edit-cm-config',
+  editHaConfig: 'edit-ha-config',
+  editDatabasesTxt: 'edit-databases-txt',
   checkForUpdates: 'check-for-updates',
   serverVersion: 'server-version',
   about: 'about',
@@ -103,6 +105,8 @@ export function getMenuActionEnabled({ selectedHostUid, highlightedHostUid, auth
     [MENU_ACTIONS.editCubridConfig]: true,
     [MENU_ACTIONS.editBrokerConfig]: true,
     [MENU_ACTIONS.editCmConfig]: true,
+    [MENU_ACTIONS.editHaConfig]: true,
+    [MENU_ACTIONS.editDatabasesTxt]: true,
     [MENU_ACTIONS.checkForUpdates]: true,
     // Read from the host's CMS, so only for a connected host, and not while
     // it waits to reconnect.
@@ -125,11 +129,12 @@ export const DESKTOP_WORKSPACE_PATH = '/desktop/workspace';
 /**
  * Runs one menu action. Callers check the enabled flag first.
  * `navigate` is react-router's, for actions that leave the dashboard.
- * `dirtyTabs` (tabs with unsaved changes) and `anyModalOpen` guard the
+ * `dirtyTabs` (tabs with unsaved changes), `anyModalOpen` and `haRunning` (an HA node add run, whose
+ * wizard leaving the dashboard would drop) guard the
  * workspace switch, which leaves the dashboard and drops both.
  * @returns {boolean} false when the id is unknown
  */
-export function runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHostUid, navigate, dirtyTabs = [], anyModalOpen = false }) {
+export function runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHostUid, navigate, dirtyTabs = [], anyModalOpen = false, haRunning = false }) {
   switch (id) {
     case MENU_ACTIONS.addHost:
       dispatch(openAddHostModal());
@@ -144,8 +149,8 @@ export function runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHo
       dispatch(openImportExportModal('import'));
       return true;
     case MENU_ACTIONS.switchWorkspace:
-      // Leaving the dashboard would close an open modal with what it holds.
-      if (anyModalOpen) return true;
+      // Leaving the dashboard would close an open modal with what it holds (or a run's wizard put aside).
+      if (anyModalOpen || haRunning) return true;
       // ... and drop unsaved conf edits: ask first (WorkspaceSwitchConfirm).
       if (dirtyTabs.length > 0) {
         dispatch(askWorkspaceSwitch());
@@ -160,7 +165,7 @@ export function runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHo
       return true;
     // Ends in a switch to the imported workspace: the same checks as Switch Workspace.
     case MENU_ACTIONS.importWorkspace:
-      if (anyModalOpen) return true;
+      if (anyModalOpen || haRunning) return true;
       if (dirtyTabs.length > 0) {
         dispatch(askWorkspaceSwitch('import'));
         return true;
@@ -181,6 +186,12 @@ export function runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHo
       return true;
     case MENU_ACTIONS.editCmConfig:
       openHostTab(dispatch, CM, selectedHostUid, `edit_config:${selectedHostUid}:cmconf`);
+      return true;
+    case MENU_ACTIONS.editHaConfig:
+      openHostTab(dispatch, CM, selectedHostUid, `edit_config:${selectedHostUid}:haconf`);
+      return true;
+    case MENU_ACTIONS.editDatabasesTxt:
+      openHostTab(dispatch, CM, selectedHostUid, `edit_config:${selectedHostUid}:databases`);
       return true;
     case MENU_ACTIONS.checkForUpdates:
       dispatch(openUpdateCheck({ source: 'manual' }));

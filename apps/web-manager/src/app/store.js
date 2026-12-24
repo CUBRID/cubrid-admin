@@ -8,6 +8,8 @@ import databaseUIReducer from '../features/database/databaseUISlice';
 import databaseConfigurationReducer from '../features/database/databaseConfigurationSlice';
 import brokerReducer from '../features/broker/brokerSlice';
 import hostReducer from '../features/host/hostSlice';
+import haAddNodesReducer from '../features/host/haAddNodesSlice';
+import haRestartReducer from '../features/host/haRestartSlice';
 import userReducer from '../features/user/userSlice';
 import authReducer from '../features/auth/authSlice';
 
@@ -30,6 +32,8 @@ const combinedReducer = combineReducers({
   databaseConfiguration: databaseConfigurationReducer,
   broker: brokerReducer,
   host: hostReducer,
+  haAddNodes: haAddNodesReducer,
+  haRestart: haRestartReducer,
   user: userReducer,
 });
 
@@ -41,9 +45,10 @@ const rootReducer = (state, action) => {
     // SELECTIVE RESET: When disconnecting from a server, clear resource data 
     // but preserve the host list, UI layout, and system session.
     if (state) {
-      const { auth, host, layout, appBar } = state;
-      // All other resource slices (database, broker, user, monitoring, etc.) will be reset
-      state = { auth, host, layout, appBar };
+      const { auth, host, layout, appBar, haAddNodes, haRestart } = state;
+      // All other resource slices (database, broker, user, monitoring, etc.) will be reset.
+      // haAddNodes and haRestart stay: a run on another host goes on (and its lock with it).
+      state = { auth, host, layout, appBar, haAddNodes, haRestart };
     }
   }
   return combinedReducer(state, action);

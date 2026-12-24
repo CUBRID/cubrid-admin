@@ -9,7 +9,7 @@ import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/sea
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete';
 import { forceLinting, linter, lintGutter, lintKeymap } from '@codemirror/lint';
 import { useCM } from '../../../constants/useCM';
-import { confHighlighting, confLanguage } from './confLanguage';
+import { confHighlighting, confLanguage, databasesLanguage } from './confLanguage';
 import { confContextAt, confKeyAt } from './confContext';
 import { paramHintDom } from './confParams';
 import { confCompletionSource, paramsFor } from './confComplete';
@@ -101,7 +101,7 @@ const isDark = () => document.documentElement.classList.contains('dark');
  * what the server would refuse or warn about on save. It never blocks typing
  * or saving.
  *
- * @param {'cubridconf'|'brokerconf'|'cmconf'} kind
+ * @param {'cubridconf'|'brokerconf'|'cmconf'|'haconf'|'databases'} kind
  * @param paramSchemas the host's getEnv paramSchemas (undefined until read)
  */
 export default function ConfEditor({ value, onChange, readOnly = false, kind, paramSchemas, testId, placeholder }) {
@@ -146,7 +146,7 @@ export default function ConfEditor({ value, onChange, readOnly = false, kind, pa
         history(),
         search({ top: true }),
         highlightSelectionMatches(),
-        confLanguage,
+        ctx().kind === 'databases' ? databasesLanguage : confLanguage,
         confHighlighting,
         ...(EDITOR_ASSIST ? [
           autocompletion({ override: [complete], icons: false }),
