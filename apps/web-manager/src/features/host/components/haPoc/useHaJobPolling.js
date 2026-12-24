@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { hostApi } from '../../hostApi';
 import { causeOnlyText, isJobLive } from './haPocShared';
 
@@ -9,44 +9,56 @@ const POLL_MS = 1000;
  * after `offset` while it is live. `job` is the caller's state: { uuid,
  * job_status, phase, steps, log, offset, ... }; each answer is merged into it.
  * A failed poll is counted (pollFailures, pollError) until one succeeds again.
+ * One status request at a time: the next is sent POLL_MS after the last one
+ * was answered, so the answers are taken in order. A job shown with its log
+ * already read (opened again) is read on from its `offset`.
  * `fetchStatus(hostUid, uuid, offset)`: the job's task (node add by default).
  */
 export function useHaJobPolling(hostUid, job, setJob, fetchStatus = hostApi.haAddNodesStatus) {
   const live = isJobLive(job);
   const uuid = job?.uuid;
+  // Where the log read so far ends, taken when polling starts (not a dependency: it moves with every answer).
+  const readTo = useRef(0);
+  readTo.current = job?.log ? Number(job.offset) || 0 : 0;
   useEffect(() => {
     if (!live || !uuid) return undefined;
     let stopped = false;
-    let offset = 0;
-    const timer = setInterval(async () => {
+    let offset = readTo.current;
+    let timer;
+    const poll = async () => {
       try {
         const res = await fetchStatus(hostUid, uuid, offset);
-        if (stopped || !res) return;
-        const chunk = typeof res.output === 'string' ? res.output : '';
-        const next = Number(res.next_offset);
-        offset = Number.isFinite(next) ? next : offset + chunk.length;
-        setJob((prev) => (prev?.uuid === uuid
-          ? {
-            ...prev,
-            ...res,
-            steps: Array.isArray(res.steps) ? res.steps : prev.steps,
-            log: prev.log + chunk,
-            offset,
-            pollFailures: 0,
-            pollError: null,
-          }
-          : prev));
-      } catch (err) {
-        if (!stopped) {
+        if (stopped) return;
+        if (res) {
+          const chunk = typeof res.output === 'string' ? res.output : '';
+          const next = Number(res.next_offset);
+          // CMS's log is shorter than what was read: it started again, so the log kept here starts again too.
+          const restarted = Number.isFinite(next) && next < offset;
+          offset = restarted ? 0 : (Number.isFinite(next) ? next : offset + chunk.length);
           setJob((prev) => (prev?.uuid === uuid
-            ? { ...prev, pollFailures: (prev.pollFailures || 0) + 1, pollError: causeOnlyText(err) }
+            ? {
+              ...prev,
+              ...res,
+              steps: Array.isArray(res.steps) ? res.steps : prev.steps,
+              log: restarted ? '' : prev.log + chunk,
+              offset,
+              pollFailures: 0,
+              pollError: null,
+            }
             : prev));
         }
+      } catch (err) {
+        if (stopped) return;
+        setJob((prev) => (prev?.uuid === uuid
+          ? { ...prev, pollFailures: (prev.pollFailures || 0) + 1, pollError: causeOnlyText(err) }
+          : prev));
       }
-    }, POLL_MS);
+      if (!stopped) timer = setTimeout(poll, POLL_MS);
+    };
+    timer = setTimeout(poll, POLL_MS);
     return () => {
       stopped = true;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [live, uuid, hostUid, setJob, fetchStatus]);
 }

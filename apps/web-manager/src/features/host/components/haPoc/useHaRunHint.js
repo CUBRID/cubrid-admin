@@ -48,12 +48,14 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
   const onGoneRef = useRef(onGone);
   useEffect(() => { onGoneRef.current = onGone; }, [onGone]);
 
-  // Another tab started a run or forgot one: the same key, seen here at once.
+  // Another tab started a run or forgot one: the same key, seen here at once. CMS is asked about it (that tab may
+  // close before the run ends), only to keep or drop the lock: a run kept by another tab is not opened here.
   useEffect(() => {
     const onStorage = (e) => {
       if (e.key !== key && e.key !== null) return;
       setHint(readHint(key));
       setFailed(0);
+      setAsk((prev) => ({ seq: prev.seq + 1, open: false }));
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -78,14 +80,17 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
 
   useEffect(() => {
     if (!pending || !connected || asked.current === ask.seq) return undefined;
+    const before = asked.current;
     asked.current = ask.seq;
     let cancelled = false;
+    let answered = false;
     setChecking(true);
     const { hostUid, uuid } = pending;
     const open = ask.open;
     fetchStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER)
       .then((status) => {
         if (cancelled) return;
+        answered = true;
         setFailed(0);
         if (isJobGone(status) && toldGone.current !== uuid) {
           toldGone.current = uuid;
@@ -96,11 +101,16 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
       })
       .catch(() => {
         if (cancelled) return;
+        answered = true;
         setFailed((n) => n + 1);
       })
       // Also when this ask was overtaken (the run shown, the hint gone): the button is free again.
       .finally(() => setChecking(false));
-    return () => { cancelled = true; };
+    // An ask dropped before its answer (the effect run again, as StrictMode does) is not spent: it is sent again.
+    return () => {
+      cancelled = true;
+      if (!answered) asked.current = before;
+    };
   }, [pending, connected, ask, fetchStatus, onLive, remember]);
 
   // A status that could not be read: asked again after a while, a few times (the lock stays).
