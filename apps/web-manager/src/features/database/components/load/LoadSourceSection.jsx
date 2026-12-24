@@ -144,7 +144,7 @@ export default function LoadSourceSection({
             <CaDialogTable
               columns={columns}
               data={dataSource}
-              emptyMessage={CM.noBackupVolumesForDbMsg}
+              emptyMessage={CM.noUnloadRecordsForDbMsg}
             />
 
             {radio === 0 && dataSource.length > 0 && (

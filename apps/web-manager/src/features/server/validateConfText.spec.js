@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateConfText, isBlockingConfTextProblem } from '@api-interfaces';
+import { validateConfText, isBlockingConfTextProblem, isUnreadableConfTextProblem } from '@api-interfaces';
 import { resolveParamSchema } from '@api-interfaces/param-schema/resolve-param-schema';
 import { BROKER_PARAM_SCHEMA } from '@api-interfaces/param-schema/broker-param-schema';
 import { resolveBrokerKeyGuards } from '@api-interfaces/param-schema/broker-key-guards';
@@ -233,5 +233,56 @@ describe('validateConfText — broker rules that differ by engine version', () =
     expect(resolveEngineKnownKeys('11.2.3').brokerGuards.JOB_QUEUE_SIZE).toMatchObject({ max: 2048 });
     expect(resolveEngineKnownKeys('11.1.5').brokerGuards.APPL_SERVER.options).not.toContain('CAS_CGW');
     expect(resolveBrokerKeyGuards('CUBRID 11.5.0 (11.5.0.0001-abc)').APPL_SERVER.options).toEqual(['CAS', 'CAS_CGW']);
+  });
+});
+
+describe('isUnreadableConfTextProblem — only what the engine cannot read stops the save', () => {
+  const unreadable = (schema, text, kind) => validateConfText(schema, text, kind).filter(isUnreadableConfTextProblem).map((p) => p.code);
+
+  it('a line that is not key=value, or longer than the engine reads', () => {
+    expect(unreadable([], '[common]\nmax_clients 100', 'cubridconf')).toEqual(['SYNTAX_NOT_KEY_VALUE']);
+    expect(unreadable([], `[common]\njava_class_path=${'x'.repeat(600)}`, 'cubridconf')).toEqual(['SYNTAX_LINE_TOO_LONG']);
+  });
+
+  it('broker.conf without [broker], or a broker without its port or shared memory id, given or empty', () => {
+    expect(unreadable(BROKER_PARAM_SCHEMA, '[%b1]\nBROKER_PORT=30000\nAPPL_SERVER_SHM_ID=30000', 'brokerconf')).toEqual(['MISSING_COMMON_SECTION']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, '[broker]\nMASTER_SHM_ID=30001\n[%b1]\nAPPL_SERVER_SHM_ID=30000', 'brokerconf')).toEqual(['REQUIRED']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, '[broker]\nMASTER_SHM_ID=30001\n[%b1]\nBROKER_PORT=\nAPPL_SERVER_SHM_ID=30000', 'brokerconf')).toEqual(['EMPTY_READS_AS_ZERO']);
+  });
+
+  it('a port or shared memory id the engine reads as 0 (not a number, 0) or `cubrid broker start` refuses (below 1, a port above 65535)', () => {
+    const conf = (master, port, shm) => `[broker]\nMASTER_SHM_ID=${master}\n[%b1]\nBROKER_PORT=${port}\nAPPL_SERVER_SHM_ID=${shm}`;
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('30001', 'abc', '30000'), 'brokerconf')).toEqual(['NOT_INT32']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('30001', '33000x', '30000'), 'brokerconf')).toEqual(['NOT_INT32']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('30001', '0', '30000'), 'brokerconf')).toEqual(['MIN']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('30001', '70000', '30000'), 'brokerconf')).toEqual(['MAX']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('0', '30000', '30000'), 'brokerconf')).toEqual(['MIN']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, conf('30001', '30000', 'xyz'), 'brokerconf')).toEqual(['NOT_HEX_INT32']);
+  });
+
+  it('a port or shared memory id used twice, or a broker id equal to MASTER_SHM_ID', () => {
+    const two = (b2) => `[broker]\nMASTER_SHM_ID=30001\n[%b1]\nBROKER_PORT=30000\nAPPL_SERVER_SHM_ID=30000\n[%b2]\n${b2}`;
+    expect(unreadable(BROKER_PARAM_SCHEMA, two('BROKER_PORT=30000\nAPPL_SERVER_SHM_ID=33000'), 'brokerconf')).toEqual(['BROKER_PORT_DUPLICATE']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, two('BROKER_PORT=33000\nAPPL_SERVER_SHM_ID=30000'), 'brokerconf')).toEqual(['SHM_ID_DUPLICATE']);
+    expect(unreadable(BROKER_PARAM_SCHEMA, two('BROKER_PORT=33000\nAPPL_SERVER_SHM_ID=30001'), 'brokerconf')).toEqual(['SHM_ID_SAME_AS_MASTER']);
+  });
+
+  it('cm.conf\'s cm_port that is not a port: CMS would bind none, and the host could not be reached to fix it', () => {
+    const CM_SCHEMA = [
+      { key: 'cm_port', category: 'general', guard: { kind: 'int', min: 1, max: 65535 }, default: '8001' },
+      { key: 'max_log_files', category: 'general', guard: { kind: 'int', min: 1 }, default: '10' },
+    ];
+    const codes = (text) => validateConfText(CM_SCHEMA, text, 'cmconf').filter(isUnreadableConfTextProblem).map((p) => p.code);
+    expect(codes('[cm]\ncm_port=abc')).toEqual(['NOT_INT32']);
+    expect(codes('[cm]\ncm_port=70000')).toEqual(['MAX']);
+    expect(codes('[cm]\ncm_port=0')).toEqual(['MIN']);
+    expect(codes('[cm]\ncm_port=8001\nmax_log_files=0')).toEqual([]);
+  });
+
+  it('not an unknown key or a value out of range: those are saved with a warning', () => {
+    const known = { database: ['max_clients'], broker: [], strict: true, catalogVersion: '11.4.5' };
+    const problems = validateConfText([{ key: 'max_clients', category: 'connection', guard: { kind: 'int', min: 10, max: 10000 } }], '[common]\nmax_clients=99999\nno_such=1', 'cubridconf', known);
+    expect(problems.map((p) => p.code).sort()).toEqual(['MAX', 'UNKNOWN_KEY']);
+    expect(problems.filter(isUnreadableConfTextProblem)).toEqual([]);
   });
 });

@@ -101,4 +101,17 @@ describe('header File menu', () => {
     await act(async () => menuItem(CM.quit).click());
     expect(window.desktopBridge.quitApp).toHaveBeenCalledTimes(1);
   });
+
+  // The icon is the first text of the item (a Material Symbols name).
+  const iconOf = (label) => menuItem(label).querySelector('.material-symbols-outlined').textContent.trim();
+
+  it('shows export with a download icon and import with an upload icon', async () => {
+    window.desktopConfig = { isDesktop: true };
+    await renderMenu();
+    await openFileMenu();
+    expect(iconOf(CM.exportHost)).toBe('file_download');
+    expect(iconOf(CM.importHost)).toBe('file_upload');
+    expect(iconOf(CM.exportWorkspace)).toBe('file_save');
+    expect(iconOf(CM.importWorkspace)).toBe('upload_file');
+  });
 });
