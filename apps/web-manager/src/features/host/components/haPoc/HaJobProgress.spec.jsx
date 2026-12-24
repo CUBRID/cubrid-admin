@@ -60,9 +60,13 @@ it('says a started run this server could not keep will not be in the job list on
 });
 
 it('says what a running job waits for and for how long, and nothing once it ended', async () => {
-  const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 5, step_count: 9, waiting_for: 'master_db_start', waiting_sec: 754, steps: [], log: '' };
+  const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 5, step_count: 9, waiting_for: 'master_server', waiting_node: 'nodeA', waiting_sec: 754, steps: [], log: '' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));
-  expect(container.querySelector('[data-testid="ha-job-waiting"]').textContent).toBe('Master DB 시작 대기 중(경과 12분)');
+  expect(container.querySelector('[data-testid="ha-job-waiting"]').textContent).toBe('옛 Master nodeA의 DB 서버 실행 대기 중(경과 12분)');
+  for (const id of ['master_server', 'master_active', 'ha_start', 'start_command', 'promoted_active']) {
+    expect(CM.haSlavePoc.waitingFor[id](1, 'n')).toContain('n');
+    expect(CM_KO.haSlavePoc.waitingFor[id](1, 'n')).toContain('n');
+  }
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, job_status: 'cancelled' }} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(container.querySelector('[data-testid="ha-job-waiting"]')).toBeNull();
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, waiting_for: 'other' }} setJob={() => {}} L={CM.haSlavePoc} />));
@@ -824,9 +828,8 @@ it('lets go of a held lock by force after the user agrees, also without the job\
   await show();
   expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('(was: rollback_failed, ');
   expect(job.force_unlocked_at).toBeGreaterThan(0);
-  expect(container.querySelector('[data-testid="ha-job-force-unlock-failed"]')).toBeNull();
 
-  // CMS could not remove this host's lock line: not shown as let go, with CMS's answer.
+  // CMS found no line of the job left in this host's lock file (lock_removed false): still let go, as CMS answered.
   job = { uuid: 'u3', action: 'run', job_status: 'rollback_failed', phase: 'done', steps: [], log: '', lock_held: true };
   mocks.forceUnlock.mockResolvedValueOnce({ uuid: 'u3', job_status: 'force_unlocked', previous_status: 'rollback_failed', lock_removed: false, group_lock_removed: true });
   await show();
@@ -834,9 +837,7 @@ it('lets go of a held lock by force after the user agrees, also without the job\
   await act(async () => document.querySelector('[data-testid="ha-force-unlock-modal"] input[type="checkbox"]').click());
   await act(async () => document.querySelector('[data-testid="ha-force-unlock-go"]').click());
   await show();
-  expect(container.querySelector('[data-testid="ha-job-force-unlock-failed"]').textContent).toBe('The lock was not removed (lock_removed=false, group_lock_removed=true)');
-  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]')).toBeNull();
-  expect(CM_KO.haSlavePoc.forceUnlockFailed('lock_removed=false, group_lock_removed=true')).toBe('잠금을 풀지 못함 (lock_removed=false, group_lock_removed=true)');
+  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('(was: rollback_failed, ');
   expect(container.querySelector('[data-testid="ha-job-force-unlock"]')).toBeNull();
   // Still a run that ended unwell: what it changed stays shown.
   expect(container.querySelector('[data-testid="ha-failure"]')).not.toBeNull();
@@ -1020,4 +1021,15 @@ it('says when a job\'s lock was let go by force and from which state, as CMS\'s 
   // A CMS without the two: no parentheses.
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, force_unlocked_from: undefined, force_unlocked_at: undefined }} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toMatch(/^The lock was let go by force\. /);
+});
+
+it('names in both languages the codes CMS ha_task gives', () => {
+  for (const labels of [CM, CM_KO]) {
+    for (const code of ['confirm_full_restart', 'confirm_master_restart', 'confirm_other_db_restart', 'confirm_new_node_db_restart', 'rollback_cancelled', 'internal', 'usage']) {
+      expect(labels.haAddSlave.sshCauses[code]).toEqual({ cause: expect.any(String), todo: expect.any(String) });
+    }
+    expect(labels.haSlavePoc.blockedBy.check_failed).toEqual({ title: expect.any(String), todo: expect.any(String) });
+    expect(labels.haSlavePoc.changeKind.other).toEqual(expect.any(String));
+    expect(labels.haAddSlave.preflightReason.port_mismatch).toEqual(expect.any(String));
+  }
 });

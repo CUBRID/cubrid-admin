@@ -267,13 +267,13 @@ it('says the host is not in an HA group', async () => {
 
 it('shows at once a run found going on when the app opened, with its nodes from this host\'s list for an undo', async () => {
   mocks.heartbeat.mockResolvedValue(beat);
-  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'running', phase: 'run', step_no: 2, step_count: 7, steps: [], output: '', waiting_for: 'master_db_start', waiting_sec: 120 });
+  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'running', phase: 'run', step_no: 2, step_count: 7, steps: [], output: '', waiting_for: 'ha_start', waiting_node: 'nodeA', waiting_sec: 120 });
   mocks.jobs.mockResolvedValue([{ uuid: 'r9', newNodes: [], existingNodes: [{ host: 'nodeB', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:nodeB' }] }]);
   const onRunChange = vi.fn();
   await render({ resumeUuid: 'r9', onRunChange });
   expect(mocks.status).toHaveBeenCalledWith('h1', 'r9', Number.MAX_SAFE_INTEGER);
   expect(q('ha-restart-progress').textContent).toContain('Step 2 / 7');
-  expect(q('ha-restart-progress').textContent).toContain('Waiting for the Master DB to start (2 min so far)');
+  expect(q('ha-restart-progress').textContent).toContain('Waiting for HA to start on nodeA (2 min so far)');
   expect(onRunChange).not.toHaveBeenCalled();
 
   mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'success', phase: 'done', steps: [], output: '' });
