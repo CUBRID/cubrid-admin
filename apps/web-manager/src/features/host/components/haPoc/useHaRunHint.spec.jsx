@@ -1,4 +1,4 @@
-import React, { act, StrictMode } from 'react';
+import React, { act, StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
@@ -8,7 +8,8 @@ import { useHaRunHint } from './useHaRunHint';
 const KEY = 'test-ha-run';
 let container;
 let root;
-let hinted;
+// What the hook last returned.
+const seen = { hint: null };
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
@@ -24,7 +25,8 @@ afterEach(async () => {
 });
 
 function Probe({ fetchStatus, onLive }) {
-  hinted = useHaRunHint({ key: KEY, running: null, fetchStatus, onLive });
+  const hint = useHaRunHint({ key: KEY, running: null, fetchStatus, onLive });
+  useEffect(() => { seen.hint = hint; });
   return null;
 }
 const store = configureStore({ reducer: () => ({ host: { hosts: [{ uid: 'h1' }], authorizedHosts: ['h1'] } }) });
@@ -54,7 +56,7 @@ it('asks CMS about a run another tab kept, and drops the lock when it has ended,
   });
   expect(fetchStatus).toHaveBeenCalledWith('h1', 'u2', Number.MAX_SAFE_INTEGER);
   expect(onLive).not.toHaveBeenCalled();
-  expect(hinted.pending).toBeNull();
+  expect(seen.hint.pending).toBeNull();
 });
 
 it('keeps the lock of a run another tab kept while CMS says it goes on, without opening it', async () => {
@@ -67,5 +69,5 @@ it('keeps the lock of a run another tab kept while CMS says it goes on, without 
   });
   expect(fetchStatus).toHaveBeenCalledTimes(1);
   expect(onLive).not.toHaveBeenCalled();
-  expect(hinted.pending).toEqual({ hostUid: 'h1', uuid: 'u3' });
+  expect(seen.hint.pending).toEqual({ hostUid: 'h1', uuid: 'u3' });
 });

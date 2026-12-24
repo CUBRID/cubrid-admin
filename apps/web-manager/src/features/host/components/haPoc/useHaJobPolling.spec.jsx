@@ -1,4 +1,4 @@
-import React, { act, useState } from 'react';
+import React, { act, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -9,7 +9,8 @@ import { useHaJobPolling } from './useHaJobPolling';
 
 let container;
 let root;
-let shown;
+// The job as the probe last rendered it.
+const seen = { job: null };
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
@@ -28,7 +29,7 @@ afterEach(async () => {
 function Probe({ initial }) {
   const [job, setJob] = useState(initial);
   useHaJobPolling('h1', job, setJob);
-  shown = job;
+  useEffect(() => { seen.job = job; });
   return null;
 }
 const render = (initial) => act(async () => root.render(<Probe initial={initial} />));
@@ -46,7 +47,7 @@ it('sends one status request at a time and takes the answers in order', async ()
   expect(hostApi.haAddNodesStatus).toHaveBeenCalledTimes(2);
   expect(hostApi.haAddNodesStatus).toHaveBeenLastCalledWith('h1', 'u1', 2);
   await act(async () => answers[1](running('b\n', 4)));
-  expect(shown.log).toBe('a\nb\n');
+  expect(seen.job.log).toBe('a\nb\n');
 });
 
 it('reads a job opened again on from the log it already has', async () => {
@@ -54,7 +55,7 @@ it('reads a job opened again on from the log it already has', async () => {
   await render({ uuid: 'u1', job_status: 'running', steps: [], log: '0123456789', offset: 10 });
   await tick(1000);
   expect(hostApi.haAddNodesStatus).toHaveBeenCalledWith('h1', 'u1', 10);
-  expect(shown.log).toBe('0123456789');
+  expect(seen.job.log).toBe('0123456789');
 });
 
 it('starts the log again when CMS has started its log again', async () => {
@@ -63,8 +64,8 @@ it('starts the log again when CMS has started its log again', async () => {
     .mockResolvedValueOnce(running('new', 3));
   await render({ uuid: 'u1', job_status: 'running', steps: [], log: '0123456789', offset: 10 });
   await tick(1000);
-  expect(shown.log).toBe('');
+  expect(seen.job.log).toBe('');
   await tick(1000);
   expect(hostApi.haAddNodesStatus).toHaveBeenLastCalledWith('h1', 'u1', 0);
-  expect(shown.log).toBe('new');
+  expect(seen.job.log).toBe('new');
 });
