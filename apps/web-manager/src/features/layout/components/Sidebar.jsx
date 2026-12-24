@@ -1304,7 +1304,19 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                 )}
               </div>
             )}
-            {resourcePanel.kind === RESOURCE_PANEL_NOT_CONNECTED ? (
+            {resourcePanel.kind === RESOURCE_PANEL_NOT_CONNECTED && hostAuthErrors[resourcePanel.hostUid] ? (
+              // Its last login failed: why, and a retry, as for a selected host.
+              <SidebarEmptyState
+                icon="error"
+                title={CM.connectionFailed}
+                message={hostAuthErrors[resourcePanel.hostUid]}
+                action={(
+                  <Button variant="primary" size="sm" onClick={() => handleHostLogin(resourcePanel.hostUid)} className="px-8 h-9 text-15 font-medium">
+                    {CM.tryAgain}
+                  </Button>
+                )}
+              />
+            ) : resourcePanel.kind === RESOURCE_PANEL_NOT_CONNECTED ? (
               <SidebarEmptyState
                 icon="link_off"
                 title={CM.hostNotConnectedTitle}

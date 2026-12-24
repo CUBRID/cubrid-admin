@@ -107,6 +107,16 @@ it('shows a not-connected host instead of the previous host once it is highlight
   expect(activateHost).toHaveBeenCalledWith('b');
 });
 
+it('shows why the highlighted host could not connect, with a retry, after its login failed', async () => {
+  await render({ highlightedHostUid: 'b', hostAuthErrors: { b: 'Incorrect password' } });
+  expect(treesShown()).toBe(false);
+  expect(treeSection().textContent).toContain('Incorrect password');
+  expect(treeSection().textContent).not.toContain('Not Connected');
+
+  await act(async () => [...treeSection().querySelectorAll('button')].find((b) => b.textContent === 'Try Again').click());
+  expect(activateHost).toHaveBeenCalledWith('b');
+});
+
 it('shows the login of the highlighted host while it logs in', async () => {
   await render({ highlightedHostUid: 'b', loggingInHosts: ['b'], isLoggingIntoHost: true });
   expect(treesShown()).toBe(false);
