@@ -1,6 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { CmsConfigController } from './cms-config.controller';
 import { CmsConfigService } from './cms-config.service';
+import { ValidationError } from '@error/validation/validation-error';
+import { ValidationErrorCode } from '@error/validation/validation-error-code';
 
 describe('CmsConfigController', () => {
   let controller: CmsConfigController;
@@ -92,6 +94,45 @@ describe('CmsConfigController', () => {
       expect(cmsConfigService.stopStatDumpWatcher).toHaveBeenCalledWith('u1', 'h1', 'demodb');
     });
   });
+  describe('getAllSystemParam', () => {
+    const req = { user: { sub: 'user-123' } };
+    const refusal = (confname?: unknown) =>
+      controller.getAllSystemParam(req as any, 'host-uid-1', confname as string).then(
+        () => undefined,
+        (e) => e
+      );
+
+    it('reads each confname CMS knows by name', async () => {
+      cmsConfigService.getAllSystemParam.mockResolvedValue({ conflist: [] } as any);
+      for (const confname of ['cubridconf', 'cmconf', 'haconf', 'databases']) {
+        await controller.getAllSystemParam(req as any, 'host-uid-1', confname);
+        expect(cmsConfigService.getAllSystemParam).toHaveBeenLastCalledWith('user-123', 'host-uid-1', confname);
+      }
+    });
+
+    it('refuses a missing confname as a missing field, without asking CMS', async () => {
+      for (const confname of [undefined, '']) {
+        const err = await refusal(confname);
+        expect(err).toBeInstanceOf(ValidationError);
+        expect(err.code).toBe(ValidationErrorCode.MISSING_REQUIRED_FIELD);
+        expect(err.toProblemDetails().status).toBe(400);
+        expect(err.additionalData.missingFields).toEqual(['confname']);
+      }
+      expect(cmsConfigService.getAllSystemParam).not.toHaveBeenCalled();
+    });
+
+    it('refuses any other confname, without asking CMS', async () => {
+      for (const confname of ['cubrid_broker.conf', 'cubrid.conf', '../x', 'CUBRIDCONF', ['cubridconf', 'cmconf']]) {
+        const err = await refusal(confname);
+        expect(err).toBeInstanceOf(ValidationError);
+        expect(err.code).toBe(ValidationErrorCode.INVALID_FIELD_FORMAT);
+        expect(err.toProblemDetails().status).toBe(400);
+        expect(err.additionalData).toMatchObject({ fieldName: 'confname', confname, reason: 'CONFNAME_NOT_READABLE' });
+      }
+      expect(cmsConfigService.getAllSystemParam).not.toHaveBeenCalled();
+    });
+  });
+
   describe('paramdump', () => {
     it('passes both=y through as a request for client parameters', async () => {
       cmsConfigService.getParamDump.mockResolvedValue({ dbname: 'demodb', server: [] });

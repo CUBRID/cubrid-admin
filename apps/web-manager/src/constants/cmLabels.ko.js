@@ -1963,6 +1963,7 @@ export const CM_KO = {
       if (d.reason === 'notLoggedIn') return `데이터베이스 ${d.dbname}에 로그인하지 않았습니다. 먼저 로그인하세요.`;
       return d.dbname ? `데이터베이스 ${d.dbname}의 로그인 정보가 필요합니다.` : '데이터베이스 로그인 정보가 필요합니다.';
     },
+    'validation/invalid_field_format:CONFNAME_NOT_READABLE': (d) => `설정 파일 "${d.confname}"은(는) 여기서 읽을 수 없습니다(cubridconf, cmconf, haconf, databases만 읽을 수 있음).`,
     'validation/invalid_field_format': '입력 형식이 올바르지 않습니다.',
     'validation/invalid_field_format:CONFNAME_NOT_SAVABLE': (d) => `설정 파일 "${d.confname}"은(는) 여기서 저장할 수 없습니다(cubridconf, cmconf만 저장할 수 있고 broker.conf는 따로 저장함).`,
     'validation/invalid_field_format:INVALID_CONF_TEXT': '설정 내용에 문제가 있어 저장하지 않았습니다.',
