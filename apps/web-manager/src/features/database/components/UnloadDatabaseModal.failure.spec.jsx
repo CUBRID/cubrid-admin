@@ -100,6 +100,13 @@ describe('why the unload cannot run', () => {
     expect(byTestId('unload-database-run-btn').disabled).toBe(true);
   });
 
+  it('says the table list could not be read, not that there is no table, when the read fails', async () => {
+    mocks.getClassInfo.mockRejectedValue(new Error('CMS is not reachable'));
+    await render();
+    expect(byTestId('unload-database-blocked-reason').textContent).toBe(CM.tableListLoadFailed);
+    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+  });
+
   it('names a missing target directory', async () => {
     await render();
     await type(container.querySelector('input[name="targetDirectory"]'), '');

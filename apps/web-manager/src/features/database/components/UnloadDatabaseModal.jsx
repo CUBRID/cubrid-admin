@@ -179,6 +179,7 @@ export default function UnloadDatabaseModal() {
   };
   const blockedReason = unloadBlockedReason(formData, numberIssues, CM, {
     tablesLoading: isTablesLoading,
+    tablesFailed: Boolean(tablesError),
     noTables: dynamicTables.length === 0,
   });
   // Waiting for the table list is not a mistake: it is not shown as one.

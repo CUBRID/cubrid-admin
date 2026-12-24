@@ -23,10 +23,11 @@ describe('unloadBlockedReason', () => {
     expect(unloadBlockedReason(ready, { cachedPages: null, estimateInstances: checkIntInRange('x', 1) }, CM)).toMatch(new RegExp(`^${CM.estimatedInstances}: .+`));
   });
 
-  it('says the table list is being read, or has no table, before asking for one', () => {
+  it('says the table list is being read, could not be read, or has no table, before asking for one', () => {
     const noneChosen = { ...ready, selectedTables: [] };
     expect(unloadBlockedReason(noneChosen, noIssues, CM, { tablesLoading: true, noTables: true })).toBe(CM.unloadTablesLoading);
     expect(unloadBlockedReason(noneChosen, noIssues, CM, { noTables: true })).toBe(CM.unloadNoTables);
+    expect(unloadBlockedReason(noneChosen, noIssues, CM, { tablesFailed: true, noTables: true })).toBe(CM.tableListLoadFailed);
     expect(unloadBlockedReason(noneChosen, noIssues, CM)).toBe(CM.unloadNeedsTables);
     expect(unloadBlockedReason(ready, noIssues, CM, { tablesLoading: true })).toBeNull();
   });
