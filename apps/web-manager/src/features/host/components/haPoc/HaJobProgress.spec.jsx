@@ -52,6 +52,13 @@ it('names the node and database of each step, and lists what could not be undone
     .toBe('Not undone (check these by hand)nodeS1 · config · /home/cubrid/CUBRID/conf/cubrid_ha.conf');
 });
 
+it('says a started run this server could not keep will not be in the job list once closed', async () => {
+  const job = { uuid: 'u1', job_status: 'running', phase: 'run', steps: [], log: '', registryError: 'ENOSPC: no space left on device' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-registry-error"]').textContent)
+    .toBe('작업은 진행되지만 이 서버에 기록하지 못했습니다(ENOSPC: no space left on device). 이 창이나 브라우저를 닫으면 작업 목록에 나오지 않습니다.');
+});
+
 it('says what a running job waits for and for how long, and nothing once it ended', async () => {
   const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 5, step_count: 9, waiting_for: 'master_db_start', waiting_sec: 754, steps: [], log: '' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));

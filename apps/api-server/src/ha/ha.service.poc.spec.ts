@@ -225,6 +225,20 @@ describe('HaService HA node add POC', () => {
     expect(await service.addNodes('user', 'h1', req)).toMatchObject({ login_failed: true, error: 'script_unsafe' });
   });
 
+  it('answers a started run with its uuid and why it could not be kept when the record cannot be written', async () => {
+    registry.add.mockRejectedValueOnce(new Error('ENOSPC: no space left on device'));
+    const res = await service.addNodes('user', 'h1', { action: 'run', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [] });
+    expect(res).toMatchObject({ uuid: 'u1', registry_error: 'ENOSPC: no space left on device' });
+    expect(guard.started).toHaveBeenCalledWith('user', 'h1', 'add-nodes', 'u1', ['nx1']);
+  });
+
+  it('answers a started restart with its uuid and why it could not be kept when the record cannot be written', async () => {
+    registry.add.mockRejectedValueOnce(new Error('EACCES: permission denied'));
+    const res = await service.restartGroup('user', 'h1', { action: 'run', existingNodes: [node('hasl1')] });
+    expect(res).toMatchObject({ uuid: 'u1', registry_error: 'EACCES: permission denied' });
+    expect(guard.started).toHaveBeenCalledWith('user', 'h1', 'restart', 'u1', expect.any(Array));
+  });
+
   it('refuses a start while another job holds the group, as data, and tells the guard of each run', async () => {
     const owner = { hostUid: 'h2', uuid: 'o1', task: 'ha_task', status: 'running' };
     guard.check.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held', lock_owner: owner });

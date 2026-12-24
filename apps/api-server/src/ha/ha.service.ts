@@ -75,6 +75,9 @@ const haJobLocked = (holder: HaJobHolder, originalError?: Error) => LockError.Lo
   haJob: holder,
 }, originalError);
 
+/** Why a started run could not be kept in the registry, for the screen. */
+const registryErrorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
 @Injectable()
 export class HaService extends BaseService {
   // The hosts whose CMS has no jobs task (Undefined request), with the CMS login (token) that said so: not asked
@@ -498,14 +501,20 @@ export class HaService extends BaseService {
     const uuid = (res as { uuid?: unknown })?.uuid;
     if (run && typeof uuid === 'string' && uuid) {
       const reach = (n: HaSshNodeDto): HaJobNode => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint, ...(n.ip ? { ip: n.ip } : {}) });
-      await this.jobRegistry.add(userId, hostUid, {
-        uuid,
-        action: 'run',
-        startedAt: new Date().toISOString(),
-        newNodes: request.newNodes.map((n) => ({ role: n.role, ...reach(n) })),
-        existingNodes: request.existingNodes.map(reach),
-      });
+      // The job runs on CMS from here: it is known to the guard first, and its uuid is answered even when it
+      // cannot be kept here (the screen says it cannot be found again from the job list).
       this.groupGuard.started(userId, hostUid, 'add-nodes', uuid, nodeNames);
+      try {
+        await this.jobRegistry.add(userId, hostUid, {
+          uuid,
+          action: 'run',
+          startedAt: new Date().toISOString(),
+          newNodes: request.newNodes.map((n) => ({ role: n.role, ...reach(n) })),
+          existingNodes: request.existingNodes.map(reach),
+        });
+      } catch (err) {
+        return { ...(res as Record<string, unknown>), registry_error: registryErrorText(err) };
+      }
     }
     return res;
   }
@@ -651,14 +660,19 @@ export class HaService extends BaseService {
     // A run is kept (without passwords) so it can be found again after the browser closed, apart from node add runs.
     const uuid = (res as { uuid?: unknown })?.uuid;
     if (run && typeof uuid === 'string' && uuid) {
-      await this.jobRegistry.add(userId, hostUid, {
-        uuid,
-        action: 'run',
-        startedAt: new Date().toISOString(),
-        newNodes: [],
-        existingNodes: request.existingNodes.map((n) => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint, ...(n.ip ? { ip: n.ip } : {}) })),
-      }, 'restart');
+      // As for a node add run: known to the guard first, and its uuid answered even when it cannot be kept here.
       this.groupGuard.started(userId, hostUid, 'restart', uuid, nodeNames);
+      try {
+        await this.jobRegistry.add(userId, hostUid, {
+          uuid,
+          action: 'run',
+          startedAt: new Date().toISOString(),
+          newNodes: [],
+          existingNodes: request.existingNodes.map((n) => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint, ...(n.ip ? { ip: n.ip } : {}) })),
+        }, 'restart');
+      } catch (err) {
+        return { ...(res as Record<string, unknown>), registry_error: registryErrorText(err) };
+      }
     }
     return res;
   }

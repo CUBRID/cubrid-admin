@@ -30,7 +30,8 @@ const LOCK_KEYS = ['clear_stale_locks', 'take_over_lost_owner'];
 const RESTART_API = { status: hostApi.haRestartStatus, cancel: hostApi.haRestartCancel, rollback: hostApi.haRestartRollback, forceUnlock: hostApi.haRestartForceUnlock, forceUnlockLine: hostApi.haRestartForceUnlockLine };
 // How many of this host's latest restart runs are looked at for one still going or to undo.
 const RESUME_LOOKUP = 5;
-const newJob = (res) => ({ uuid: res?.uuid, job_status: res?.job_status ?? 'running', steps: [], log: '', offset: 0 });
+// registryError: the run started but this server could not keep it (the API server's registry_error).
+const newJob = (res) => ({ uuid: res?.uuid, job_status: res?.job_status ?? 'running', steps: [], log: '', offset: 0, registryError: res?.registry_error || null });
 const roleOf = (state) => {
   const s = (state || '').trim().toLowerCase();
   return s === 'replica' || s === 'master' ? s : 'slave';
