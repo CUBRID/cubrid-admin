@@ -512,6 +512,8 @@ export const CM_KO = {
   noHostSelectedTitle: '호스트 미선택',
   selectServerFromList: '위 목록에서 호스트를 선택하세요.',
   serverListAbove: '위 호스트 목록',
+  hostNotConnectedTitle: '연결 안 됨',
+  hostNotConnectedMsg: '호스트를 더블클릭해 연결하세요.',
   admin: 'Admin',
   managerConsole: '관리 콘솔',
 

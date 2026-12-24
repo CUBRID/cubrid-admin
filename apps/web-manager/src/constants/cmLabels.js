@@ -485,6 +485,8 @@ export const CM = {
   noHostSelectedTitle: 'No Host Selected',
   selectServerFromList: 'Select a host from the list above to view details.',
   serverListAbove: 'Host list above',
+  hostNotConnectedTitle: 'Not Connected',
+  hostNotConnectedMsg: 'Double-click the host to connect.',
   admin: 'Admin',
   managerConsole: 'Admin Console',
 
