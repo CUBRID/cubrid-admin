@@ -12,6 +12,26 @@ import {
   StatdumpWatcherClientResponse,
 } from '@api-interfaces';
 import { LogAction, SkipActionLog } from '@api-log/log-action.decorator';
+import { ValidationError } from '@error/validation/validation-error';
+import {
+  CMS_CONFNAME_CM,
+  CMS_CONFNAME_CUBRID,
+  CMS_CONFNAME_DATABASES,
+  CMS_CONFNAME_HACONF,
+} from '@database/database.constants';
+
+/**
+ * The confnames all-sys-param reads: the ones CMS getallsysparam knows by
+ * name. CMS reads any other confname as a file name under $CUBRID/conf
+ * (cm_job_task.cpp _get_confpath_by_name), which is not what this endpoint
+ * is for.
+ */
+export const READABLE_CONFNAMES: readonly string[] = [
+  CMS_CONFNAME_CUBRID,
+  CMS_CONFNAME_CM,
+  CMS_CONFNAME_HACONF,
+  CMS_CONFNAME_DATABASES,
+];
 
 /**
  * Controller for handling CMS environment configuration operations.
@@ -192,7 +212,8 @@ export class CmsConfigController {
    * @route GET /:hostUid/cms-config/all-sys-param
    * @param req - Express request (contains authenticated user)
    * @param hostUid - Host unique identifier from path parameter
-   * @param confname - Configuration file name from query parameter (e.g., "cubridconf")
+   * @param confname - Configuration file name from query parameter: one of READABLE_CONFNAMES
+   *   (missing → 400 missing_required_field, any other → 400 invalid_field_format CONFNAME_NOT_READABLE)
    * @returns GetAllSysParamClientResponse System parameters without CMS envelope fields
    * @example
    * // GET /host-uid/cms-config/all-sys-param?confname=cubridconf
@@ -200,10 +221,20 @@ export class CmsConfigController {
   @Get('all-sys-param')
   async getAllSystemParam(
     @Request() req,
-    @Param('hostUid') hostUid: string
+    @Param('hostUid') hostUid: string,
+    @Query('confname') confname?: string
   ): Promise<GetAllSysParamClientResponse> {
     const userId = req.user.sub;
-    const confname = req.query.confname as string;
+    if (confname === undefined || confname === '') {
+      throw ValidationError.MissingRequiredField('confname', { endpoint: 'cms-config/all-sys-param' });
+    }
+    if (typeof confname !== 'string' || !READABLE_CONFNAMES.includes(confname)) {
+      throw ValidationError.InvalidFieldFormat('confname', READABLE_CONFNAMES.join(' | '), {
+        confname,
+        reason: 'CONFNAME_NOT_READABLE',
+        message: `confname "${confname}" cannot be read through this endpoint (use ${READABLE_CONFNAMES.join(', ')}).`,
+      });
+    }
 
     Logger.debug(
       `Getting all system parameters for host: ${hostUid}, confname: ${confname}`,

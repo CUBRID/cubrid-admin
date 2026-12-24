@@ -115,6 +115,7 @@ import { getUnauthorizedHostUids, UNGROUPED_GROUP_ID, HOST_DRAG_MIME, orderedGro
 import { useHostActivation } from '../../host/useHostActivation';
 import { useRefillNavigatorLists } from '../sidebar/useRefillNavigatorLists';
 import { menuOffReason } from '../menuOffReason';
+import { canReadEngineVersion } from '../menuActions';
 import { isCmsAdminHost } from '../../host/cmsAdmin';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 
@@ -1438,7 +1439,13 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             })}
             onClick={() => { dispatch(openCmsUserManagementModal(contextMenu.hostUid)); setContextMenu(null); }}
           />
-          <MenuItem icon="info" label={CM.serverVersion} disabled={!authorizedHosts.includes(contextMenu.hostUid) || reconnectQueue.includes(contextMenu.hostUid)} onClick={() => { dispatch(openServerVersionModal(contextMenu.hostUid)); setContextMenu(null); }} />
+          <MenuItem
+            icon="info"
+            label={CM.serverVersion}
+            disabled={!canReadEngineVersion(contextMenu.hostUid, { authorizedHosts, reconnectQueue })}
+            title={menuOffReason(CM, { hostConnected: canReadEngineVersion(contextMenu.hostUid, { authorizedHosts, reconnectQueue }) })}
+            onClick={() => { dispatch(openServerVersionModal(contextMenu.hostUid)); setContextMenu(null); }}
+          />
         </ContextMenuWrapper>
       )}
 

@@ -439,7 +439,7 @@ export default function ImportExportHostModal() {
   const actionLabel = isPasswordStep
     ? CM.applyPasswordsBtn
     : (importExportMode === 'export' ? CM.exportHost : CM.importHost);
-  const icon = importExportMode === 'export' ? 'file_upload' : 'file_download';
+  const icon = importExportMode === 'export' ? 'file_download' : 'file_upload';
 
   const selectable = importList.filter(h => h.isSelectable);
   // All selected: no other row can be added (of clashing rows only one goes
@@ -555,7 +555,7 @@ export default function ImportExportHostModal() {
               onClick={isPasswordStep ? handleApplyImportedPasswords : handleAction}
               disabled={isPasswordStep ? isProcessing : (selectedHosts.length === 0 || isProcessing)}
               loading={isProcessing}
-              icon={icon === 'file_upload' ? 'bolt' : icon}
+              icon={importExportMode === 'export' ? 'bolt' : icon}
               className="min-w-[120px]"
             >
               {actionLabel}

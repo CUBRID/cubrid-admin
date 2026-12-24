@@ -30,7 +30,7 @@ const GUIDANCE_KEYS = {
   rename: 'renameDbGuidance',
   delete: 'deleteDbGuidance',
   backupdb: 'backupDbGuidance',
-  restore: 'restoreDbGuidance',
+  // restore: none. Its failure shows CMS's own message, and the -633 note (restoreFailureNote), as the restore dialog does.
 };
 
 export function getCmsJobGuidance(type, CM) {
