@@ -1986,6 +1986,7 @@ export const CM_KO = {
   haSlavePoc: {
     pollFailing: (n, error) => `작업 상태를 ${n}번 연속 읽지 못했습니다${error ? `: ${error}` : ''}.`,
     pollFailingHint: 'CMS 호스트에서는 작업이 계속되고 있을 수 있습니다. 호스트 연결을 확인하거나 화면을 새로 고침하세요. 더 기다리지 않으려면 그만 보기를 누르세요(이 창은 닫을 수 있고, 작업이 끝난 것이 확인될 때까지 변경은 막혀 있음).',
+    registryError: (error) => `작업은 진행되지만 이 서버에 기록하지 못했습니다(${error}). 이 창이나 브라우저를 닫으면 작업 목록에 나오지 않습니다.`,
     stopWatching: '그만 보기',
     stopWatchingConfirm: '작업이 아직 실행 중일 수 있습니다. 여기서 그만 볼까요? 작업이 끝난 것이 확인될 때까지 변경은 막혀 있습니다(아래 막대에서 다시 확인).',
     stopWatchingYes: '그래도 그만 보기',

@@ -49,7 +49,8 @@ const STEP_SUMMARY = 4;
 const STEP_PROGRESS = 5;
 // How many of this host's latest runs are looked at for one still going or to undo.
 const RESUME_LOOKUP = 5;
-const newJob = (res) => ({ uuid: res?.uuid, job_status: res?.job_status ?? 'running', steps: [], log: '', offset: 0 });
+// registryError: the run started but this server could not keep it (the API server's registry_error).
+const newJob = (res) => ({ uuid: res?.uuid, job_status: res?.job_status ?? 'running', steps: [], log: '', offset: 0, registryError: res?.registry_error || null });
 const NONE = [];
 const ROLES = ['slave', 'replica'];
 // How the nodes find IPs by host name (ha_add_nodes name_resolution); the first is CMS's default.

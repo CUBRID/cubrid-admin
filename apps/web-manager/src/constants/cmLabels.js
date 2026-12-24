@@ -1915,6 +1915,7 @@ export const CM = {
   haSlavePoc: {
     pollFailing: (n, error) => `The job's state could not be read ${n} times in a row${error ? `: ${error}` : ''}.`,
     pollFailingHint: 'The job may still be running on the CMS host. Check the host connection or reload the page; to stop waiting, stop watching it (this window can be closed; changes stay blocked until the job is known to have ended).',
+    registryError: (error) => `The job runs, but this server could not keep it (${error}): once this window or the browser is closed, the job list does not show it.`,
     stopWatching: 'Stop watching',
     stopWatchingConfirm: 'The job may still be running. Stop watching it here? Changes stay blocked until it is known to have ended (the bar at the bottom checks again).',
     stopWatchingYes: 'Stop watching anyway',
