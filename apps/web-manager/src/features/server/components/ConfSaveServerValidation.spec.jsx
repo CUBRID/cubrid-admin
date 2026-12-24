@@ -117,7 +117,7 @@ it('saves a value the rules do not accept and asks to check the names and values
   await saveCmConf('[cm]\ncm_port=70000\ncm_prot=8001');
   const status = store.getState().lastStatus;
   expect(status).toMatchObject({ type: 'success', title: CM.configSaved });
-  expect(status.message).toBe(`${CM.configUpdatedMsg('cmconf')} ${CM.confSavedUnverifiedMsg}`);
+  expect(status.message).toBe(`${CM.configUpdatedMsg('cm.conf')} ${CM.confSavedUnverifiedMsg}`);
   expect(status.guidance).toHaveLength(2);
   expect(q('cubrid-config-save-btn').disabled).toBe(true);
 });
@@ -125,7 +125,7 @@ it('saves a value the rules do not accept and asks to check the names and values
 it('keeps the plain saved message when every warning is only a warning', async () => {
   hostApi.setHostConfig.mockResolvedValue({ success: true, warnings: ['Line 2: x'], warningProblems: [{ lineNo: 2, key: 'data_buffer_pages', severity: 'warning', code: 'DEPRECATED_KEY', message: 'x' }] });
   await saveCmConf('[cm]\ncm_port=8002');
-  expect(store.getState().lastStatus.message).toBe(CM.configUpdatedMsg('cmconf'));
+  expect(store.getState().lastStatus.message).toBe(CM.configUpdatedMsg('cm.conf'));
 });
 
 it('broker.conf: a saved file with values the rules do not accept asks to check them', async () => {

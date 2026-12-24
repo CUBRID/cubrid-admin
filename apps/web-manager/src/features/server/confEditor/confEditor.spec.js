@@ -125,7 +125,8 @@ describe('confDiagnostics', () => {
 
   it('checks cubrid_ha.conf as cubrid.conf, and never marks databases.txt', () => {
     const marks = (kind, text) => confDiagnostics(KO, doc(text), kind, schemas).map((m) => [doc(text).lineAt(m.from).number, m.severity]);
-    expect(marks('haconf', '[common]\nno_such_param=1')).toEqual([[2, 'error']]);
+    // A key the engine does not know: a warning, as in cubrid.conf (the engine can still read the file).
+    expect(marks('haconf', '[common]\nno_such_param=1')).toEqual([[2, 'warning']]);
     // A known key that is not an HA key: the engine skips it there, so only a warning, value unchecked.
     const withHa = { ...schemas, knownKeys: { ...schemas.knownKeys, databaseHa: ['log_buffer_size'] } };
     expect(confDiagnostics(KO, doc('[common]\ncubrid_port_id=99999'), 'haconf', withHa).map((m) => [m.severity, m.message]))
