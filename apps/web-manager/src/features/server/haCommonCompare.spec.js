@@ -9,6 +9,10 @@ describe('commonKeysDiffering', () => {
     expect(commonKeysDiffering(common, common.replace('59901', '59902'))).toEqual(['ha_port_id']);
   });
 
+  it('calls values the same when only a comment or quotes differ, as the engine reads them', () => {
+    expect(commonKeysDiffering(common, common.replace('59901', '59901 # group port').replace('g@a:b', '"g@a:b"'))).toEqual([]);
+  });
+
   it('does not call a key the same when either file also sets it in [standalone] or a host section', () => {
     expect(commonKeysDiffering(`${common}[%a|*]\nha_node_list=g@a:b:c\n`, common)).toEqual(['ha_node_list']);
     expect(commonKeysDiffering(common, `${common}[standalone]\nha_db_list=other\n`)).toEqual(['ha_db_list']);
