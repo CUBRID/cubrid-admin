@@ -21,7 +21,7 @@ import { exportHostsToXml,
   validateSelectedImportRows,
   partitionImportRows,
 } from '../hostImportExport';
-import { flattenHostsFromGroups, findNewGroupId } from '../hostGroupUtils';
+import { flattenHostsFromGroups, findNewGroupId, findImportGroupId, groupNameKey, UNGROUPED_GROUP_ID } from '../hostGroupUtils';
 import { importLoginAllStatusModal } from '../hostLoginReport';
 import { store } from '../../../app/store';
 import { Modal } from '../../../components/ds/layout/Modal';
@@ -215,45 +215,57 @@ export default function ImportExportHostModal() {
           byGroup: hostsByGroup,
           unassigned: unassignedHosts,
         } = partitionImportRows(hostsToAdd);
-        const addedUngroupedHosts = [];
+        // Hosts added to a group that was already there (or the no-group
+        // bucket): deleting the created groups doesn't remove these, so
+        // they're rolled back one by one.
+        const addedHostsInKeptGroups = [];
+
+        // A group already named so (any case, as the server compares) takes
+        // the hosts; only a new name makes a group.
+        const importGroupId = async (name) => {
+          const existing = findImportGroupId(store.getState().host.hostGroups, name);
+          if (existing) return existing;
+          const groupId = await createImportGroup(name);
+          createdGroupIds.push(groupId);
+          return groupId;
+        };
+        const noteGroupName = (name) => {
+          if (!importedGroupNames.some((n) => groupNameKey(n) === groupNameKey(name))) importedGroupNames.push(name);
+        };
+        const addToGroup = async (hostData, groupId) => {
+          // No groupId: the server adds the host to its no-group bucket.
+          const addedHost = await addImportedHost(hostData, groupId === UNGROUPED_GROUP_ID ? undefined : groupId);
+          if (!addedHost) return;
+          importedWithoutPassword.push(addedHost);
+          if (!createdGroupIds.includes(groupId)) addedHostsInKeptGroups.push(addedHost);
+        };
 
         try {
           dispatch(setSkipAutoHostLogin(true));
 
           for (const [groupName, rows] of hostsByGroup) {
-            const groupId = await createImportGroup(groupName);
-            createdGroupIds.push(groupId);
-            importedGroupNames.push(groupName);
+            const groupId = await importGroupId(groupName);
+            noteGroupName(groupName);
 
             for (const hostData of rows) {
-              const addedHost = await addImportedHost(hostData, groupId);
-              if (addedHost) importedWithoutPassword.push(addedHost);
+              await addToGroup(hostData, groupId);
             }
           }
 
           if (unassignedHosts.length > 0) {
             const fallbackName = importGroupName.trim() || CM.importedPlaceholder;
-            const groupId = await createImportGroup(fallbackName);
-            createdGroupIds.push(groupId);
-            importedGroupNames.push(fallbackName);
+            const groupId = await importGroupId(fallbackName);
+            noteGroupName(fallbackName);
 
             for (const hostData of unassignedHosts) {
-              const addedHost = await addImportedHost(hostData, groupId);
-              if (addedHost) importedWithoutPassword.push(addedHost);
+              await addToGroup(hostData, groupId);
             }
           }
 
-          // No groupId: the server adds the host to its no-group bucket.
-          // Deleting the created groups doesn't remove these, so they're
-          // rolled back one by one.
           for (const hostData of ungroupedHosts) {
-            const addedHost = await addImportedHost(hostData, undefined);
-            if (addedHost) {
-              addedUngroupedHosts.push(addedHost);
-              importedWithoutPassword.push(addedHost);
-            }
+            await addToGroup(hostData, UNGROUPED_GROUP_ID);
           }
-          if (ungroupedHosts.length > 0) importedGroupNames.push(CM.ungroupedHosts);
+          if (ungroupedHosts.length > 0) noteGroupName(CM.ungroupedHosts);
 
           const addedCount = hostsToAdd.length;
           const groupSummary = importedGroupNames.length > 0
@@ -277,7 +289,7 @@ export default function ImportExportHostModal() {
         } catch (err) {
           const groupsLeft = await rollbackImportGroups(createdGroupIds);
           const hostsLeft = [];
-          for (const host of addedUngroupedHosts) {
+          for (const host of addedHostsInKeptGroups) {
             await dispatch(deleteHost(host.uid)).unwrap().catch(() => {
               hostsLeft.push(host.alias || host.address);
             });

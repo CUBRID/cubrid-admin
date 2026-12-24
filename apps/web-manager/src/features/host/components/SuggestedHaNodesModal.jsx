@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import {
   clearSuggestedHaNodes,
+  clearHostError,
   openAddHostModal,
   closeDiscoveryModal,
   createHostGroup,
@@ -73,8 +74,11 @@ export default function SuggestedHaNodesModal() {
       await dispatch(moveHost({ hostUid: suggestedHaAnchorHostUid, targetGroupId: newGroupId })).unwrap();
       dispatch(setSuggestedHaGroupId(newGroupId));
       setCreatedGroupName(name);
-    } catch {
-      setCreateGroupError(CM.actionFailed);
+    } catch (err) {
+      // The server's reason (a name in use, a reserved name) when it gave one. Shown here only: not left for the
+      // Add Host dialog this one opens next.
+      setCreateGroupError(typeof err === 'string' && err ? err : CM.actionFailed);
+      dispatch(clearHostError());
     } finally {
       setIsCreatingGroup(false);
     }

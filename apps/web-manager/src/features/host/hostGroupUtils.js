@@ -1,6 +1,29 @@
 /** Mirrors apps/api-server/src/host/host-group.util.ts UNGROUPED_GROUP_ID — reserved bucket id for hosts with no user-created group. */
 export const UNGROUPED_GROUP_ID = '__ungrouped__';
 
+/** Mirrors apps/api-server/src/host/host-group.util.ts UNGROUPED_GROUP_NAME — the bucket's reserved name. */
+export const UNGROUPED_GROUP_NAME = 'Ungrouped';
+
+/** Mirrors apps/api-server/src/host/host-group.util.ts RESERVED_GROUP_NAMES: the names the UI shows for the bucket (en, ko). */
+export const RESERVED_GROUP_NAMES = [UNGROUPED_GROUP_NAME, '미분류'];
+
+/** A group name as the server compares it for duplicates: no outer spaces, any case. */
+export const groupNameKey = (name) => String(name ?? '').trim().toLowerCase();
+
+/**
+ * Where an import puts the hosts of a group called `name`: a group already
+ * named so (compared as the server does, groupNameKey); for a reserved name
+ * ("Ungrouped", "미분류") with no such group, the no-group bucket (UNGROUPED_GROUP_ID);
+ * otherwise null, and a new group is made.
+ */
+export function findImportGroupId(hostGroups, name) {
+  const key = groupNameKey(name);
+  for (const [groupId, group] of Object.entries(hostGroups || {})) {
+    if (groupId !== UNGROUPED_GROUP_ID && groupNameKey(group?.name) === key) return groupId;
+  }
+  return RESERVED_GROUP_NAMES.some((reserved) => groupNameKey(reserved) === key) ? UNGROUPED_GROUP_ID : null;
+}
+
 /** Drag payload MIME type used when dragging a host row in the sidebar tree. */
 export const HOST_DRAG_MIME = 'application/x-cubrid-host';
 
