@@ -74,14 +74,10 @@ const confirmPeer = async (nth = 0, field = nth) => {
   await click([...container.querySelectorAll('input[type=checkbox]')].find((i) => !i.checked && i.closest('label')?.textContent.includes('server\'s key')));
 };
 const nodeB = { host: 'nodeB', sshPort: 22, osUser: 'cubrid', osPassword: 'pw', hostKeyFingerprint: 'SHA256:nodeB' };
-const ok = (node, check) => ({ node, check, result: 'ok', cause: '', action: '' });
-// The check of both nodes, every item passed but those given.
-const checksWith = (...rows) => {
-  const names = ['service_heartbeat', 'ha_mode', 'node_login', 'ha_lock', 'master_active', 'common_params', 'conf_readable', 'version_account_paths', 'time_units'];
-  return ['nodeA', 'nodeB'].flatMap((node) => names.map((check) => rows.find((r) => r.node === node && r.check === check) ?? ok(node, check)));
-};
-const heartbeatFail = { node: 'nodeB', check: 'service_heartbeat', result: 'fail', cause: 'cubrid.conf [service] has no heartbeat', action: 'Add heartbeat to service= in [service] of cubrid.conf on that node, then plan again' };
-const timeWarn = { node: 'nodeA', check: 'time_units', result: 'warn', cause: 'ha_ping_timeout has no unit', action: 'Give the unit (ms) to be sure' };
+// CMS's check of each node (node_checks: code ok when nothing was found), the nodes given failing ones.
+const nodeChecks = (...rows) => ['nodeA', 'nodeB'].map((node) => rows.find((r) => r.node === node) ?? { node, code: 'ok', message: '', action: '' });
+const versionFail = { node: 'nodeB', code: 'version_mismatch', message: 'nodeB runs 11.4.1', action: 'Install the same CUBRID version on every node' };
+const portsBlocked = { node: 'nodeB', path: 'ports', reason: 'port_blocked', detail: 'nodeA -> nodeB UDP 59901 (nothing arrived); nodeB -> nodeA TCP 1523 (refused)' };
 
 it('checks every node, blocks the run on a failed item but not on a warning, then runs the full restart once agreed', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -94,32 +90,34 @@ it('checks every node, blocks the run on a failed item but not on a warning, the
     await confirmPeer();
     expect(button('Check').disabled).toBe(false);
 
-    // A failed item: CMS refuses the plan; the table says where and what to do, and nothing can run.
+    // A failed check: CMS refuses the plan; the table says where and what to do, and nothing can run.
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', error: 'checks_failed', message: '1 check failed', steps: [], output: '',
-      checks: checksWith(heartbeatFail, timeWarn), plan: { confirm_required: ['confirm_full_restart'] } });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', error: 'version_mismatch', message: '1 node failed', steps: [], output: '',
+      node_checks: nodeChecks(versionFail), preflight_failures: [portsBlocked], plan: { confirm_required: ['confirm_full_restart'] } });
     await click(button('Check'));
     expect(mocks.start.mock.calls[0][1]).toEqual({ action: 'plan', existingNodes: [nodeB], autoRollback: false });
     await poll();
-    expect(q('ha-restart-plan-failed').textContent).toContain('The check failed: checks_failed: 1 check failed');
-    expect(q('ha-restart-check-nodeB-service_heartbeat').textContent)
-      .toBe('nodeBheartbeat in [service]Failedcubrid.conf [service] has no heartbeatAdd heartbeat to service= in [service] of cubrid.conf on that node, then plan again');
-    expect(q('ha-restart-check-nodeB-service_heartbeat').querySelectorAll('td')[2].className).toContain('text-rose-600');
-    expect(q('ha-restart-check-nodeA-time_units').textContent).toBe('nodeATime units of the parametersWarningha_ping_timeout has no unitGive the unit (ms) to be sure');
-    expect(q('ha-restart-check-nodeA-node_login').textContent).toBe('nodeANode loginOK');
+    expect(q('ha-restart-plan-failed').textContent).toContain('The check failed: The CUBRID version differs from this host\'s: 1 node failed');
+    expect(q('ha-restart-check-nodeB-node').textContent)
+      .toBe('nodeBLogin and node checkFailedThe CUBRID version differs from this host\'snodeB runs 11.4.1Install the same CUBRID version on every node');
+    expect(q('ha-restart-check-nodeB-node').querySelectorAll('td')[2].className).toContain('text-rose-600');
+    // A blocked port: one line per port.
+    expect([...q('ha-restart-check-nodeB-preflight').querySelectorAll('td')[3].querySelectorAll('span')].map((x) => x.textContent))
+      .toEqual(['ports: ports blocked', 'nodeA -> nodeB UDP 59901 (nothing arrived)', 'nodeB -> nodeA TCP 1523 (refused)']);
+    expect(q('ha-restart-check-nodeA-node').textContent).toBe('nodeALogin and node checkOK');
     // The rows of a node stay together, in CMS's order of the nodes.
-    expect([...q('ha-restart-checks').querySelectorAll('tbody tr')].map((tr) => tr.firstChild.textContent)).toEqual([...Array(9).fill('nodeA'), ...Array(9).fill('nodeB')]);
+    expect([...q('ha-restart-checks').querySelectorAll('tbody tr')].map((tr) => tr.firstChild.textContent)).toEqual(['nodeA', 'nodeB', 'nodeB']);
     expect(q('ha-restart-agreements')).toBeNull();
     expect(button('Restart').disabled).toBe(true);
 
-    // Fixed: a warning alone does not block; the full stop of the group is still to agree to.
+    // Fixed: every node passes; the full stop of the group is still to agree to, in the order of the plan.
     mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '',
-      checks: checksWith(timeWarn), plan: { confirm_required: ['confirm_full_restart'] } });
+      node_checks: nodeChecks(), preflight_failures: [], plan: { confirm_required: ['confirm_full_restart'] } });
     await click(button('Check again'));
     await poll();
     expect(q('ha-restart-plan-failed')).toBeNull();
-    expect(q('ha-restart-check-nodeA-time_units').textContent).toContain('Warning');
+    expect(q('ha-restart-check-nodeB-node').textContent).toContain('OK');
     expect(q('ha-restart-stop-order').textContent).toBe('Stop order: nodeB (Slave) → nodeA (Master)');
     expect(q('ha-restart-start-order').textContent).toBe('Start order: nodeA (Master) → nodeB (Slave)');
     expect(q('ha-restart-order').textContent).toContain('nodeA (the old Master) starts first; the other nodes start once it is active.');
@@ -156,17 +154,19 @@ it('names every step of a restart run in Korean', () => {
   for (const id of ['full_stop', 'full_start_master', 'full_wait_master', 'full_start_existing', 'full_rest', 'nodes_seen', 'verify']) {
     expect(CM_KO.haSlavePoc.stepTitles[id]).toEqual(expect.any(String));
   }
-  for (const id of ['service_heartbeat', 'ha_mode', 'node_login', 'ha_lock', 'master_active', 'common_params', 'conf_readable', 'version_account_paths', 'time_units']) {
-    expect(CM_KO.haRestart.checkNames[id]).toEqual(expect.any(String));
-  }
+  for (const id of ['node', 'preflight']) expect(CM_KO.haRestart.checkNames[id]).toEqual(expect.any(String));
 });
 
-it('reads the checks beside the plan first, and in the plan from an answer that has them only there', () => {
-  const top = [{ node: 'n1', check: 'ha_mode', result: 'ok' }];
-  const inPlan = [{ node: 'n2', check: 'ha_mode', result: 'fail' }];
-  expect(checkRowsOf({ checks: top, plan: { checks: inPlan } })).toEqual(top);
-  expect(checkRowsOf({ plan: { checks: inPlan } })).toEqual(inPlan);
-  expect(checkRowsOf({ checks: [null, 'x', { node: 'n1' }, ...top] })).toEqual(top);
+it('reads the checks of every node and what was tried and failed, the rows of a node together', () => {
+  const rows = checkRowsOf({
+    node_checks: [null, 'x', { node: 'n1', code: 'ok' }, { node: 'n2', code: 'auth_failed', message: 'm', action: 'a' }, { node: 'n3' }],
+    preflight_failures: [{ node: 'n1', path: '/b', reason: 'no_room', detail: 'd' }],
+  });
+  expect(rows).toEqual([
+    { node: 'n1', check: 'node', result: 'ok', code: 'ok', message: undefined, action: undefined },
+    { node: 'n1', check: 'preflight', result: 'fail', reason: 'no_room', path: '/b', detail: 'd' },
+    { node: 'n2', check: 'node', result: 'fail', code: 'auth_failed', message: 'm', action: 'a' },
+  ]);
   expect(checkRowsOf({})).toEqual([]);
 });
 
@@ -184,10 +184,11 @@ it('stops Replica, Slave and Master in that order and starts the old Master firs
     await confirmPeer(1, 2);
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
-      plan: { confirm_required: ['confirm_full_restart', 'clear_stale_locks'], stale_locks: [{ node: 'nodeA', holder_host: 'nodeZ', uuid: 'x1', job: 'restart', status: 'success' }], checks: [ok('nodeA', 'ha_mode')] } });
+      node_checks: [{ node: 'nodeA', code: 'ok' }],
+      plan: { confirm_required: ['confirm_full_restart', 'clear_stale_locks'], stale_locks: [{ node: 'nodeA', holder_host: 'nodeZ', uuid: 'x1', job: 'restart', status: 'success' }] } });
     await click(button('Check'));
     await poll();
-    expect(q('ha-restart-check-nodeA-ha_mode')).not.toBeNull();
+    expect(q('ha-restart-check-nodeA-node')).not.toBeNull();
     expect(q('ha-restart-stop-order').textContent).toBe('Stop order: nodeC (Replica) → nodeB (Slave) → nodeA (Master)');
     expect(q('ha-restart-start-order').textContent).toBe('Start order: nodeA (Master) → nodeB (Slave), nodeC (Replica)');
     expect(q('ha-plan-stale-lock-nodeA').textContent).toContain('HA restart');
@@ -207,6 +208,29 @@ it('stops Replica, Slave and Master in that order and starts the old Master firs
   }
 });
 
+it('shows the stop and start order of the plan, not the roles the window read when it opened', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    // The window read nodeA as the Master; the master changed before the check (the plan has nodeB).
+    mocks.heartbeat.mockResolvedValue(beat);
+    mocks.check.mockImplementation(okCheck);
+    await render();
+    await confirmPeer();
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', node_checks: nodeChecks(), plan: {
+      confirm_required: ['confirm_full_restart'], master_host: 'nodeB',
+      full_restart: { stop_order: ['nodeA', 'nodeB'], start_order: ['nodeB', 'nodeA'], nodes: [{ host: 'nodeA', role: 'slave' }, { host: 'nodeB', role: 'master' }] },
+    } });
+    await click(button('Check'));
+    await poll();
+    expect(q('ha-restart-stop-order').textContent).toBe('Stop order: nodeA (Slave) → nodeB (Master)');
+    expect(q('ha-restart-start-order').textContent).toBe('Start order: nodeB (Master) → nodeA (Slave)');
+    expect(q('ha-restart-order').textContent).toContain('nodeB (the old Master) starts first');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('takes a lost host\'s group lock over only with its own agreement', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
@@ -215,7 +239,7 @@ it('takes a lost host\'s group lock over only with its own agreement', async () 
     await render();
     await confirmPeer();
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', checks: checksWith(), plan: {
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', node_checks: nodeChecks(), plan: {
       confirm_required: ['confirm_full_restart', 'take_over_lost_owner'], stale_locks: [{ node: 'nodeB', holder_host: 'nodeZ', uuid: 'x1', job: 'add_nodes', status: 'owner_unreachable' }],
     } });
     await click(button('Check'));
@@ -447,7 +471,7 @@ it('finds a run whose start answer came late in CMS\'s list of HA jobs (a restar
     await render({ onRunChange });
     await confirmPeer();
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', checks: checksWith(), plan: { confirm_required: ['confirm_full_restart'] } });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', node_checks: nodeChecks(), plan: { confirm_required: ['confirm_full_restart'] } });
     await click(button('Check'));
     await poll();
     await click(box('ha-restart-full-restart-confirm'));

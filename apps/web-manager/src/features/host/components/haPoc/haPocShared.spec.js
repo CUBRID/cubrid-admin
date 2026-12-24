@@ -116,3 +116,13 @@ it('reads CMS\'s notes on a job, empty fields as none', () => {
     });
   expect(jobNotes(null).stalledTakeover).toBeNull();
 });
+
+it('reads a restart job\'s nodes from its plan, where its status has none, and leaves the host it ran on out of the others', async () => {
+  const { jobNodesOf, otherJobNodes } = await import('./haPocShared');
+  const restart = { nodes: null, plan: { local: { host: 'a' }, full_restart: { nodes: [{ host: 'a', role: 'master' }, { host: 'b', role: 'slave' }, null] } } };
+  expect(jobNodesOf(restart)).toEqual([{ host: 'a', role: 'master' }, { host: 'b', role: 'slave' }]);
+  expect(otherJobNodes(restart, null)).toEqual([{ node: 'b' }]);
+  // A node add's status lists them itself.
+  expect(jobNodesOf({ nodes: [{ host: 'x', role: 'slave', new: true }], plan: { full_restart: { nodes: [{ host: 'y' }] } } })).toEqual([{ host: 'x', role: 'slave', new: true }]);
+  expect(jobNodesOf({})).toEqual([]);
+});

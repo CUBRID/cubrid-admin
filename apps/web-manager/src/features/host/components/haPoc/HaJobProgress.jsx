@@ -5,7 +5,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, jobNodesOf, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -298,7 +298,8 @@ export default function HaJobProgress({
     ? [...new Set([job.blocked_node, job.rollback_failed_node, ...lostNodes, ...unrestoredNodes])]
       .filter((h) => typeof h === 'string' && h && jobHosts.includes(h) && !abandonedNodes.includes(h))
     : [];
-  const masterHost = (Array.isArray(job?.nodes) ? job.nodes : []).find((n) => n?.role === 'master')?.host;
+  const jobNodes = jobNodesOf(job);
+  const masterHost = jobNodes.find((n) => n.role === 'master')?.host;
   const abandonedItems = (Array.isArray(job?.abandoned) ? job.abandoned : []).filter((a) => a && typeof a === 'object');
 
   const keptPaths = Array.isArray(job?.kept_db_paths) ? job.kept_db_paths : [];
@@ -524,8 +525,8 @@ export default function HaJobProgress({
           )}
         </div>
       )}
-      {Array.isArray(job.nodes) && job.nodes.length > 0 && (
-        <span className="text-13">{L.nodes}: {job.nodes.map((n) => `${n.host} (${n.role}${n.new ? `, ${L.newNode}` : ''})`).join(', ')}</span>
+      {jobNodes.length > 0 && (
+        <span className="text-13" data-testid="ha-job-nodes">{L.nodes}: {jobNodes.map((n) => `${n.host} (${n.role}${n.new ? `, ${L.newNode}` : ''})`).join(', ')}</span>
       )}
       {undoLate && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-undo-late">{L.undoLate}</span>}
       {job.requestError && <span className="text-13 text-rose-500">{job.requestError}</span>}

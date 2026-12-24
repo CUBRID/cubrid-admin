@@ -213,7 +213,7 @@ export default function HaRestartPanel({ hostUid, onRunChange, resumeUuid }) {
   const loginsOk = peers.every((node) => isSshConfirmed(node) && nodeIpOk(node));
   const planDone = Boolean(planJob) && !isJobLive(planJob);
   const plan = planDone && planJob.plan && typeof planJob.plan === 'object' ? planJob.plan : {};
-  // The check of every node: CMS gives it beside the plan (or in it); shown whether the check passed or not.
+  // The check of every node (node_checks) and what was tried and failed (preflight_failures), passed or not.
   const checks = planDone ? checkRowsOf(planJob) : [];
   const failedChecks = checks.some((c) => c.result === 'fail');
   const planOk = planDone && planJob.job_status === 'success' && !failedChecks;
@@ -392,7 +392,7 @@ export default function HaRestartPanel({ hostUid, onRunChange, resumeUuid }) {
               )}
             </div>
           )}
-          <RestartChecks rows={checks} A={A} />
+          <RestartChecks rows={checks} A={A} W={W} />
           <BusyOwner busy={busy} W={W} testId="ha-restart-busy" />
           {loginFailure && <NodeLoginFailure failure={loginFailure} causes={W.sshCauses} labels={W.sshLabels} title={W.loginFailedTitle} testId="ha-restart-login-failed" />}
           {startRefused && (
@@ -402,6 +402,7 @@ export default function HaRestartPanel({ hostUid, onRunChange, resumeUuid }) {
           )}
           {planOk && (
             <RestartAgreements
+              plan={plan}
               self={{ name: ha.self, role: ha.selfRole }}
               peers={ha.nodes}
               staleLocks={plan.stale_locks}

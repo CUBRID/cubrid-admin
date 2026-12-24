@@ -635,7 +635,7 @@ export class HaService extends BaseService {
 
   /**
    * POC (HA restart): plans or runs the full restart of the HA group (CMS ha_task, job restart, scope group). `plan`
-   * checks every node (checks, node_checks) and changes nothing; `run` stops every node, starts the old Master first
+   * checks every node (node_checks, preflight_failures) and changes nothing; `run` stops every node, starts the old Master first
    * and then the others, and checks the replication. Nothing of the settings is written: what the user saved is read
    * by the restart. The full stop is agreed with run (confirm_full_restart).
    */

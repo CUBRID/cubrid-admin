@@ -285,12 +285,19 @@ export const unfinishedFromHeld = (held, records) => {
 };
 
 /**
+ * The nodes of a job ({ host, role, ... }): a node add's status lists them; a restart's are in its plan
+ * (full_restart.nodes).
+ */
+export const jobNodesOf = (job) => (Array.isArray(job?.nodes) ? rowsOf(job.nodes) : rowsOf(job?.plan?.full_restart?.nodes));
+
+/**
  * The other nodes of a job (not the host it ran from), which may keep its HA group lock line after it was let go by
  * force on its host: its status's nodes and the nodes of its record (their address when one was given).
  */
 export const otherJobNodes = (job, recordNodes) => {
   const out = new Map();
-  for (const n of rowsOf(job?.nodes)) if (typeof n.host === 'string' && n.host && !n.local) out.set(n.host, { node: n.host });
+  const local = job?.plan?.local?.host;
+  for (const n of jobNodesOf(job)) if (typeof n.host === 'string' && n.host && !n.local && n.host !== local) out.set(n.host, { node: n.host });
   for (const n of [...(recordNodes?.newNodes ?? []), ...(recordNodes?.existingNodes ?? [])]) {
     if (n && typeof n.host === 'string' && n.host) out.set(n.host, { node: n.host, ...(n.ip ? { ip: n.ip } : {}) });
   }
