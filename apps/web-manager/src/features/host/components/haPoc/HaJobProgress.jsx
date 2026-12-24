@@ -122,6 +122,8 @@ export default function HaJobProgress({
     setForcing(true);
     const lines = lockLines ?? [];
     try {
+      // CMS's answer is the result: lock_removed false only says this host's lock file had no line of the job left
+      // (the job is marked as not holding the lock either way).
       const res = await hostApi.haAddNodesForceUnlock(hostUid, job.uuid);
       if (tookAnswer(res)) return;
       const lineResults = await Promise.all(lines.map(async ({ node, hostUid: uid }) => {
@@ -143,8 +145,6 @@ export default function HaJobProgress({
         // answer's previous state and now.
         force_unlocked_from: res?.previous_status || prev.job_status,
         force_unlocked_at: Math.floor(Date.now() / 1000),
-        // CMS could not remove this host's lock line of the job: said so, with its answer.
-        forceUnlockNotRemoved: res?.lock_removed === false ? `lock_removed=false, group_lock_removed=${String(res?.group_lock_removed)}` : null,
         forceUnlockLines: lineResults,
         requestError: null,
       }));
@@ -387,9 +387,6 @@ export default function HaJobProgress({
         </div>
       )}
       {forceAsk && <ForceUnlockModal L={L} lines={lockLines} onCancel={() => setForceAsk(false)} onConfirm={forceUnlock} />}
-      {job.job_status === 'force_unlocked' && job.forceUnlockNotRemoved && (
-        <span className="text-13 text-rose-600 dark:text-rose-300" data-testid="ha-job-force-unlock-failed">{L.forceUnlockFailed(job.forceUnlockNotRemoved)}</span>
-      )}
       {job.job_status === 'force_unlocked' && Array.isArray(job.forceUnlockLines) && job.forceUnlockLines.length > 0 && (
         <div className="flex flex-col gap-1 text-13" data-testid="ha-job-force-unlock-lines">
           <Typography variant="label">{L.forceUnlockLinesResultTitle}</Typography>
@@ -400,7 +397,7 @@ export default function HaJobProgress({
           ))}
         </div>
       )}
-      {job.job_status === 'force_unlocked' && !job.forceUnlockNotRemoved && (
+      {job.job_status === 'force_unlocked' && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-force-unlocked">{L.forceUnlockedNote(job.force_unlocked_from, Number(job.force_unlocked_at) > 0 ? new Date(Number(job.force_unlocked_at) * 1000).toLocaleString() : '')}</span>
       )}
       {warnings.length > 0 && (
@@ -493,10 +490,10 @@ export default function HaJobProgress({
           {L.stepOf(job.step_no, job.step_count)}, {promoting && isPromoteStep(current) ? `${L.promoteGroup} · ` : ''}{currentTitle}{where ? ` (${where})` : ''}
         </span>
       ) : null}
-      {/* What a running job waits for, with no time limit (CMS waiting_for, waiting_sec): its way out is Cancel. */}
+      {/* What a running job waits for, with no time limit (CMS waiting_for, waiting_node, waiting_sec): its way out is Cancel. */}
       {live && L.waitingFor[job.waiting_for] && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-waiting">
-          {L.waitingFor[job.waiting_for](Math.floor((Number(job.waiting_sec) || 0) / 60))}
+          {L.waitingFor[job.waiting_for](Math.floor((Number(job.waiting_sec) || 0) / 60), job.waiting_node || '-')}
         </span>
       )}
       {phases.length > 0 && (

@@ -20,6 +20,8 @@ export const STATE_STYLE = {
   abandoned: 'text-amber-600',
   gone: 'text-slate-500',
   force_unlocked: 'text-amber-600',
+  // An undo cancelled on request: what is left waits for the next undo.
+  rollback_cancelled: 'text-amber-600',
 };
 
 // How a job ends (ha_task status job_status): done, or failed / cancelled and undone (or not
@@ -69,11 +71,11 @@ export const NO_LEFTOVERS = { lockNodes: [], markNodes: [], backups: [], listene
 /**
  * An undo cancelled on request (CMS ha_task takes a cancel during a rollback): the step and node it stopped at, the
  * cleanup it left undone and the processes that were starting when it stopped (they may still run). null for any
- * other job. The CMS state and field names are not settled yet: they are read only here, so matching them is one
- * change. Lists are "; " separated.
+ * other job. CMS: job_status rollback_cancelled (an automatic undo also auto_rollback_result rollback_cancelled),
+ * rollback_stopped_step, rollback_stopped_node, rollback_remaining, rollback_left_starting. Lists are "; " separated.
  */
 export const rollbackCancelInfo = (job) => {
-  if (!(job?.job_status === 'rollback_cancelled' || (job?.rollback_cancelled === 'yes'))) return null;
+  if (!(job?.job_status === 'rollback_cancelled' || job?.auto_rollback_result === 'rollback_cancelled')) return null;
   return {
     step: job.rollback_stopped_step ?? job.step ?? '',
     node: job.rollback_stopped_node ?? job.step_node ?? '',
@@ -241,7 +243,7 @@ export function fullRestartPhases(steps) {
  * screen does not know never keeps the lock.
  */
 /** CMS's auto_rollback_result as the screen names it (undone labels). */
-const AUTO_ROLLBACK_RESULTS = { rolled_back: 'yes', rollback_failed: 'failed', rollback_blocked: 'blocked', not_run: 'notRun' };
+const AUTO_ROLLBACK_RESULTS = { rolled_back: 'yes', rollback_failed: 'failed', rollback_blocked: 'blocked', rollback_cancelled: 'cancelled', not_run: 'notRun' };
 
 /**
  * What a run's automatic undo did, from its status, or null: while it runs, for an undo asked afterwards
