@@ -32,8 +32,8 @@ export default function Header({ theme, toggleTheme }) {
   const { user, isAuthenticated, loading: authLoading, error: authError } = useSelector((state) => state.auth, shallowEqual);
   const toast = useContext(ToastContext);
   const { open: openUserAdministration, confirmDialog: userAdministrationConfirm } = useOpenUserAdministration();
-  // Off while an HA node add runs: leaving the dashboard would drop its wizard.
-  const haRunning = useSelector((state) => Boolean(state.haAddNodes?.running));
+  // Off while an HA job (node add, group restart) runs: leaving the dashboard would drop its window.
+  const haRunning = useSelector((state) => Boolean(state.haAddNodes?.running || state.haRestart?.running));
   // Every administrator hears of new sign-ups: a count on the button, and a
   // note when one arrives while they work.
   const pendingApprovals = usePendingApprovals(!desktopApp && user?.isAdmin === true, (added) =>

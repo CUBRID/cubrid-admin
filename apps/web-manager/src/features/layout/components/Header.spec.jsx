@@ -53,9 +53,9 @@ afterEach(async () => {
 });
 
 let actions = [];
-const render = (user = { id: 'admin1' }, dirtyTabs = [], haRunning = false) => act(async () => {
+const render = (user = { id: 'admin1' }, dirtyTabs = [], haRunning = false, haRestartRunning = null) => act(async () => {
   actions = [];
-  const state = { auth: { user, isAuthenticated: true }, user: { preferences: { uiLocale: 'en' } }, layout: { dirtyTabs }, haAddNodes: { running: haRunning } };
+  const state = { auth: { user, isAuthenticated: true }, user: { preferences: { uiLocale: 'en' } }, layout: { dirtyTabs }, haAddNodes: { running: haRunning }, haRestart: { running: haRestartRunning } };
   const store = configureStore({ reducer: (s = state, action) => { actions.push(action); return s; } });
   root.render(
     <Provider store={store}>
@@ -120,6 +120,12 @@ describe('Header account control', () => {
     expect(accountsButton().title).toBe(CM.haAddSlave.runLocked);
     await act(async () => accountsButton().click());
     expect(container.querySelector('[data-testid="admin-page"]')).toBeNull();
+  });
+
+  it('turns the User Administration button off while an HA group restart runs', async () => {
+    await render({ id: 'root', isAdmin: true }, [], false, { hostUid: 'h1', uuid: 'a1' });
+    expect(accountsButton().disabled).toBe(true);
+    expect(accountsButton().title).toBe(CM.haAddSlave.runLocked);
   });
 
   it('asks before leaving unsaved edits for User Administration', async () => {
