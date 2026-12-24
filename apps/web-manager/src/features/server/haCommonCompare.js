@@ -2,11 +2,22 @@ import { HA_COMMON_KEYS } from '@api-interfaces';
 import { confValues } from '../host/components/haRestart/confChangedKeys';
 import { findHostMatchingHaPeer, hostMatchesHaPeer } from '../host/haPeerUtils';
 
-/** The common keys (HA_COMMON_KEYS) whose value in `other` differs from `own` (cubrid_ha.conf texts). */
+// The sections of cubrid_ha.conf besides [common] the engine reads: [standalone] and [%host|user]. A common key set
+// in one of them may be read with another value on some node.
+const overrides = (values, key) => [...values.keys()].some((entry) => {
+  const m = /^\[(.+)\] (.+)$/.exec(entry);
+  const section = m?.[1].trim().toLowerCase();
+  return m?.[2] === key && (section === 'standalone' || section.startsWith('%'));
+});
+
+/**
+ * The common keys (HA_COMMON_KEYS) whose value in `other` differs from `own` (cubrid_ha.conf texts), or that either
+ * file also sets in [standalone] or a [%host|user] section: those are not called the same.
+ */
 export function commonKeysDiffering(own, other) {
   const a = confValues(own);
   const b = confValues(other);
-  return HA_COMMON_KEYS.filter((key) => a.get(key) !== b.get(key));
+  return HA_COMMON_KEYS.filter((key) => a.get(key) !== b.get(key) || overrides(a, key) || overrides(b, key));
 }
 
 /** The nodes of a heartbeat list answer (hanodelist blocks), and the name of the node that answered. */
