@@ -60,6 +60,12 @@ describe('serverErrorText', () => {
     expect(serverErrorText(body('/errors/cms/request_failed', {}, 'Volume path not found <end>'), EN)).toBe('Volume path not found');
     expect(serverErrorText({}, EN)).toBe(EN.requestFailedMsg);
   });
+
+  it('turns each <end> CMS puts between the lines of its text into a space', () => {
+    const note = 'LOG FATAL ERROR: logpb_restore<end>Please consult error_log file<end>Restoredb cancelled or an error occurred.<end>';
+    expect(serverErrorText(body('/errors/cms/request_failed', {}, note), EN))
+      .toBe('LOG FATAL ERROR: logpb_restore Please consult error_log file Restoredb cancelled or an error occurred.');
+  });
 });
 
 describe('requestErrorText', () => {
