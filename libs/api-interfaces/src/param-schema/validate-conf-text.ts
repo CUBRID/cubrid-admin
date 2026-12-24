@@ -421,3 +421,28 @@ export function formatConfTextProblem({ lineNo, message }: ConfTextProblem): str
 }
 
 export const isBlockingConfTextProblem = (problem: ConfTextProblem) => problem.severity !== 'warning';
+
+// What makes the engine drop the whole file (src/base/ini_parser.c: ini_parser_load returns NULL on a line
+// longer than its buffer or a line ini_parse_line cannot read), and in cubrid_broker.conf what makes the broker
+// load fail (src/broker/broker_config.c: no [broker] section or MASTER_SHM_ID, a broker without BROKER_PORT or
+// APPL_SERVER_SHM_ID, each read as 0) or `cubrid broker start` refuse (a port or shared memory id used twice, or
+// a broker's id equal to MASTER_SHM_ID).
+const UNREADABLE_CODES = new Set([
+  'SYNTAX_NOT_KEY_VALUE', 'SYNTAX_LINE_TOO_LONG', 'MISSING_COMMON_SECTION', 'REQUIRED',
+  'BROKER_PORT_DUPLICATE', 'SHM_ID_DUPLICATE', 'SHM_ID_SAME_AS_MASTER',
+]);
+// A value of these keys that is empty, not a number or 0 reads as 0 (ini_getint / ini_gethex: parse_int sets 0
+// and keeps it when the text does not parse), the same as the key missing. `cubrid broker start` also refuses
+// one below 1, or a port above 65535 (broker_config.c, the admin checks after the load).
+// cm.conf's cm_port: CMS binds whatever atoi() gives (cm_config.cpp uReadSystemConfig), so a bad one leaves CMS,
+// and this web manager's connection to the host, without its port; it could not be fixed from here then.
+const REQUIRED_VALUE_KEYS = new Set(['MASTER_SHM_ID', 'BROKER_PORT', 'APPL_SERVER_SHM_ID', 'CM_PORT']);
+const REQUIRED_VALUE_CODES = new Set(['EMPTY_READS_AS_ZERO', 'NOT_INT32', 'NOT_HEX_INT32', 'MIN', 'MAX']);
+
+/**
+ * A problem the engine cannot read the file past: a save with one is refused. Every other problem (a key the
+ * catalog does not know, a value the rules do not accept) may still be right for the host's engine, so it is only
+ * a warning.
+ */
+export const isUnreadableConfTextProblem = (problem: ConfTextProblem) => UNREADABLE_CODES.has(problem.code)
+  || (REQUIRED_VALUE_CODES.has(problem.code ?? '') && REQUIRED_VALUE_KEYS.has(String(problem.key ?? '').toUpperCase()));

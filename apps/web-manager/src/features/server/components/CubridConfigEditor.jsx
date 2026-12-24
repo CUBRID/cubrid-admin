@@ -11,7 +11,7 @@ import { PageToolbar } from '../../../components/ds/layout/PageToolbar';
 import { openHaNodeRestart, openHaRestart } from '../../host/haRestartSlice';
 import { useCM } from '../../../constants/useCM';
 import { createSingleFlight } from '../../../infrastructure/utils/singleFlight';
-import { confSaveProblems, confSaveWarnings, isConfChangedSinceLoaded, isConfSaveAdminRequired } from '../confSaveProblems';
+import { confSaveProblems, confSaveUnverified, confSaveWarnings, isConfChangedSinceLoaded, isConfSaveAdminRequired } from '../confSaveProblems';
 import { confFileName } from '../confFileName';
 import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 import EditorLoadBoundary from '../../../components/domain/EditorLoadBoundary';
@@ -196,7 +196,11 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       void compareWithPeers(content);
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));
-      dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confFileName(confname)), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
+      const message = CM.configUpdatedMsg(confFileName(confname));
+      dispatch(showStatusModal({
+        type: 'success', title: CM.configSaved, message: confSaveUnverified(result) ? `${message} ${CM.confSavedUnverifiedMsg}` : message,
+        ...(warnings.length > 0 ? { guidance: warnings } : {}),
+      }));
     } catch (err) {
       if (isConfChangedSinceLoaded(err)) {
         setSaving(false);

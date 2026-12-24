@@ -126,3 +126,91 @@ it('keeps a path the user typed when the default folder arrives later', async ()
   expect(pathOf('create-database-generic-path-input')).toBe('/custom/newdb');
   expect(pathOf('create-database-log-path-input')).toBe('/db/newdb');
 });
+
+it('lets an extra volume be Temp as well as Permanent, and names it for its type', async () => {
+  await render([]);
+  await typeName('newdb');
+  await act(async () => next().click());
+  const addBtn = [...document.body.querySelectorAll('button')].find((b) => b.textContent.trim().endsWith('Add Volume'));
+  await act(async () => addBtn.click());
+  const choice = (value) => document.body.querySelector(`[data-testid="create-database-extra-volume-type-0-${value}"]`);
+  const name = () => document.body.querySelector('[data-testid="create-database-extra-volume-size-0"]').closest('div.grid').querySelector('input').value;
+  expect(choice('data').getAttribute('aria-checked')).toBe('true');
+  expect(choice('temp').getAttribute('aria-checked')).toBe('false');
+  expect(name()).toBe('newdb_data_001');
+
+  await act(async () => choice('temp').click());
+  expect(choice('temp').getAttribute('aria-checked')).toBe('true');
+  expect(choice('data').getAttribute('aria-checked')).toBe('false');
+  expect(name()).toBe('newdb_temp_001');
+});
+
+it('keeps a volume name the user typed when the volumes are numbered again', async () => {
+  await render([]);
+  await typeName('newdb');
+  await act(async () => next().click());
+  const addBtn = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent.trim().endsWith('Add Volume'));
+  await act(async () => addBtn().click());
+  await act(async () => addBtn().click());
+  const nameInput = (i) => document.body.querySelector(`[data-testid="create-database-extra-volume-size-${i}"]`).closest('div.grid').querySelector('input');
+  const typeVolumeName = (i, value) => act(async () => {
+    const input = nameInput(i);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const choice = (i, value) => document.body.querySelector(`[data-testid="create-database-extra-volume-type-${i}-${value}"]`);
+
+  await typeVolumeName(0, 'archive');
+  await act(async () => choice(1, 'temp').click());
+  expect(nameInput(0).value).toBe('archive');
+  expect(nameInput(1).value).toBe('newdb_temp_001');
+
+  await act(async () => addBtn().click());
+  expect(nameInput(0).value).toBe('archive');
+  expect(nameInput(2).value).toBe('newdb_data_002');
+
+  // Emptied, the name is automatic again.
+  await typeVolumeName(0, '');
+  await act(async () => choice(1, 'data').click());
+  expect(nameInput(0).value).toBe('newdb_data_001');
+});
+
+const volumeHelpers = () => {
+  const addBtn = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent.trim().endsWith('Add Volume'));
+  const nameInput = (i) => document.body.querySelector(`[data-testid="create-database-extra-volume-size-${i}"]`).closest('div.grid').querySelector('input');
+  const typeVolumeName = (i, value) => act(async () => {
+    const input = nameInput(i);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  return { addBtn, nameInput, typeVolumeName };
+};
+
+it('gives a new volume a number no typed name has, so two volumes never share a name', async () => {
+  await render([]);
+  await typeName('newdb');
+  await act(async () => next().click());
+  const { addBtn, nameInput, typeVolumeName } = volumeHelpers();
+  await act(async () => addBtn().click());
+  await act(async () => addBtn().click());
+  await typeVolumeName(1, 'newdb_data_003');
+
+  await act(async () => addBtn().click());
+  expect(nameInput(0).value).toBe('newdb_data_001');
+  expect(nameInput(1).value).toBe('newdb_data_003');
+  expect(nameInput(2).value).toBe('newdb_data_004');
+});
+
+it('names a volume whose name was emptied before the volume step is left', async () => {
+  await render([]);
+  await typeName('newdb');
+  await act(async () => next().click());
+  const { addBtn, nameInput, typeVolumeName } = volumeHelpers();
+  await act(async () => addBtn().click());
+  await typeVolumeName(0, '');
+  expect(nameInput(0).value).toBe('');
+
+  await act(async () => next().click());
+  await act(async () => container.querySelector('[data-testid="create-database-back-btn"]').click());
+  expect(nameInput(0).value).toBe('newdb_data_001');
+});

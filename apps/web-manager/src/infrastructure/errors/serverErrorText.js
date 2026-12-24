@@ -9,8 +9,9 @@ import { getCM, getStoredLocale } from '../../constants/useCM';
 // CMS's own text is kept and shown after the sentence; with no table entry it
 // follows a general one.
 
-// CMS ends some of its messages with a literal "<end>".
-const cleanNote = (note) => String(note).replace(/\s*<end>\s*$/i, '').trim();
+// CMS ends each line of some of its messages with a literal "<end>" and sends
+// them as one: each becomes a space.
+export const cleanNote = (note) => String(note).replace(/\s*<end>\s*/gi, ' ').trim();
 
 // CMS's own text in the UI language: by its exact wording, then by a
 // pattern for text with names or paths in it; otherwise as CMS sent it.
