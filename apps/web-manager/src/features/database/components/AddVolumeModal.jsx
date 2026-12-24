@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { freeSpaceText } from '../volumePages';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { closeAddVolumeModal, fetchDatabaseSpaceInfo, volumesChanged } from '../databaseSlice';
 import { databaseJobApi } from '../databaseJobApi';
@@ -38,13 +39,13 @@ const PURPOSE_OPTIONS = [
 ];
 
 const SIZE_PRESETS = [
-  { label: '128 MiB', mb: 128 },
-  { label: '256 MiB', mb: 256 },
-  { label: '512 MiB', mb: 512 },
-  { label: '1 GiB', mb: 1024 },
-  { label: '4 GiB', mb: 4096 },
-  { label: '10 GiB', mb: 10240 },
-  { label: '20 GiB', mb: 20480 },
+  { label: '128 M', mb: 128 },
+  { label: '256 M', mb: 256 },
+  { label: '512 M', mb: 512 },
+  { label: '1 G', mb: 1024 },
+  { label: '4 G', mb: 4096 },
+  { label: '10 G', mb: 10240 },
+  { label: '20 G', mb: 20480 },
 ];
 
 export default function AddVolumeModal() {
@@ -71,15 +72,15 @@ export default function AddVolumeModal() {
   const [purpose, setPurpose] = useState('data');
   const [path, setPath] = useState('');
   const [sizeMB, setSizeMB] = useState(512);
-  const [sizeUnit, setSizeUnit] = useState('MiB');
+  const [sizeUnit, setSizeUnit] = useState('M');
   const [fetchingStatus, setFetchingStatus] = useState(false);
 
   // Custom-capacity input displays/accepts whichever unit is selected, but
   // sizeMB itself (used for numberOfPages/payload/presets) always stays in MiB.
-  const displaySize = sizeUnit === 'GiB' ? parseFloat((sizeMB / 1024).toFixed(3)) : sizeMB;
+  const displaySize = sizeUnit === 'G' ? parseFloat((sizeMB / 1024).toFixed(3)) : sizeMB;
   const handleDisplaySizeChange = (value) => {
     const parsed = parseFloat(value) || 0;
-    setSizeMB(sizeUnit === 'GiB' ? parsed * 1024 : parsed);
+    setSizeMB(sizeUnit === 'G' ? parsed * 1024 : parsed);
   };
 
   const numberOfPages = Math.floor(sizeMB * 1024 / 16);
@@ -229,7 +230,7 @@ export default function AddVolumeModal() {
             <Typography title={selectedDatabase} variant="p" className="text-14 font-medium text-slate-700 dark:text-slate-200 font-mono truncate">{selectedDatabase}</Typography>
           </div>
           <Typography variant="p" className="text-14 font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-            {fetchingStatus ? CM.calculating : `${CM.availableSpace}: ${volStatus.freespace || '—'}`}
+            {fetchingStatus ? CM.calculating : `${CM.availableSpace}: ${freeSpaceText(volStatus.freespace)}`}
           </Typography>
         </div>
 
@@ -303,7 +304,7 @@ export default function AddVolumeModal() {
               suffix={
                 <button
                   type="button"
-                  onClick={() => setSizeUnit((u) => (u === 'MiB' ? 'GiB' : 'MiB'))}
+                  onClick={() => setSizeUnit((u) => (u === 'M' ? 'G' : 'M'))}
                   className="text-12 font-medium text-slate-400 dark:text-slate-500 hover:text-amber-500 tracking-widest bg-slate-100 dark:bg-white/5 hover:bg-amber-500/10 px-2 py-0.5 rounded-md border border-slate-200/50 dark:border-white/5 hover:border-amber-500/30 transition-all cursor-pointer"
                   title={CM.switchUnit}
                 >

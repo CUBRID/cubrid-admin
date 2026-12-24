@@ -137,7 +137,7 @@ export class LogService extends BaseService {
     const total = Number(response.total);
     if (total > maxLines || Buffer.byteLength(JSON.stringify(response), 'utf8') > maxBytes) {
       throw new PayloadTooLargeException({
-        message: `Log exceeds the analysis limit (${maxLines.toLocaleString('en-US')} lines or ${maxMiB} MiB). Select a smaller archived log.`,
+        message: `Log exceeds the analysis limit (${maxLines.toLocaleString('en-US')} lines or ${maxMiB} M). Select a smaller archived log.`,
         code: 'LOG_TOO_LARGE',
         maxLines,
         maxBytes,

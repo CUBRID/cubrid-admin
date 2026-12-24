@@ -8,7 +8,7 @@
 // once per CAS and swap is included. Then "host" is 0 and the CAS part is
 // drawn up to the used memory, so the three parts still add up to 100%.
 
-const UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+const UNITS = ['B', 'K', 'M', 'G', 'T', 'P'];
 
 /** Bytes with a binary unit and one decimal: "512.0 MiB". */
 export function formatBytes1(bytes) {

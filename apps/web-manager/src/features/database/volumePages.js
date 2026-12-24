@@ -35,3 +35,6 @@ export function pagesToSize(pages, pageSize) {
   if (count === null || !Number.isFinite(size) || size <= 0) return '-';
   return formatSize(count * size, 1);
 }
+
+/** CMS's free space of a database folder's disk (getaddvolstatus freespace, in M: statvfs divided by 1024 twice) with its unit. */
+export const freeSpaceText = (mb) => (Number.isFinite(Number(mb)) && String(mb).trim() !== '' ? formatSize(Number(mb) * 1024 * 1024, 1) : '—');
