@@ -19,7 +19,7 @@ export function getCmsJobTypeLabel(type, CM) {
 }
 
 const GUIDANCE_KEYS = {
-  unload: 'unloadDbGuidance',
+  // unload: none. Its failure shows CMS's own message only, as the unload dialog does.
   load: 'loadDbGuidance',
   create: 'createDbGuidance',
   optimize: 'optimizeDbGuidance',
