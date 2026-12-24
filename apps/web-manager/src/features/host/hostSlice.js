@@ -381,13 +381,25 @@ export const loadHosts = createAsyncThunk(
 // only — NOT to the background-polling broker/db list refreshes
 // (MonitoringProvider etc.), which would otherwise re-resolve the schema
 // on every poll tick for no reason.
+// It also re-reads each logged-in host's databases (start-info) as a
+// foreground read, the kind that moves the resource tree: the background
+// polls never do, so the tree's running state would otherwise stay as it
+// was at the last explicit read. Its brokers the same way, for the broker
+// tree. A host whose read fails keeps the lists it last gave
+// (keepListsOnFailure) rather than an empty tree. The reads start together:
+// none uses another's answer, so a host that does not answer its HA read
+// does not hold back the others' trees.
 export const refreshServerList = createAsyncThunk(
   'host/refreshServerList',
   async (_, { dispatch, getState }) => {
     await dispatch(fetchHosts());
     const { authorizedHosts } = getState().host;
-    await Promise.all(authorizedHosts.map((hostUid) => dispatch(refreshHaInfo(hostUid))));
-    await Promise.all(authorizedHosts.map((hostUid) => dispatch(fetchHostEnv(hostUid))));
+    await Promise.all(authorizedHosts.flatMap((hostUid) => [
+      dispatch(refreshHaInfo(hostUid)),
+      dispatch(fetchHostEnv(hostUid)),
+      dispatch(fetchDatabaseStartInfo({ hostUid, keepListsOnFailure: true })),
+      dispatch(fetchBrokerList({ hostUid, keepListsOnFailure: true })),
+    ]));
     return true;
   }
 );
