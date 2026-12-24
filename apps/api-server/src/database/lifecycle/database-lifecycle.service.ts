@@ -29,6 +29,7 @@ import { BaseCmsResponse } from '@type';
 import { DatabaseInfoService, HaNodeState } from '../info/database-info.service';
 import { DatabaseUserService } from '../user/database-user.service';
 import { DatabaseConfigService } from '../config/database-config.service';
+import { CmsAccountPermissionService } from '../../cms-user/cms-account-permission.service';
 import { CMS_CONFNAME_CUBRID } from '@database/database.constants';
 import {
   CreateDatabaseCmsRequest,
@@ -209,9 +210,21 @@ export class DatabaseLifecycleService extends BaseService {
     private readonly databaseInfoService: DatabaseInfoService,
     private readonly haService: HaService,
     private readonly brokerService: BrokerService,
-    private readonly cmsJobLockService: CmsJobLockService
+    private readonly cmsJobLockService: CmsJobLockService,
+    private readonly cmsAccountPermissionService: CmsAccountPermissionService
   ) {
     super(hostService, cmsClient);
+  }
+
+  /**
+   * The gate every database start and stop goes through, before anything is
+   * sent to CMS: the host's CMS account may start and stop `dbname`
+   * (CmsAccountPermissionService), and the database is logged in to
+   * (ensureDbLogin).
+   */
+  private async gateStartStop(userId: string, hostUid: string, dbname: string): Promise<void> {
+    await this.cmsAccountPermissionService.assertDatabaseStartStop(userId, hostUid, dbname);
+    await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
   }
 
   /**
@@ -272,7 +285,7 @@ export class DatabaseLifecycleService extends BaseService {
     // authentication gate rather than an as-needed one. Reused by
     // startDatabase, restartDatabase, and the bulk and service paths alike
     // (runNonHaAction), so this one call site covers them together.
-    await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
+    await this.gateStartStop(userId, hostUid, dbname);
 
     const sendStart = () =>
       this.executeAsyncCmsJobRequest<StartDatabaseCmsRequest & { task: 'startdb' }, BaseCmsResponse>(
@@ -302,7 +315,7 @@ export class DatabaseLifecycleService extends BaseService {
   ): Promise<BaseCmsResponse> {
     // See startNonHaDatabase's comment — same standing policy, covers
     // stopDatabase, restartDatabase, and runNonHaAction together.
-    await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
+    await this.gateStartStop(userId, hostUid, dbname);
 
     return this.executeAsyncCmsJobRequest<StopDatabaseCmsRequest & { task: 'stopdb' }, BaseCmsResponse>(
       userId,
@@ -346,7 +359,7 @@ export class DatabaseLifecycleService extends BaseService {
       // Same standing policy as startNonHaDatabase — ha_start needs no
       // dbmtuserlogin of its own, but every database action goes through
       // this gate regardless.
-      await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
+      await this.gateStartStop(userId, hostUid, dbname);
       // `heartbeat start <db>` on a running database can stop it again (its
       // start check stops the database when a log process it spawns exits),
       // so a stale screen asking to start a running HA database is a no-op.
@@ -400,7 +413,7 @@ export class DatabaseLifecycleService extends BaseService {
       // Same standing policy as stopNonHaDatabase — ha_stop needs no
       // dbmtuserlogin of its own, but every database action goes through
       // this gate regardless.
-      await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
+      await this.gateStartStop(userId, hostUid, dbname);
       await this.haService.haStop(userId, hostUid, dbname);
     } else {
       try {
@@ -503,7 +516,7 @@ export class DatabaseLifecycleService extends BaseService {
     const useHa = await this.databaseInfoService.effectiveHaDbForDbname(userId, hostUid, dbname);
 
     if (useHa) {
-      await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
+      await this.gateStartStop(userId, hostUid, dbname);
       await this.haService.haStop(userId, hostUid, dbname);
       await this.haService.haStart(userId, hostUid, dbname);
     } else {
@@ -526,9 +539,8 @@ export class DatabaseLifecycleService extends BaseService {
    * database again if its start check fails. If the running list can't be
    * read, nothing is sent and every HA database is reported failed.
    *
-   * Each database goes through the same DB-login gate as a single start or
-   * stop (ensureDbLogin); whether a CMS account may do this at all is left
-   * to the CMS user permission rework.
+   * Each database goes through the same gate as a single start or stop
+   * (gateStartStop: the CMS account's permission, then the DB login).
    */
   private async runHaBulkAction(
     userId: string,
@@ -551,7 +563,7 @@ export class DatabaseLifecycleService extends BaseService {
 
     const targets = haDbNames.filter((dbname) => (action === 'start' ? !running.has(dbname) : running.has(dbname)));
     const results = await mapWithConcurrency(targets, 1, async (dbname) => {
-      await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
+      await this.gateStartStop(userId, hostUid, dbname);
       if (action === 'start') {
         await this.haService.haStart(userId, hostUid, dbname);
       } else {
@@ -934,6 +946,21 @@ export class DatabaseLifecycleService extends BaseService {
   }
 
   /**
+   * The CMS account's permissions for a whole-service start/stop/restart,
+   * checked once before anything runs, so a refused one stops no broker:
+   * broker control, and on an HA node the node-wide ha_start/ha_stop
+   * (assertHaNodeStartStop), which the engine applies to every HA database
+   * without a per-database check. The non-HA databases are still checked one
+   * by one (gateStartStop) and reported as failures.
+   */
+  private async assertServiceControl(userId: string, hostUid: string): Promise<void> {
+    await this.cmsAccountPermissionService.assertBrokerControl(userId, hostUid);
+    await this.cmsAccountPermissionService.assertHaNodeStartStop(userId, hostUid, () =>
+      this.databaseInfoService.getHaNodeState(userId, hostUid)
+    );
+  }
+
+  /**
    * Start the whole service on a host in one call: brokers, then databases —
    * matching `cubrid service start`. Reads cubridconf's `[service]` section
    * to decide whether server autostart is enabled (`service=...,server,...`)
@@ -959,7 +986,8 @@ export class DatabaseLifecycleService extends BaseService {
     // Checked once, up front — brokers start before databases below, and a
     // job-in-progress error surfacing only at the database step would mean
     // brokers already started for a service-start we should have blocked
-    // outright.
+    // outright. The same goes for the CMS account's permissions.
+    await this.assertServiceControl(userId, hostUid);
     await this.assertNoActiveJob(userId, hostUid);
     const { failed, skipped } = await this.startWholeServiceSteps(userId, hostUid, (autoStart) =>
       this.startServiceDatabases(userId, hostUid, autoStart)
@@ -1035,6 +1063,7 @@ export class DatabaseLifecycleService extends BaseService {
     // See startWholeService's matching comment — checked once, up front, so
     // a job-in-progress block can't happen only after brokers already
     // stopped.
+    await this.assertServiceControl(userId, hostUid);
     await this.assertNoActiveJob(userId, hostUid);
     return this.stopWholeServiceSteps(userId, hostUid, (dbnames) =>
       this.stopServiceDatabases(userId, hostUid, dbnames)
@@ -1121,6 +1150,7 @@ export class DatabaseLifecycleService extends BaseService {
    */
   @HandleCmsErrors()
   async restartWholeService(userId: string, hostUid: string): Promise<ServiceRestartResult> {
+    await this.assertServiceControl(userId, hostUid);
     await this.assertNoActiveJob(userId, hostUid);
     const [info, haNode] = await Promise.all([
       this.databaseInfoService.startInfo(userId, hostUid),

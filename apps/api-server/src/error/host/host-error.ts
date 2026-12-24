@@ -73,6 +73,15 @@ export class HostError extends AppError {
   }
 
   /**
+   * The host's CMS connection account lacks the permission an action needs.
+   * `permission` is `broker`, `statusMonitor` or `database` (with `dbname`);
+   * `username` is the account.
+   */
+  static CmsPermissionRequired(additionalData?: Record<string, any>, originalError?: Error) {
+    return new HostError('RESOURCE', HostErrorCode.CMS_PERMISSION_REQUIRED, additionalData, originalError);
+  }
+
+  /**
    * Creates an error indicating an internal host-related server error.
    */
   static InternalError(additionalData?: Record<string, any>, originalError?: Error) {

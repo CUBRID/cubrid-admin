@@ -1,3 +1,4 @@
+import { CmsUserModule } from '../cms-user/cms-user.module';
 import { Module } from '@nestjs/common';
 import { DatabaseController } from './database.controller';
 import { DatabaseService } from './database.service';
@@ -55,6 +56,7 @@ import { BrokerModule } from '@broker';
     CmsJobModule,
     CmsJobLockModule,
     BrokerModule,
+    CmsUserModule,
   ],
 })
 export class DatabaseModule {}

@@ -1,4 +1,5 @@
 import { AppError, ResourceMonitoringError, CmsError, HostError } from '@error';
+import { HostErrorCode } from '@error/host/host-error-code';
 
 /**
  * A method decorator that wraps resource monitoring service methods in a try...catch block.
@@ -24,6 +25,11 @@ export function HandleResourceMonitoringErrors() {
 
         // CMS errors: pass through (client uses CMS response note)
         if (err instanceof CmsError) {
+          throw err;
+        }
+
+        // The host's CMS account may not read host status: keep that reason.
+        if (err instanceof HostError && err.code === HostErrorCode.CMS_PERMISSION_REQUIRED) {
           throw err;
         }
 

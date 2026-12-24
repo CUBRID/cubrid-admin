@@ -448,7 +448,8 @@ const Component = function ServiceDashboard() {
         if (row._type === 'group') return <span className="text-slate-300">—</span>;
         const isConnected = authorizedHosts.includes(row.uid);
         const s = isConnected ? summaries[row.uid] : undefined;
-        if (!s) return <span className="text-slate-300">—</span>;
+        // memTotal is null when the CMS account may not read host status.
+        if (!s || s.memTotal == null) return <span className="text-slate-300">—</span>;
         return (
           <div className="min-w-[150px] whitespace-nowrap">
             <span className="text-13 text-slate-700 dark:text-slate-200 font-mono font-semibold whitespace-nowrap">{formatSize(s.memUsed)} / {formatSize(s.memTotal)}</span>

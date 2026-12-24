@@ -60,6 +60,10 @@ export const hostApi = {
   setHostPassword: (hostUid, payload) => {
     return apiClient.put(`/${hostUid}/cms-user/set-password`, payload);
   },
+  // The permissions of the CMS account the host is connected with.
+  getCmsPermissions: (hostUid) => {
+    return apiClient.get(`/${hostUid}/cms-user/permissions`);
+  },
   getCmsUsers: (hostUid) => {
     return apiClient.get(`/${hostUid}/cms-user`);
   },
