@@ -1,7 +1,7 @@
 import { RefreshingOverlay } from '../../../components/ds/feedback/RefreshingOverlay';
 import { isBlankTreeClick } from '../../../components/domain/tree/isBlankTreeClick';
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { useSelector, useDispatch , shallowEqual } from 'react-redux';
+import { useSelector, useDispatch, useStore, shallowEqual } from 'react-redux';
 import {
   setSelectedHost,
   loginHostsBatch,
@@ -184,6 +184,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   const [logTabContextMenu, setLogTabContextMenu] = useState(null);
 
   const dispatch = useDispatch();
+  const store = useStore();
   const { 
     startAction, 
     endError, 
@@ -453,10 +454,10 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   // A batch login that connected the highlighted host selects it, as a click on it would: the Resources panel
   // shows the selected host's trees for a connected host. Read after the batch (the highlight may have moved).
   const selectHighlightedAfterBatch = useCallback((batch) => {
-    const { selectedHostUid: selected, highlightedHostUid: highlighted } = dispatch((_, getState) => getState().host);
+    const { selectedHostUid: selected, highlightedHostUid: highlighted } = store.getState().host;
     const uid = hostToSelectAfterBatch({ selectedHostUid: selected, highlightedHostUid: highlighted, results: batch?.results });
     if (uid) handleHostLogin(uid, { openDashboard: false });
-  }, [dispatch, handleHostLogin]);
+  }, [store, handleHostLogin]);
 
   const pendingLoginAllUids = getUnauthorizedHostUids(hostGroups, authorizedHosts, null);
   const pendingLoginCount = pendingLoginAllUids.length;

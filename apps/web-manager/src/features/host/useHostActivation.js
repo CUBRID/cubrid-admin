@@ -42,7 +42,6 @@ export function useHostActivation() {
   // change alone must not do that.
   const activateHost = useCallback((uid, { openDashboard = true } = {}) => {
     if (!uid) return;
-    if (loginInProgressRef.current) return;
 
     // Read at call time: a caller may hold this from before a login that has just ended (a batch login), and the
     // user may have picked another host since.
@@ -68,6 +67,9 @@ export function useHostActivation() {
       return;
     }
 
+    // One login at a time. A connected host is switched to above even while a login runs: a click on it has
+    // already moved the host list's highlight there.
+    if (loginInProgressRef.current) return;
     loginInProgressRef.current = true;
     dispatch(loginToHostWithSideEffects(uid))
       .unwrap()

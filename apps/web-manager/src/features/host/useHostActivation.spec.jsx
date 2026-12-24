@@ -121,3 +121,25 @@ it('after a login, clears the host shown when the login ended', async () => {
   expect(of('test/resetDb').map((a) => a.payload)).toEqual(['h1']);
   expect(of('test/resetBroker').map((a) => a.payload)).toEqual(['h1']);
 });
+
+it('switches to a connected host while another host is logging in, and selects the logged-in host after it', async () => {
+  let finish;
+  login.result = () => new Promise((resolve) => { finish = resolve; });
+  await render({ selectedHostUid: 'h0', authorizedHosts: ['h0', 'h1'] });
+  await act(async () => activate('h2'));
+  await act(async () => activate('h1', { openDashboard: false }));
+  expect(of('test/select').map((a) => a.payload)).toEqual(['h1']);
+  expect(of('test/resetDb').map((a) => a.payload)).toEqual(['h0']);
+  await act(async () => finish('h2'));
+  expect(of('test/select').map((a) => a.payload)).toEqual(['h1', 'h2']);
+  expect(of('test/resetDb').map((a) => a.payload)).toEqual(['h0', 'h1']);
+});
+
+it('does not start a second login while one is running', async () => {
+  let calls = 0;
+  login.result = () => { calls += 1; return new Promise(() => {}); };
+  await render({ selectedHostUid: 'h0', authorizedHosts: ['h0'] });
+  await act(async () => activate('h2'));
+  await act(async () => activate('h3'));
+  expect(calls).toBe(1);
+});
