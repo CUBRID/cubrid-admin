@@ -39,7 +39,8 @@ export const holdsLock = (state: HaJobState) => {
   return HOLDING.has(status) || state?.lock_held === true;
 };
 
-type Run = { userId: string; hostUid: string; kind: HaJobKind; nodes: string[] };
+// `at`: when the run started (epoch ms); a run older than RECENT_MS is no longer looked at.
+type Run = { userId: string; hostUid: string; kind: HaJobKind; nodes: string[]; at: number };
 const hostsOf = (record: HaJobRecord) => [...(record.newNodes ?? []), ...(record.existingNodes ?? [])].map((n) => n?.host).filter(Boolean);
 
 /**
@@ -71,24 +72,32 @@ export class HaGroupGuard {
   }
 
   started(userId: string, hostUid: string, kind: HaJobKind, uuid: string, nodes: string[]) {
-    this.runs.set(uuid, { userId, hostUid, kind, nodes: nodes.filter(Boolean) });
+    this.runs.set(uuid, { userId, hostUid, kind, nodes: nodes.filter(Boolean), at: Date.now() });
   }
 
   async check(userId: string, hostUid: string, nodeNames: string[], statusOf: HaStatusOf): Promise<HaBusyAnswer | null> {
+    const since = Date.now() - RECENT_MS;
+    // A run this server started is looked at for as long as one kept in the registry: a host that does not answer
+    // must not make every later start wait for it.
+    for (const [uuid, run] of this.runs) {
+      if (run.at < since) this.runs.delete(uuid);
+    }
     const candidates = new Map(this.runs);
-    for (const kept of await this.registry.recent(userId, Date.now() - RECENT_MS).catch(() => [])) {
+    for (const kept of await this.registry.recent(userId, since).catch(() => [])) {
       if (!candidates.has(kept.record.uuid)) {
-        candidates.set(kept.record.uuid, { userId, hostUid: kept.hostUid, kind: kept.kind, nodes: hostsOf(kept.record) });
+        candidates.set(kept.record.uuid, {
+          userId, hostUid: kept.hostUid, kind: kept.kind, nodes: hostsOf(kept.record), at: Date.parse(kept.record.startedAt),
+        });
       }
     }
     const asked = new Set(nodeNames.filter(Boolean));
-    for (const [uuid, run] of candidates) {
-      let state: HaJobState;
-      try {
-        state = await statusOf(run.userId, run.hostUid, uuid, run.kind);
-      } catch {
-        continue;
-      }
+    // Every state asked at once (one slow host does not hold up the others), then looked at in order.
+    const states = await Promise.all([...candidates].map(([uuid, run]) => statusOf(run.userId, run.hostUid, uuid, run.kind)
+      .then((state): { state: HaJobState } => ({ state }), () => null)));
+    for (const [i, [uuid, run]] of [...candidates].entries()) {
+      const answer = states[i];
+      if (!answer) continue;
+      const { state } = answer;
       const status = typeof state?.job_status === 'string' ? state.job_status : '';
       // CMS says itself whether a stopped job keeps the lock (lock_held: changes not undone, the group stopped).
       if (!holdsLock(state)) {

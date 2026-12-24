@@ -67,4 +67,29 @@ describe('HaGroupGuard', () => {
     expect(registry.recent).toHaveBeenCalledWith('u1', 0);
     expect(await guard.hostOf('u1', 'zz')).toBeUndefined();
   });
+
+  it('no longer asks about a run started longer ago than the kept runs are looked at', async () => {
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now - 13 * 60 * 60 * 1000);
+    guard.started('u1', 'hA', 'add-nodes', 'old', []);
+    clock.mockReturnValue(now);
+    const statusOf = jest.fn().mockRejectedValue(new Error('no answer'));
+    expect(await guard.check('u1', 'hA', [], statusOf)).toBeNull();
+    expect(statusOf).not.toHaveBeenCalled();
+    clock.mockRestore();
+  });
+
+  it('asks every job at once, so one host that does not answer does not hold up the others', async () => {
+    guard.started('u1', 'hA', 'add-nodes', 'r1', []);
+    guard.started('u1', 'hB', 'add-nodes', 'r2', []);
+    let answerFirst: (v: unknown) => void = () => undefined;
+    const statusOf = jest.fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve; }))
+      .mockResolvedValueOnce({ job_status: 'running' });
+    const busy = guard.check('u1', 'hB', [], statusOf);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(statusOf).toHaveBeenCalledTimes(2);
+    answerFirst({ job_status: 'success' });
+    expect(await busy).toMatchObject({ lock_owner: { uuid: 'r2' } });
+  });
 });

@@ -63,4 +63,21 @@ describe('HaJobRegistry', () => {
     const found = await reg.recent('u', 0);
     expect(found.map((k) => [k.hostUid, k.kind, k.record.uuid]).sort()).toEqual([['h', 'add-nodes', 'j1'], ['h', 'restart', 'r1']]);
   });
+
+  it('reads a registry file again only when its time or size changed', async () => {
+    const reg = new HaJobRegistry();
+    const now = new Date().toISOString();
+    await reg.add('u', 'h', { ...record('j1'), startedAt: now });
+    const dir = path.join(mockDir, 'ha-poc-jobs');
+    const file = path.join(dir, fs.readdirSync(dir)[0], 'h.json');
+    fs.utimesSync(file, 1000, 1000);
+    expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j1']);
+    // The same size and time: the last read is used.
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('j1', 'k1'));
+    fs.utimesSync(file, 1000, 1000);
+    expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j1']);
+    // Changed: read again.
+    await reg.add('u', 'h', { ...record('j2'), startedAt: now });
+    expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j2', 'k1']);
+  });
 });
