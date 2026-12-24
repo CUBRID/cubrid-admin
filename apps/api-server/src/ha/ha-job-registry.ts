@@ -37,6 +37,10 @@ const KEEP = 20;
  */
 @Injectable()
 export class HaJobRegistry {
+  // Each registry file as last read, by path: read again only when its time or size changed (recent() runs on
+  // every status poll after this server restarted).
+  private readonly read = new Map<string, { mtimeMs: number; size: number; records: unknown }>();
+
   private file(userId: string, hostUid: string): string {
     const user = createHash('sha256').update(userId).digest('hex');
     return path.join(getStoragePath(), 'ha-poc-jobs', user, `${encodeURIComponent(hostUid)}.json`);
@@ -68,15 +72,13 @@ export class HaJobRegistry {
     }
     const found: { hostUid: string; kind: 'add-nodes' | 'restart'; record: HaJobRecord }[] = [];
     // A file of the settings apply runs (removed) is not read: its runs are not of any kind kept now.
-    for (const name of names.filter((n) => n.endsWith('.json') && !n.endsWith('.apply-config.json'))) {
+    const files = names.filter((n) => n.endsWith('.json') && !n.endsWith('.apply-config.json'));
+    const contents = await Promise.all(files.map((name) => this.readRecords(path.join(dir, name))));
+    for (const [i, name] of files.entries()) {
       const restart = name.endsWith('.restart.json');
       const hostUid = decodeURIComponent(name.slice(0, -(restart ? '.restart.json' : '.json').length));
-      let records: unknown;
-      try {
-        records = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8'));
-      } catch {
-        continue;
-      }
+      const records = contents[i];
+      if (records === undefined) continue;
       for (const record of Array.isArray(records) ? records : []) {
         const started = Date.parse(record?.startedAt);
         if (typeof record?.uuid === 'string' && !record.gone && Number.isFinite(started) && started >= sinceMs) {
@@ -85,6 +87,21 @@ export class HaJobRegistry {
       }
     }
     return found;
+  }
+
+  /** A registry file's records (undefined when it cannot be read or parsed), from the last read while unchanged. */
+  private async readRecords(file: string): Promise<unknown> {
+    try {
+      const stat = await fs.stat(file);
+      const last = this.read.get(file);
+      if (last && last.mtimeMs === stat.mtimeMs && last.size === stat.size) return last.records;
+      const records: unknown = JSON.parse(await fs.readFile(file, 'utf8'));
+      this.read.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, records });
+      return records;
+    } catch {
+      this.read.delete(file);
+      return undefined;
+    }
   }
 
   async add(userId: string, hostUid: string, record: HaJobRecord): Promise<void> {
