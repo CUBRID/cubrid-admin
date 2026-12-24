@@ -22,7 +22,8 @@ describe('HaService HA node add POC', () => {
       gone: { dbname: 'gone', id: 'dba', password: 'x', loggedOut: true },
     },
   };
-  const sent = () => cmsClient.postAuthenticated.mock.calls[0][1];
+  // The first ha_task request (a node add reads cubrid_ha.conf before it).
+  const sent = () => cmsClient.postAuthenticated.mock.calls.map((c) => c[1]).find((r) => r.task === 'ha_task');
   const node = (host: string) => ({ host, sshPort: 22, osUser: 'cubrid', osPassword: 'pw', hostKeyFingerprint: `SHA256:${host}` });
   const cmsNode = (host: string) => ({ host, ssh_port: '22', os_user: 'cubrid', os_password: 'pw', hostkey_sha256: `SHA256:${host}` });
 
@@ -66,6 +67,21 @@ describe('HaService HA node add POC', () => {
     expect(sent()).not.toHaveProperty('confirm_master_restart');
     expect(sent()).not.toHaveProperty('db_names');
     expect(res).toMatchObject({ uuid: 'u1', job_status: 'running' });
+  });
+
+  it('sends the group\'s ha_port_id from this host\'s cubrid_ha.conf, and none when it cannot be read', async () => {
+    const reply = (port: string | null) => async (_h: unknown, req: { task: string }) => {
+      if (req.task !== 'getallsysparam') return { status: 'success', note: 'none', task: 'ha_task', uuid: 'u1', job_status: 'running' };
+      if (port === null) return { status: 'failure', note: 'cannot open', task: 'getallsysparam' };
+      return { status: 'success', note: 'none', task: 'getallsysparam', conflist: [{ confname: 'haconf', confdata: ['[common]', `ha_port_id=${port}`] }] };
+    };
+    cmsClient.postAuthenticated.mockImplementation(reply('59911'));
+    await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [] });
+    expect(cmsClient.postAuthenticated.mock.calls[0][1]).toEqual(expect.objectContaining({ task: 'getallsysparam', confname: 'haconf' }));
+    expect(sent()).toMatchObject({ action: 'plan', ha_port_id: '59911' });
+    cmsClient.postAuthenticated.mockClear().mockImplementation(reply(null));
+    await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [] });
+    expect(sent()).not.toHaveProperty('ha_port_id');
   });
 
   it('runs a promotion with the databases picked and the confirmations given, and no database logins', async () => {

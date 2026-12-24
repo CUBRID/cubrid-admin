@@ -23,6 +23,10 @@ import {
   HeartbeatListCmsResponse,
 } from '@type/cms-response';
 import { HeartbeatListClientRequest, HeartbeatListClientResponse } from '@api-interfaces';
+import { CMS_CONFNAME_HACONF } from '@database/database.constants';
+import { GetAllSysParamCmsRequest } from '@type/cms-request/get-all-sys-param-cms-request';
+import { GetAllSysParamCmsResponse } from '@type/cms-response/get-all-sys-param-cms-response';
+import { parseHaPortIdFromHaConf } from '@util';
 
 /**
  * POC (HA node add, HA restart): the one CMS task of HA jobs, on the host the job runs from (the master, or a
@@ -455,6 +459,20 @@ export class HaService extends BaseService {
   }
 
   /**
+   * The group's heartbeat port (`[common]` `ha_port_id` of this host's cubrid_ha.conf), for the job to test between
+   * the nodes and to write on a single server it promotes. Undefined when it cannot be read or is not set: CMS then
+   * takes the engine's default.
+   */
+  private async haPortId(userId: string, hostUid: string): Promise<string | undefined> {
+    try {
+      const res = await this.executeCmsRequest<GetAllSysParamCmsRequest, GetAllSysParamCmsResponse>(userId, hostUid, { task: 'getallsysparam', confname: CMS_CONFNAME_HACONF });
+      return parseHaPortIdFromHaConf(res);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * POC: starts a node add (CMS ha_task, job add_nodes): `plan` checks every node and writes
    * what run would do, changing nothing; `run` adds the new nodes. Returns its
    * uuid; the result comes through status. The restart confirmations go only
@@ -470,8 +488,10 @@ export class HaService extends BaseService {
     const busy = await this.groupGuard.check(userId, hostUid, nodeNames, (u, h, id, kind) => this.jobState(u, h, id, kind));
     if (busy) return busy;
     const accounts = run ? undefined : await this.liveDbAccounts(userId, hostUid, request.checkDbNames);
+    const haPortId = await this.haPortId(userId, hostUid);
     const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest(request.action, {
       job: CMS_JOB['add-nodes'],
+      ha_port_id: haPortId,
       new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
       existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
       db_names: promoting ? request.dbNames.join(',') : undefined,
