@@ -168,16 +168,15 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
     beforeEach(() => postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task))));
     const writes = () => postAuthenticated.mock.calls.filter(([, req]) => req.task === 'setsysparam');
 
-    it('rejects out-of-range / mistyped / unknown cm.conf values with a 400 listing each line', async () => {
+    it('rejects out-of-range / mistyped cm.conf values with a 400 listing each line (an unknown key does not block)', async () => {
       const error = await service
         .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cmconf', ['[cm]', 'cm_port=70000', 'auto_job_timeout=abc', 'cm_prot=8001'], [])
         .catch((e) => e);
       expect(error.additionalData.problems).toEqual([
         { lineNo: 2, key: 'cm_port', code: 'MAX', params: { max: 65535 }, message: expect.stringContaining('≤ 65535') },
         { lineNo: 3, key: 'auto_job_timeout', code: 'NOT_INT32', message: expect.stringContaining('32-bit integer') },
-        { lineNo: 4, key: 'cm_prot', code: 'CM_UNKNOWN_KEY', message: expect.stringContaining('not a cm.conf parameter') },
       ]);
-      expect(error.toProblemDetails().problems).toHaveLength(3);
+      expect(error.toProblemDetails().problems).toHaveLength(2);
       expect(error.toProblemDetails().status).toBe(400);
       expect(writes()).toHaveLength(0);
     });
@@ -186,6 +185,12 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
       await expect(
         service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cmconf', ['MonitorInterval=10', 'HTTPTIMEOUT=60'], [])
       ).resolves.toEqual({ success: true });
+    });
+
+    it('saves a file with a key CMS does not know (CMS ignores it), with a warning', async () => {
+      const result = await service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cmconf', ['cm_port=8001', 'cm_prot=8001'], []);
+      expect(result).toMatchObject({ success: true, warnings: [expect.stringContaining('not a cm.conf parameter')] });
+      expect(writes()).toHaveLength(1);
     });
 
     it('only warns for the develop-only async keys (not in any released engine pin)', async () => {

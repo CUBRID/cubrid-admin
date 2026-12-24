@@ -28,43 +28,46 @@ const DEFAULT_REFS = [
   'origin/release/11.3',
   'origin/release/11.4',
   'v11.4.5',
+  // release/11.4 moved on to 11.4.7: the released 11.4.6 keeps its own exact list.
+  'v11.4.6',
   'origin/develop',
 ];
 
-// Counts verified by hand against these exact commits. They are only enforced while a ref still
+// Counts verified by hand against the first recorded commits (TOOLS-5043); re-recorded on 2026-12-13 for the
+// moved refs (and v11.4.6) from this script's run, where every prm_Def count matched the PARAM_ID enum. They are only enforced while a ref still
 // points at the recorded commit, so a moving branch does not break regeneration.
 // `rawDb` counts every prm_Def entry in the source text; `db` excludes PRM_ID_SINGLE_BYTE_COMPARE,
 // which sits under #if defined (ENABLE_UNUSED_FUNCTION) in both prm_Def and PARAM_ID and is
 // therefore rejected as an unknown key by real builds.
 const BASELINE = {
   'origin/release/11.0': {
-    commit: '85a69e7893b291b102d7b0e1146fa4262bb4b4ca',
-    rawDb: 329,
-    db: 328,
+    commit: '47a0a5448e66ecd7bbddec2d170b92d0119ee650',
+    rawDb: 330,
+    db: 329,
     broker: 79,
   },
   'origin/release/11.1': {
-    commit: 'e0e4f7a84b2ed0aa209d214b1db64ff8ec89ca27',
+    commit: '50973a20cbcd6bc247d2ca29a4c9d4d6a0ccb1aa',
     rawDb: 326,
     db: 325,
     broker: 79,
   },
   'origin/release/11.2': {
-    commit: 'baf1d297defaf78f4a990da671b3f81553478ca1',
+    commit: '67a6a272745f4ba81f460aef86044b8d0f22f3e8',
     rawDb: 336,
     db: 335,
     broker: 84,
   },
   'origin/release/11.3': {
-    commit: 'c5d950822ffeab665d3a7a3b632ca9ab05b1412e',
-    rawDb: 347,
-    db: 346,
+    commit: '00bebcde72d25c067e31824714523d90564a4ccd',
+    rawDb: 348,
+    db: 347,
     broker: 85,
   },
   'origin/release/11.4': {
-    commit: 'fbc06b0bd9ff287665e7c7012a2533ff759b677f',
-    rawDb: 362,
-    db: 361,
+    commit: '1e7b71d8ad387aec6b1d82526375268154765157',
+    rawDb: 363,
+    db: 362,
     broker: 86,
   },
   'v11.4.5': {
@@ -73,16 +76,22 @@ const BASELINE = {
     db: 360,
     broker: 86,
   },
+  'v11.4.6': {
+    commit: '0e7d3c11e62ed8a4d354d0c951412f739e6be9ce',
+    rawDb: 362,
+    db: 361,
+    broker: 86,
+  },
   'origin/develop': {
-    commit: '14b0b1cbd94c26860ea0ed006d8f928a90eec514',
-    rawDb: 398,
-    db: 397,
-    broker: 89,
+    commit: '6ec6ac955c53ef60bc93dac01907b5c3b8285a99',
+    rawDb: 414,
+    db: 413,
+    broker: 90,
   },
 };
 const BASELINE_UNION = {
-  db: 401,
-  broker: 90,
+  db: 418,
+  broker: 91,
   dbKeys: [
     'page_latch_timeout',
     'first_log_pageid',
@@ -133,6 +142,8 @@ const UNDEFINED = new Set([
   'SUPPRESS_STRLEN_WARNING',
   '_ENABLE_SYSTEM_PARAMS_CHECK_',
   '_SYSTEM_PARAMETER_H_',
+  // Only libcubridcs_mc defines it (cs/CMakeLists.txt, develop); cub_server does not.
+  'MULTI_CONN_TO_A_SERVER',
 ]);
 
 // <limits.h> values (LP64 Linux); engine constants come from ENGINE_MACRO_HEADERS instead.
@@ -1159,7 +1170,7 @@ function main() {
   console.log(`union: db=${dbUnion.size} broker=${brokerUnion.size}`);
   const allAtBaseline =
     args.refs.length === DEFAULT_REFS.length &&
-    args.refs.every((r, i) => r === DEFAULT_REFS[i] && BASELINE[r].commit === versions[i].commit);
+    args.refs.every((r, i) => r === DEFAULT_REFS[i] && BASELINE[r]?.commit === versions[i].commit);
   if (allAtBaseline) {
     check(
       dbUnion.size === BASELINE_UNION.db,
