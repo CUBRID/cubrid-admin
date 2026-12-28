@@ -1188,6 +1188,20 @@ describe('DatabaseLifecycleService', () => {
         expect(result).toMatchObject({ role: 'slave', start: null, stop: { succeeded: [], failed: [expect.objectContaining({ dbname: HA_NODE_STEP, error: expect.stringContaining('another HA job holds this node') })] } });
         expect(result).not.toHaveProperty('stopNotFinished');
       });
+
+      it('waits after a stop that got no answer from CMS (timed out), and starts once the HA databases are down', async () => {
+        stillRunningReads = 3;
+        const pause = jest.spyOn(service as any, 'pause');
+        const send = cmsClient.postAuthenticated.getMockImplementation()!;
+        cmsClient.postAuthenticated.mockImplementation(async (url, body) => {
+          if ((body as { task: string }).task === 'ha_stop') throw CmsError.NoResponse({ reason: 'ECONNABORTED' });
+          return send(url, body);
+        });
+        const result = await service.restartHaNode(mockUserId, mockHostUid, false);
+        expect(haTasks().map((c) => c.task)).toEqual(['ha_stop', 'ha_start']);
+        expect(pause).toHaveBeenCalled();
+        expect(result).toMatchObject({ start: { succeeded: [HA_NODE_STEP] } });
+      });
     });
 
     it('starts the HA databases with one ha_start without a dbname, logged in or not', async () => {
