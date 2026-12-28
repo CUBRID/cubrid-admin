@@ -1706,6 +1706,7 @@ export const CM_KO = {
     planFailTabs: { cause: '원인', nodes: '노드 점검', paths: '경로·포트', env: '환경 차이', hosts: '호스트명' },
     startBlockedAgree: '위 동의 항목을 모두 체크해야 함',
     startBlockedHosts: '호스트명 표의 IP 형식이 맞지 않음',
+    toHostsTab: '호스트명 탭으로',
     viewProgress: '진행 기록 보기',
     viewResult: '결과로 돌아가기',
     host: '호스트',
@@ -1713,6 +1714,7 @@ export const CM_KO = {
     modeHa: 'HA',
     modeSingle: '단독(HA 아님)',
     readingHa: 'HA 노드를 읽는 중...',
+    readingJobs: '끝나지 않은 작업을 찾는 중...',
     haRole: '이 호스트의 HA 역할',
     roleNotAllowed: 'HA 노드(Master·Slave·Replica) 호스트나 HA가 아닌 호스트에서 실행하세요.',
     masterNotFound: 'HA 노드 목록에서 Master를 찾을 수 없음. Master가 실행 중인지 확인하세요.',
@@ -2111,11 +2113,6 @@ export const CM_KO = {
     abandonUncheckedConfirm: (nodes) => `${nodes}이(가) 없어진 것을 다른 곳에서 확인함`,
     // CMS's step titles by id (ours when there is one; CMS's English otherwise).
     stepTitles: {
-      apply_hb_restart: '노드의 HA 재시작(heartbeat stop, start)',
-      apply_mark: '적용한 설정 기억',
-      apply_master_restart: 'cub_master까지 노드 재시작(HA, 데이터베이스, 브로커)',
-      apply_pending: '재시작이 남은 노드 기록',
-      apply_reload: 'HA 설정 다시 읽기(hb reload)',
       backup: '데이터베이스 온라인 백업',
       cleanup: '백업 파일 삭제',
       convert_config: 'HA Master로 승격: HA 설정 쓰기',
@@ -2260,6 +2257,9 @@ export const CM_KO = {
     jobViewReplication: '복제 확인',
     jobViewAfter: '작업 뒤 상태',
     changedInDetails: (n) => `그때까지 바뀐 것 ${n}개: 상세에 있음`,
+    moreInDetails: ({ unrestored, left, warnings }) => `상세에 더 있음: ${[
+      unrestored > 0 && `되돌리지 못한 것 ${unrestored}개`, left > 0 && `실행 중으로 남은 것 ${left}개`, warnings > 0 && `되돌리기 경고 ${warnings}개`,
+    ].filter(Boolean).join(', ')}`,
     sshPagerBulk: '한꺼번에 입력',
     sshStateConfirmed: '확인됨',
     sshStateTodo: '확인 전',

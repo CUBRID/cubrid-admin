@@ -443,15 +443,28 @@ export const warningsBesideTables = (plan) => {
 };
 
 /**
- * The parts of a job shown on their own beside its steps and its details (HaJobProgress views 'replication' and
- * 'after'): `replication` the replication checks; `after` the processes still to restart, what the end left and the
- * old databases kept.
+ * The parts of a job shown on their own beside its steps (HaJobProgress views 'details', 'replication' and 'after'):
+ * `details` what it found and changed (its databases and nodes, a failure's detail, the lists CMS gives; when in
+ * doubt, there is something); `replication` the replication checks; `after` the processes still to restart, what the
+ * end left and the old databases kept.
  */
 export const jobAfterParts = (job) => {
+  const live = isJobLive(job);
+  const has = (list) => Array.isArray(list) && list.length > 0;
+  const notes = jobNotes(job);
+  const findings = nodeFindings(job);
+  const details = (!live && spaceItems(job?.changed_kept).length > 0)
+    || has(jobRunNotes(job).runWarnings) || has(jobRunNotes(job).leftStarting)
+    || has(notes.frChanged) || has(notes.fileErrors) || has(notes.stalledUnstopped) || has(notes.stalledStopped) || has(notes.saUtilities)
+    || has(findings.notSeen) || has(findings.blocked) || has(findings.selfStarted)
+    || has(rollbackWarnings(job)) || Boolean(planChangedLists(job))
+    || rowsOf(job?.old_records_removed).some((r) => r.node) || job?.old_records_restored === 'no'
+    || has(job?.db_names) || has(job?.nodes) || ENDED_UNWELL.has(job?.job_status)
+    || has(job?.unrestored) || has(job?.abandoned_nodes) || has(job?.abandoned);
   const replication = rowsOf(job?.replication_checks).length > 0;
   const left = isJobLive(job) ? NO_LEFTOVERS : endLeftovers(job);
   const after = (Array.isArray(job?.restart_pending) && job.restart_pending.some((r) => r?.host))
     || Object.values(left).some((items) => items.length > 0)
     || (Array.isArray(job?.kept_db_paths) && job.kept_db_paths.length > 0);
-  return { replication, after };
+  return { details, replication, after };
 };

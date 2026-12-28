@@ -363,8 +363,12 @@ export default function HaJobProgress({
   // What the job is and found, beside its steps and in the result's details; what needs a look, beside the steps and
   // in the result's summary.
   const info = PS || RD;
-  // What the job covers (its databases, its nodes): known from the steps before, so not beside its steps alone.
-  const covers = (PS && view !== 'steps') || RD;
+  // What the job covers (its databases, its nodes): beside its steps and in the result's details.
+  const covers = PS || RD;
+  // What needs a look but is listed on the details alone: counted on the summary.
+  const inDetails = view === 'summary'
+    ? { unrestored: Array.isArray(job.unrestored) ? job.unrestored.length : 0, left: leftStarting.length, warnings: warnings.length }
+    : null;
   const lead = PS || RS;
   return (
     <div className="flex flex-col gap-3">
@@ -604,6 +608,11 @@ export default function HaJobProgress({
         <SshProblem node={job.step_node} code={job.error} message={job.message} hint={job.error_action} causes={causes} labels={sshLabels} testId="ha-job-problem" />
       ) : (job.error || job.message) && (
         <span className="text-13 text-rose-500">{[job.error, job.message].filter(Boolean).join(': ')}</span>
+      )}
+      {inDetails && (inDetails.unrestored + inDetails.left + inDetails.warnings) > 0 && (
+        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-in-details" data-unrestored={inDetails.unrestored} data-left={inDetails.left} data-warnings={inDetails.warnings}>
+          {L.moreInDetails(inDetails)}
+        </span>
       )}
       {view === 'details' && ENDED_UNWELL.has(job.job_status) && sshLabels && (
         <FailureSummary job={job} L={L} causes={causes} sshLabels={sshLabels} part="details" />

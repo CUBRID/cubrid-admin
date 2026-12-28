@@ -737,6 +737,21 @@ it('lists the jobs CMS says hold the HA lock, with NCA\'s record for the undo, t
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
 });
 
+it('keeps the target from going on until the unfinished jobs are read, then shows them first', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.jobs.mockResolvedValue([]);
+  let answer;
+  mocks.held.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  await render(haDb);
+  expect(current()).toBe('target');
+  expect(tid('ha-wizard-steps').getAttribute('data-jobs-read')).toBe('false');
+  expect(tid('ha-jobs-reading')).not.toBeNull();
+  expect(tid('ha-wizard-next').disabled).toBe(true);
+  await act(async () => answer({ jobs: [], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'restart', since: 1765414000 }, lock: '' }));
+  expect(tid('ha-wizard-steps').getAttribute('data-jobs-read')).toBe('true');
+  expect(current()).toBe('jobs');
+});
+
 it('shows the jobs to go on with on a screen of their own before the target, and goes back to it from the target', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   mocks.jobs.mockResolvedValue([]);
@@ -1178,11 +1193,15 @@ it('sends the host name handling and the transfer limit, and plans again with th
     await click(tid('ha-plan-view-hosts'));
     await type(container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]'), '10.0.0.22');
     expect(container.querySelector('[data-testid="ha-plan-hosts-edited"]')).not.toBeNull();
+    await click(tid('ha-plan-view-overview'));
     await toAgree();
     expect(button('Start').disabled).toBe(true);
     expect(tid('ha-wizard-start-blocked').getAttribute('data-reasons')).toBe('stale');
-    expect(tid('ha-wizard-start-blocked-stale').textContent).toBe('IPs changed: get the plan again before running.');
-    await click(button('Previous'));
+    expect(tid('ha-wizard-start-blocked-stale').textContent).toContain('IPs changed: get the plan again before running.');
+    // Straight to where the IPs are corrected.
+    await click(tid('ha-wizard-start-blocked-stale-fix'));
+    expect(current()).toBe('plan');
+    expect(tid('ha-wizard-step-plan').getAttribute('data-tab')).toBe('hosts');
     await type(container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]'), '10.0.0.21');
     await toAgree();
     expect(button('Start').disabled).toBe(false);

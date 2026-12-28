@@ -1196,8 +1196,12 @@ it('shows the replication checks on their own part, and what the job left after 
   const show = (view, shown = job) => act(async () => root.render(
     <HaJobProgress hostUid="h1" job={shown} setJob={() => {}} L={CM.haSlavePoc} W={CM.haAddSlave} sshLabels={CM.haAddSlave.sshLabels} causes={CM.haAddSlave.sshCauses} view={view} />,
   ));
-  expect(jobAfterParts(job)).toEqual({ replication: true, after: true });
-  expect(jobAfterParts({ ...job, restart_pending: [], lock_release_failed: '' })).toEqual({ replication: true, after: false });
+  expect(jobAfterParts(job)).toEqual({ details: false, replication: true, after: true });
+  expect(jobAfterParts({ ...job, restart_pending: [], lock_release_failed: '' })).toEqual({ details: false, replication: true, after: false });
+  // Its databases, a failure or a list CMS gives: something on the details.
+  expect(jobAfterParts({ ...job, db_names: ['hadb'] }).details).toBe(true);
+  expect(jobAfterParts({ ...job, job_status: 'fail' }).details).toBe(true);
+  expect(jobAfterParts({ ...job, unrestored: [{ node: 'ns1', kind: 'config', path: '/c' }] }).details).toBe(true);
   for (const view of ['summary', 'details']) {
     await show(view);
     expect(q('ha-job-repl-checks')).toBeNull();
@@ -1226,6 +1230,32 @@ it('shows the replication checks on their own part, and what the job left after 
   await show('result');
   expect(q('ha-job-repl-checks')).not.toBeNull();
   expect(q('ha-job-restart-pending')).not.toBeNull();
+});
+
+it('shows its databases and nodes beside its steps, and counts on the summary what needs a look on the details', async () => {
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const running = { uuid: 'u1', action: 'run', job_status: 'running', phase: 'run', step_no: 1, step_count: 2, db_names: ['hadb'], nodes: [{ host: 'ns1', role: 'slave', new: true }], steps: [{ no: 1, id: 'precheck', title: 'Check', state: 'running' }], log: '' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={running} setJob={() => {}} L={CM.haSlavePoc} view="steps" />));
+  expect(container.textContent).toContain('hadb');
+  expect(container.textContent).toContain('ns1');
+  const ended = {
+    ...running, job_status: 'rolled_back', phase: 'done', action: 'rollback',
+    unrestored: [{ node: 'ns1', kind: 'config', path: '/c/x' }, { node: 'ns1', kind: 'file', path: '/c/y' }],
+    rollback_result: 'rolled_back_with_warnings', rollback_warnings: 'ns1: listener left',
+  };
+  const show = (view) => act(async () => root.render(
+    <HaJobProgress hostUid="h1" job={ended} setJob={() => {}} L={CM.haSlavePoc} W={CM.haAddSlave} sshLabels={CM.haAddSlave.sshLabels} causes={CM.haAddSlave.sshCauses} view={view} />,
+  ));
+  await show('summary');
+  expect(q('ha-job-in-details').getAttribute('data-unrestored')).toBe('2');
+  expect(q('ha-job-in-details').textContent).toContain('2 not restored');
+  await show('details');
+  expect(q('ha-job-in-details')).toBeNull();
+  expect(q('ha-job-unrestored')).not.toBeNull();
+  await show('result');
+  expect(q('ha-job-in-details')).toBeNull();
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={ended} setJob={() => {}} L={CM_KO.haSlavePoc} W={CM_KO.haAddSlave} sshLabels={CM_KO.haAddSlave.sshLabels} view="summary" />));
+  expect(q('ha-job-in-details').textContent).toContain('되돌리지 못한 것 2개');
 });
 
 it('keeps the failure\'s command and detail for the details, and the to-do there too when the undo is blocked', async () => {

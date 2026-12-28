@@ -3,7 +3,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { stepTitle, todoLines, undoneResult } from './haPocShared';
 import HaSubViewTabs from './HaSubViewTabs';
 
-// POC (HA node add, HA settings apply): where a run stopped (failed or
+// POC (HA node add job): where a run stopped (failed or
 // cancelled), what its automatic undo did (and where an undo failed), and
 // without one what it had changed by then (what the user needs to set things
 // right by hand). CMS gives: failure{no, stage, step, node, command, cause,
