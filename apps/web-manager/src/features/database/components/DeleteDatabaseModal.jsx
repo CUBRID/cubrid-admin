@@ -5,6 +5,7 @@ import { clearDatabaseLogin } from '../databaseCoreSlice';
 import { databaseApi } from '../databaseApi';
 import { databaseJobApi } from '../databaseJobApi';
 import { volumeDirectory } from '../volumePath';
+import { pageCount, volumePageSize } from '../volumePages';
 import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
 import { JobWarnings } from '../../../infrastructure/cmsJob/JobWarnings';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
@@ -92,17 +93,26 @@ export default function DeleteDatabaseModal() {
       databaseApi.getVolumeInfo(hostUid, dbname)
         .then(res => {
           if (res?.spaceinfo) {
-            const pageSize = parseInt(res.pagesize || 0);
             setVolumeInfo(
-              res.spaceinfo.map(item => ({
-                name: item?.name || item?.spacename || '—',
-                type: item?.type || '—',
-                path: item?.path || volumeDirectory(item) || '—',
-                sizeMB: item?.totalpage
-                  ? ((parseInt(item.totalpage) * pageSize) / (1024 * 1024)).toFixed(1)
-                  : '—',
-                free: item?.freepage ?? '—',
-              }))
+              res.spaceinfo.map(item => {
+                // A log volume's pages are logpagesize: CMS counts them so.
+                const pageSize = parseInt(volumePageSize(item, res) || res.pagesize || 0);
+                // Page counts may come with thousands separators ("3,904"), or as "-".
+                const totalPages = pageCount(item?.totalpage);
+                const freePages = pageCount(item?.freepage);
+                return {
+                  name: item?.name || item?.spacename || '—',
+                  type: item?.type || '—',
+                  path: item?.path || volumeDirectory(item) || '—',
+                  sizeMB: totalPages
+                    ? ((totalPages * pageSize) / (1024 * 1024)).toFixed(1)
+                    : '—',
+                  // Free pages as a size like the volume's (log volumes have none: blank from CMS).
+                  free: freePages !== null
+                    ? `${((freePages * pageSize) / (1024 * 1024)).toFixed(1)} M`
+                    : '—',
+                };
+              })
             );
           }
         })
@@ -304,7 +314,7 @@ export default function DeleteDatabaseModal() {
                       {v.type}
                     </span>
                     <div className="shrink-0 text-right min-w-[60px]">
-                      <p className="text-13 font-mono font-bold text-slate-700 dark:text-slate-200 leading-none tabular-nums">{v.sizeMB} MiB</p>
+                      <p className="text-13 font-mono font-bold text-slate-700 dark:text-slate-200 leading-none tabular-nums">{v.sizeMB} M</p>
                       <p className="text-11 text-slate-400 font-medium tabular-nums">{CM.freeSpaceLabel(v.free)}</p>
                     </div>
                   </div>

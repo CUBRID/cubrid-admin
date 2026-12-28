@@ -23,7 +23,7 @@ const AVOIDED = [
   [/스토리지/, '볼륨'],
   [/자격 ?증명/, '로그인 정보'],
   [/(?<!전체 )레벨/, '수준 (백업 수준)'],
-  [/Mbyte/i, 'MiB'],
+  [/Mbyte/i, 'M'],
   [/전역/, '전체'],
 ];
 const text = (value) => (typeof value === 'function' ? value.toString() : JSON.stringify(value, (k, v) => (

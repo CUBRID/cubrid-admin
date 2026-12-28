@@ -98,9 +98,9 @@ describe('DBVolumesSection rows', () => {
     ];
     await render(<DBVolumesSection volumes={volumes} volumesStatus="ok" pollingProps={pollingProps} />);
     const rows = [...container.querySelectorAll('tr')].map((tr) => tr.textContent);
-    expect(rows.find((t) => t.includes('demodb_lgat') === false && t.includes('demodb'))).toContain('67 MiB / 128 MiB');
+    expect(rows.find((t) => t.includes('demodb_lgat') === false && t.includes('demodb'))).toContain('67 M / 128 M');
     const logRow = rows.find((t) => t.includes('demodb_lgat'));
-    expect(logRow).not.toContain('512 MiB / 512 MiB');
+    expect(logRow).not.toContain('512 M / 512 M');
     expect(logRow).toContain('-');
   });
 });
