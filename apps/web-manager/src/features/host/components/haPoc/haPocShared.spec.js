@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { causeOnlyText, jobNotes, planChangedLists, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
+import { causeOnlyText, jobNotes, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
 
 it('splits a plan check failure by path, and leaves other texts alone', () => {
   expect(pathProblems('haslave cannot write: /d/ha_add_nodes_backup (/d is not writable) /d/hadb (/d is not writable) ')).toEqual([
@@ -64,12 +64,21 @@ it('names a step by its id in Korean, and keeps CMS\'s title for an id it does n
   expect(stepTitle({ id: 'x' }, undefined)).toBe('x');
 });
 
-it('lists a run that keeps the HA lock among the unfinished ones', async () => {
-  const { isUnfinishedJob } = await import('./haPocShared');
-  expect(isUnfinishedJob({ job_status: 'fail', lock_held: true })).toBe(true);
-  expect(isUnfinishedJob({ job_status: 'fail', lock_held: false })).toBe(false);
-  // Its lock let go by force (CMS answers lock_held false): nothing to look at from the list.
-  expect(isUnfinishedJob({ job_status: 'force_unlocked', lock_held: false })).toBe(false);
+it('lists a run that ended with what it changed left among the unfinished ones', async () => {
+  const { isUnfinishedJob, hasUndoLeft } = await import('./haPocShared');
+  const changes = [{ node: 'hasl1', kind: 'file', path: '/c/cubrid_ha.conf' }];
+  // CMS lets the lock go at every end (lock_held false): what is left says an undo is still to do.
+  expect(isUnfinishedJob({ job_status: 'fail', lock_held: false, undone: 'no', changes })).toBe(true);
+  expect(isUnfinishedJob({ job_status: 'cancelled', lock_held: false, undone: 'no', changes })).toBe(true);
+  expect(isUnfinishedJob({ job_status: 'fail', lock_held: false, changes: [], group_down: true })).toBe(true);
+  for (const job_status of ['interrupted', 'rollback_blocked', 'rollback_cancelled', 'rollback_failed']) expect(hasUndoLeft({ job_status, lock_held: false })).toBe(true);
+  // Nothing changed, all of it undone, or still running: none.
+  expect(isUnfinishedJob({ job_status: 'fail', lock_held: false, undone: 'no', changes: [] })).toBe(false);
+  expect(isUnfinishedJob({ job_status: 'fail', lock_held: false, undone: 'yes', changes })).toBe(false);
+  expect(hasUndoLeft({ job_status: 'rolled_back', undone: 'partly', changes })).toBe(false);
+  expect(hasUndoLeft({ job_status: 'running', undone: 'no', changes })).toBe(false);
+  // Its lock let go by force: nothing to look at from the list.
+  expect(isUnfinishedJob({ job_status: 'force_unlocked', lock_held: false, changes })).toBe(false);
   expect(isUnfinishedJob({ job_status: 'fail', error: 'master_start_stalled' })).toBe(true);
 });
 
@@ -100,18 +109,10 @@ it('gives CMS\'s text alone for a line that already says what failed, and the re
   expect(causeOnlyText(new Error('Network Error'))).toBe('Network Error');
 });
 
-it('reads a plan_changed list of the changed files and keys, then and now', () => {
-  expect(planChangedLists({ plan_changed: 'plan: hamaster cubrid_ha.conf ha_apply_max_mem_size; now: hamaster cubrid_ha.conf ha_apply_max_mem_size,haslave databases.txt *' }))
-    .toEqual({ plan: ['hamaster · cubrid_ha.conf · ha_apply_max_mem_size'], now: ['hamaster · cubrid_ha.conf · ha_apply_max_mem_size', 'haslave · databases.txt · *'] });
-  expect(planChangedLists({ plan_changed: 'plan: ; now: hamaster cubrid_ha.conf ha_mode' })).toEqual({ plan: [], now: ['hamaster · cubrid_ha.conf · ha_mode'] });
-  expect(planChangedLists({ plan_changed: '' })).toBeNull();
-  expect(planChangedLists({})).toBeNull();
-});
-
 it('reads CMS\'s notes on a job, empty fields as none', () => {
-  expect(jobNotes({ apply_none: 'yes', cancel_ignored: '', fr_changed: 'a b', sa_utilities: 'a: db (pid 1: x); b: db (pid 2: y)', stalled_takeover: 'a master 2026-12-14 10:00:00', stalled_stopped_nodes: '', stalled_unstopped: 'b', plan_error: 'p', log_error: '' }))
+  expect(jobNotes({ cancel_ignored: '', fr_changed: 'a b', sa_utilities: 'a: db (pid 1: x); b: db (pid 2: y)', stalled_takeover: 'a master 2026-12-14 10:00:00', stalled_stopped_nodes: '', stalled_unstopped: 'b', plan_error: 'p', log_error: '' }))
     .toEqual({
-      applyNone: true, cancelIgnored: false, frChanged: ['a', 'b'], saUtilities: ['a: db (pid 1: x)', 'b: db (pid 2: y)'],
+      cancelIgnored: false, frChanged: ['a', 'b'], saUtilities: ['a: db (pid 1: x)', 'b: db (pid 2: y)'],
       stalledTakeover: { host: 'a', state: 'master', at: '2026-12-14 10:00:00' }, stalledStopped: [], stalledUnstopped: ['b'], fileErrors: ['p'],
     });
   expect(jobNotes(null).stalledTakeover).toBeNull();

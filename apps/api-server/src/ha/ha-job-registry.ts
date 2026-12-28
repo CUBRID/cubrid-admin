@@ -26,6 +26,8 @@ export interface HaJobRecord {
 }
 
 const KEEP = 20;
+// A host's file: its uid (a UUID, so no dot in it), then ".json".
+const HOST_FILE = /^[^.]+\.json$/;
 
 /**
  * POC (HA node add): the runs started on each host, so that a run can be
@@ -69,11 +71,12 @@ export class HaJobRegistry {
     let names: string[];
     try {
       names = await fs.readdir(dir);
-    } catch {
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
       this.forgetReadsIn(dir, new Set());
       return undefined;
     }
-    const files = names.filter((n) => n.endsWith('.json'));
+    const files = names.filter((n) => HOST_FILE.test(n));
     this.forgetReadsIn(dir, new Set(files.map((name) => path.join(dir, name))));
     const contents = await Promise.all(files.map((name) => this.readRecords(path.join(dir, name))));
     const at = contents.findIndex((records) => Array.isArray(records) && records.some((r) => r?.uuid === uuid && !r.gone));
