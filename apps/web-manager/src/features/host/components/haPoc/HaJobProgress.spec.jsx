@@ -1151,6 +1151,20 @@ it('shows the databases booting while the run waits, and after it what a cancell
   expect(q('ha-job-left-starting').textContent).toContain('ns1: cub_server 456 hadb');
   expect(q('ha-job-left-starting').textContent).toContain('ns2: could not be checked');
   expect(q('ha-job-run-warnings').textContent).toContain('taken as started');
+  // A failed run (no undo) lists them too: the same note.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...ended, action: 'run', job_status: 'fail', auto_rollback_result: 'not_run' }} setJob={() => {}} L={CM.haSlavePoc} view="result" />));
+  expect(q('ha-job-left-starting').textContent).toContain('The next stop of that node ends them.');
+  // A cancelled run the automatic undo undid: as after one by hand.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...ended, action: 'run', job_status: 'cancelled', auto_rollback_result: 'rolled_back', undone: 'yes' }} setJob={() => {}} L={CM.haSlavePoc} view="result" />));
+  expect(q('ha-job-left-starting').textContent).toContain('The answer does not say whether the undo ended them');
+  // An automatic undo blocked before it undid anything (undone "no"): no undo ran.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...ended, action: 'run', job_status: 'fail', auto_rollback_result: 'rollback_blocked', undone: 'no' }} setJob={() => {}} L={CM.haSlavePoc} view="result" />));
+  expect(q('ha-job-left-starting').textContent).toContain('The next stop of that node ends them.');
+  // A cancelled undo shows what it left itself; this box keeps only what the run left before it.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...ended, action: 'rollback', job_status: 'rollback_cancelled', left_starting: 'ns1:cub_master:11;ns2:cub_server:22:hadb', rollback_left_starting: 'ns2:cub_server:22:hadb' }} setJob={() => {}} L={CM.haSlavePoc} view="result" />));
+  expect(q('ha-job-undo-cancelled-starting').textContent).toContain('ns2:cub_server:22:hadb');
+  expect(q('ha-job-left-starting').textContent).toContain('ns1: cub_master 11');
+  expect(q('ha-job-left-starting').textContent).not.toContain('ns2');
   // After an undo, CMS still lists them; the answer does not say whether the undo ended them.
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...ended, action: 'rollback', job_status: 'rolled_back' }} setJob={() => {}} L={CM.haSlavePoc} view="result" />));
   expect(q('ha-job-left-starting').textContent).toContain('The answer does not say whether the undo ended them');

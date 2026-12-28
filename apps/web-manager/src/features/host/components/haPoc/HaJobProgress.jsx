@@ -31,6 +31,9 @@ const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_
  * undo, what is left) as two steps, with this one component (and its state)
  * kept for both.
  */
+// The automatic undo's results that ran it (ha_task.sh auto_rollback_result; not_run: it did not).
+const AUTO_UNDO_RAN = new Set(['rolled_back', 'rollback_failed', 'rollback_cancelled', 'rollback_blocked']);
+
 export default function HaJobProgress({
   hostUid, job, setJob, L, W, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
   recovery = POC_RECOVERY, view = 'all',
@@ -318,6 +321,15 @@ export default function HaJobProgress({
   const warnings = rollbackWarnings(job);
   const undoCancelled = rollbackCancelInfo(job);
   const runNotes = jobRunNotes(job);
+  // An undo ran after what a cancelled or failed start left: one by hand (action rollback), or the automatic one when
+  // it undid something (auto_rollback_result, with undone not "no": a blocked one may not have started). CMS keeps
+  // the list after it.
+  const undoneSince = job?.action === 'rollback'
+    || (AUTO_UNDO_RAN.has(job?.auto_rollback_result) && job?.undone !== 'no');
+  // What a cancelled undo lists as its own (rollback_left_starting) is shown with it: here only the rest (what the
+  // run left before it; CMS appends the undo's to the run's in left_starting).
+  const undoLeft = undoCancelled?.leftStarting ?? [];
+  const leftStarting = runNotes.leftStarting.filter((x) => !undoLeft.includes([x.host, x.program, x.pid, x.db].filter(Boolean).join(':')));
   const leftovers = live ? NO_LEFTOVERS : endLeftovers(job);
   const findings = nodeFindings(job);
   const notes = jobNotes(job);
@@ -415,12 +427,12 @@ export default function HaJobProgress({
           {runNotes.runWarnings.map((w) => <span key={w} className="break-words">{w}</span>)}
         </div>
       )}
-      {/* A cancelled start's processes (shown with the cancelled undo there when it lists them). */}
-      {R && runNotes.leftStarting.length > 0 && !(undoCancelled?.leftStarting.length > 0) && (
+      {/* A cancelled start's processes (those a cancelled undo lists are shown with it there). */}
+      {R && leftStarting.length > 0 && (
         <div className={box} data-testid="ha-job-left-starting">
           <Typography variant="label">{L.leftStartingTitle}</Typography>
-          <span className="text-amber-700 dark:text-amber-300">{job.job_status === 'cancelled' ? L.leftStartingNote : L.leftStartingAfterUndo}</span>
-          {runNotes.leftStarting.map((x) => (
+          <span className="text-amber-700 dark:text-amber-300">{undoneSince ? L.leftStartingAfterUndo : L.leftStartingNote}</span>
+          {leftStarting.map((x) => (
             <span key={`${x.host}|${x.program}|${x.pid}|${x.db}`} className="font-mono break-all">
               {x.unknown ? L.leftStartingUnknown(x.host) : `${x.host}: ${[x.program, x.pid, x.db].filter(Boolean).join(' ')}`}
             </span>
