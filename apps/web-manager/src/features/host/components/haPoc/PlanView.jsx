@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Typography } from '../../../../components/ds/foundation/Typography';
 import StageSteps from './StageSteps';
@@ -8,6 +8,7 @@ import FullRestartBox from './FullRestartBox';
 import { isPromoteStep, rowsOf, warningsBesideTables } from './haPocShared';
 import StaleLocks from './StaleLocks';
 import OldRecords from './OldRecords';
+import HaSubViewTabs from './HaSubViewTabs';
 
 // POC (HA node add): what CMS's plan (ha_task, action plan) says it
 // will do, shown before run: the nodes and their roles, the promotion to HA
@@ -41,9 +42,10 @@ const OWN_BOX = new Set(['confirm_full_restart', 'clear_stale_locks', 'take_over
  * user gave (here or in the first step); `onAgree(key, on)`. `hostsEdits`,
  * `onEditHost`, `hostsStale`: the host name table's IPs the user typed (HostsTable).
  * `dbaPasswords`, `onDbaPassword(db, value)`: the dba passwords typed for removing an earlier node's records (OldRecords).
- * `section`: the part shown, all of it by default: 'overview' (the nodes, the names, the promotion), 'hosts' (the host
- * name table, its IPs corrected there), 'changes' (what
- * changes in which file), 'paths', 'steps', 'checks' (archives, sizes and transfer, warnings), 'restart' (how the full
+ * `section`: the part shown, all of it by default: 'overview' (the nodes, the promotion), 'hosts' (how each node finds
+ * host names, the host name table, its IPs corrected there), 'changes' (what
+ * changes in which file, one node at a time), 'paths', 'steps' (in a box of their own), 'checks' (archives, sizes and
+ * transfer, the replication processes added, warnings), 'restart' (how the full
  * restart goes), 'agree' (what is agreed or typed before the run: the restarts, the locks, an earlier node's records,
  * the tables without a primary key).
  */
@@ -52,6 +54,7 @@ export default function PlanView({
   dbaPasswords = {}, onDbaPassword, section = 'all',
 }) {
   const show = (name) => section === 'all' || section === name;
+  // What a confirmation asked on the agreements is about (the databases that restart): beside it there too.
   const list = (names) => (Array.isArray(names) && names.length ? names.join(', ') : W.none);
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
   // The full restart and the stale locks (of ended jobs, of a lost host's job) are agreed in their own boxes.
@@ -78,6 +81,12 @@ export default function PlanView({
   const existingNames = rowsOf(plan.name_nodes).filter((n) => existingHosts.has(n.host));
   const switching = !plan.convert && plan.name_resolution_used === 'cubrid_hosts' && existingNames.some((n) => !n.use_user_hosts);
   const serviceRows = rowsOf(plan.service_heartbeat?.nodes);
+  // The changes part shown one node at a time (all of them in the whole plan): its differences, service and settings.
+  const changeHosts = new Set([plan.env_diffs, plan.ha_param_diffs, plan.service_heartbeat?.nodes, plan.changes].flatMap((rows) => rowsOf(rows).map((r) => r.host)));
+  const changeNodes = [...rowsOf(plan.nodes).map((n) => n.host).filter((h) => changeHosts.has(h)), ...[...changeHosts].filter((h) => !rowsOf(plan.nodes).some((n) => n.host === h))];
+  const [changeNode, setChangeNode] = useState(null);
+  const changeShown = section === 'changes' && changeNodes.length > 1 ? (changeNodes.includes(changeNode) ? changeNode : changeNodes[0]) : null;
+  const ofShown = (rows) => rowsOf(rows).filter((r) => !changeShown || r.host === changeShown);
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-plan" data-section={section}>
       {show('overview') && (
@@ -120,7 +129,7 @@ export default function PlanView({
 
       </>
       )}
-      {show('overview') && switching && (
+      {show('hosts') && switching && (
         <div className="flex flex-col gap-1" data-testid="ha-plan-name-switch">
           <Typography variant="h4">{W.nameNodesTitle}</Typography>
           <span className="text-amber-700 dark:text-amber-300">{W.nameResSwitchNote}</span>
@@ -149,7 +158,7 @@ export default function PlanView({
       )}
 
       {section === 'restart' && <FullRestartBox fullRestart={plan.full_restart} masterHost={plan.master_host} W={W} L={L} part="details" />}
-      {show('overview') && plan.convert && (
+      {(show('overview') || (section === 'agree' && required.some((k) => k === 'confirm_master_restart' || k === 'confirm_other_db_restart'))) && plan.convert && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-plan-convert">
           <Typography variant="h4">{W.promoteTitle}</Typography>
           <span className="text-amber-700 dark:text-amber-300">{W.singleWarning}</span>
@@ -159,7 +168,7 @@ export default function PlanView({
           <span>{W.singleStayList} {list(plan.convert.single_databases)}</span>
         </div>
       )}
-      {show('overview') && newNodeDbs.length > 0 && (
+      {(show('overview') || (section === 'agree' && required.includes('confirm_new_node_db_restart'))) && newNodeDbs.length > 0 && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-plan-new-node-dbs">
           <Typography variant="h4">{W.newNodeDbsTitle}</Typography>
           <span className="text-amber-700 dark:text-amber-300">{W.newNodeDbsNote}</span>
@@ -230,11 +239,20 @@ export default function PlanView({
 
       {show('changes') && (
       <>
-      <DiffTable rows={plan.env_diffs} title={W.envDiffsTitle} keyLabel={W.colVariable} W={W} testId="ha-plan-env-diffs" />
-      <DiffTable rows={plan.ha_param_diffs} title={W.haParamDiffsTitle} keyLabel={W.colParameter} W={W} testId="ha-plan-ha-param-diffs" />
+      {changeShown && (
+        <HaSubViewTabs
+          view={changeShown}
+          onView={setChangeNode}
+          views={changeNodes}
+          labels={Object.fromEntries(changeNodes.map((h) => [h, h]))}
+          testId="ha-plan-change-node"
+        />
+      )}
+      <DiffTable rows={ofShown(plan.env_diffs)} title={W.envDiffsTitle} keyLabel={W.colVariable} W={W} testId="ha-plan-env-diffs" />
+      <DiffTable rows={ofShown(plan.ha_param_diffs)} title={W.haParamDiffsTitle} keyLabel={W.colParameter} W={W} testId="ha-plan-ha-param-diffs" />
       </>
       )}
-      {show('changes') && serviceRows.length > 0 && (
+      {show('changes') && ofShown(serviceRows).length > 0 && (
         <div className="flex flex-col gap-1" data-testid="ha-plan-service">
           <Typography variant="h4">{W.serviceHbPlanTitle}</Typography>
           <span className="text-slate-500">{W.serviceHbScope}</span>
@@ -247,7 +265,7 @@ export default function PlanView({
               </tr>
             </thead>
             <tbody>
-              {serviceRows.map((n) => (
+              {ofShown(serviceRows).map((n) => (
                 <tr key={n.host} className="border-t border-slate-100 dark:border-white/5" data-testid={`ha-plan-service-${n.host}`}>
                   <td className={`${cell} font-mono`}>{n.host}</td>
                   <td className={`${cell} font-mono`}>{n.service || W.notSet}</td>
@@ -320,7 +338,7 @@ export default function PlanView({
           )}
         </div>
       )}
-      {show('overview') && rowsOf(plan.process_increase).length > 0 && (
+      {show('checks') && rowsOf(plan.process_increase).length > 0 && (
         <span>{W.planProcesses}: {rowsOf(plan.process_increase).map((p) => `${p.host} +${p.copylogdb ?? 0}/+${p.applylogdb ?? 0}`).join(', ')}</span>
       )}
 
@@ -368,7 +386,7 @@ export default function PlanView({
           </tr>
         </thead>
         <tbody>
-          {rowsOf(plan.changes).map((c) => (
+          {ofShown(plan.changes).map((c) => (
             <tr key={`${c.host}|${c.file}|${c.key}`} className="border-t border-slate-100 dark:border-white/5">
               <td className={`${cell} font-mono`}>{c.host}</td>
               <td className={`${cell} font-mono`}>{c.file}</td>
@@ -385,7 +403,13 @@ export default function PlanView({
       {show('steps') && (
       <>
       <Typography variant="h4">{W.planSteps(steps.filter((step) => plan.convert || !isPromoteStep(step)).length)}</Typography>
-      <StageSteps steps={steps} groups={L.stageGroups} titles={L.stepTitles} promoting={Boolean(plan.convert)} testId="ha-plan-steps" />
+      {section === 'steps' ? (
+        <div className="h-96 overflow-auto rounded border border-slate-200 dark:border-white/10 p-3">
+          <StageSteps steps={steps} groups={L.stageGroups} titles={L.stepTitles} promoting={Boolean(plan.convert)} testId="ha-plan-steps" />
+        </div>
+      ) : (
+        <StageSteps steps={steps} groups={L.stageGroups} titles={L.stepTitles} promoting={Boolean(plan.convert)} testId="ha-plan-steps" />
+      )}
       </>
       )}
     </div>

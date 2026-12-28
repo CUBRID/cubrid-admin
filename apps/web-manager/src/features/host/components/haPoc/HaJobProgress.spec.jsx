@@ -1146,8 +1146,8 @@ it('splits its progress into steps and log, and its result into a summary and de
     unrestored: [{ node: 'ns1', kind: 'config', path: '/c/x' }],
   };
   const q = (id) => container.querySelector(`[data-testid="${id}"]`);
-  const show = (view) => act(async () => root.render(
-    <HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} W={CM.haAddSlave} sshLabels={CM.haAddSlave.sshLabels} causes={CM.haAddSlave.sshCauses} rollbackNodes={nodes} view={view} lead={<span data-testid="lead" />} />,
+  const show = (view, shown = job) => act(async () => root.render(
+    <HaJobProgress hostUid="h1" job={shown} setJob={() => {}} L={CM.haSlavePoc} W={CM.haAddSlave} sshLabels={CM.haAddSlave.sshLabels} causes={CM.haAddSlave.sshCauses} rollbackNodes={nodes} view={view} lead={<span data-testid="lead" />} />,
   ));
   await show('steps');
   expect(q('ha-job-status').getAttribute('data-status')).toBe('fail');
@@ -1170,9 +1170,18 @@ it('splits its progress into steps and log, and its result into a summary and de
   await show('details');
   expect(q('ha-job-undo')).toBeNull();
   expect(q('ha-failure-changed-ns1')).not.toBeNull();
+  expect(q('ha-failure-node-ns1')).toBeNull();
   expect(q('ha-job-unrestored').textContent).toContain('ns1 · config · /c/x');
   expect(container.textContent).toContain('hadb');
   expect(q('ha-job-status')).not.toBeNull();
+  // What changed on two nodes, one node at a time.
+  await show('details', { ...job, changes: [...job.changes, { node: 'ns2', kind: 'file', path: '/c/y' }] });
+  expect(q('ha-failure-node-ns1').getAttribute('aria-pressed')).toBe('true');
+  expect(q('ha-failure-changed-ns1')).not.toBeNull();
+  expect(q('ha-failure-changed-ns2')).toBeNull();
+  await act(async () => q('ha-failure-node-ns2').click());
+  expect(q('ha-failure-changed-ns1')).toBeNull();
+  expect(q('ha-failure-changed-ns2')).not.toBeNull();
 });
 
 it('shows the databases booting while the run waits, and after it what a cancelled start left running and its warnings', async () => {

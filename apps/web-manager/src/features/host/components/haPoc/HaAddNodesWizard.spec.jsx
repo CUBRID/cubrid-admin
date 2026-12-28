@@ -234,6 +234,20 @@ it('adds several new nodes, each with its role, and fills the existing nodes fro
   expect(nextButton().disabled).toBe(true);
 });
 
+it('says a new node\'s name that is not its uname -n under the list, also while another node is shown', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.check.mockImplementation(async (_h, body) => ({ result: body.hostKeyFingerprint ? 'ok' : 'hostkey_unknown', hostkey_sha256: 'SHA256:k', remote_hostname: body.host === 'ns1' ? 'ns1.lan' : body.host }));
+  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  await click(nextButton());
+  await confirmNewNode(1, 'ns1');
+  await click(tid('ha-new-node-add'));
+  expect(tid('ha-new-nodes-item-2').getAttribute('data-selected')).toBe('true');
+  await confirmNewNode(2, 'nr1');
+  expect(tid('ha-new-node-1')).toBeNull();
+  expect(tid('ha-new-node-1-name-mismatch').textContent).toBe("ns1: That server's uname -n is ns1.lan. Enter ns1.lan as the host.");
+  expect(nextButton().disabled).toBe(true);
+});
+
 const okCheck = async (_h, body) => ({ result: body.hostKeyFingerprint ? 'ok' : 'hostkey_unknown', hostkey_sha256: `SHA256:${body.host}`, remote_hostname: body.host });
 const labelled = (scope, label) => document.getElementById([...scope.querySelectorAll('label[for]')].find((l) => l.textContent.trim().startsWith(label)).htmlFor);
 const confirmNewNode = async (n, host) => {
@@ -729,6 +743,7 @@ it('shows the jobs to go on with on a screen of their own before the target, and
   mocks.held.mockResolvedValue({ jobs: [], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'restart', since: 1765414000 }, lock: '' });
   await render(haDb);
   expect(current()).toBe('jobs');
+  expect(tid('ha-wizard-steps').getAttribute('data-jobs-read')).toBe('true');
   expect(tid('ha-wizard-step-jobs')).not.toBeNull();
   expect(tid('ha-group-lock')).not.toBeNull();
   expect(tid('ha-wizard-prev').disabled).toBe(true);
@@ -1159,6 +1174,7 @@ it('sends the host name handling and the transfer limit, and plans again with th
 
     // A change after the plan (in its host name table) holds the run back until the plan is asked again with it.
     await click(button('Previous'));
+    expect(tid('ha-plan-view-hosts').textContent).toBe('Host names');
     await click(tid('ha-plan-view-hosts'));
     await type(container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]'), '10.0.0.22');
     expect(container.querySelector('[data-testid="ha-plan-hosts-edited"]')).not.toBeNull();

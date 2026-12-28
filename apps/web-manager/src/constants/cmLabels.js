@@ -1631,7 +1631,7 @@ export const CM = {
     stepProgress: 'Progress',
     stepResult: 'Result',
     stepUndoProgress: 'Undo progress',
-    planTabs: { overview: 'Overview', changes: 'Changes', paths: 'Paths', restart: 'Full restart', steps: 'Steps', checks: 'Checks' },
+    planTabs: { overview: 'Overview', hosts: 'Host names', changes: 'Changes', paths: 'Paths', restart: 'Full restart', steps: 'Steps', checks: 'Checks' },
     planFailTabs: { cause: 'Cause', nodes: 'Node checks', paths: 'Paths and ports', env: 'Differences', hosts: 'Host names' },
     startBlockedAgree: 'Check every agreement above.',
     startBlockedHosts: 'An IP in the host name table is not valid.',

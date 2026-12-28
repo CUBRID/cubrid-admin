@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Typography } from '../../../../components/ds/foundation/Typography';
 import { stepTitle, todoLines, undoneResult } from './haPocShared';
+import HaSubViewTabs from './HaSubViewTabs';
 
 // POC (HA node add, HA settings apply): where a run stopped (failed or
 // cancelled), what its automatic undo did (and where an undo failed), and
@@ -20,7 +21,7 @@ const cell = 'py-0.5 pr-6 align-top';
 /**
  * `job`: the run's status. `causes`/`sshLabels`: the cause and what to do by
  * CMS's code. Shown only for a run that ended without success. `part`: all of it by default; 'summary' where it
- * stopped and why (the changes only counted), 'details' what it had changed.
+ * stopped and why (the changes only counted), 'details' what it had changed, one node at a time.
  */
 export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 'all' }) {
   const steps = Array.isArray(job.steps) ? job.steps : [];
@@ -53,17 +54,24 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 
     if (last) last.items.push(c);
     else byNode.push({ node: c.node, items: [c] });
   }
+  const [nodePicked, setNodePicked] = useState(null);
+  const nodes = byNode.map((b) => b.node);
+  const nodeShown = part === 'details' && nodes.length > 1 ? (nodes.includes(nodePicked) ? nodePicked : nodes[0]) : null;
   const changedList = !autoUndone && (
     <div className="flex flex-col gap-1" data-testid="ha-failure-changed">
       <span className="font-medium">{L.changedTitle}</span>
+      {nodeShown && (
+        <HaSubViewTabs view={nodeShown} onView={setNodePicked} views={nodes} labels={Object.fromEntries(nodes.map((n) => [n, n]))} testId="ha-failure-node" />
+      )}
       {!reported ? (
         <span className="text-amber-700 dark:text-amber-300">{L.changedUnknown}</span>
       ) : byNode.length === 0 ? (
         <span className="text-slate-500">{L.changedNone}</span>
       ) : (
+        <div className={part === 'details' ? 'max-h-72 overflow-auto' : ''} data-testid="ha-failure-changed-list">
         <table className="w-full border-collapse">
           <tbody>
-            {byNode.map((b) => b.items.map((c, i) => (
+            {byNode.filter((b) => !nodeShown || b.node === nodeShown).map((b) => b.items.map((c, i) => (
               <tr key={`${b.node}|${i}`} className={i === 0 ? 'border-t border-rose-200 dark:border-white/10' : ''} data-testid={`ha-failure-changed-${b.node}`}>
                 <td className={`${cell} font-mono font-bold`}>{i === 0 ? b.node : ''}</td>
                 <td className={`${cell} text-slate-500`}>{c.stage || ''}</td>
@@ -76,6 +84,7 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 
             )))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );

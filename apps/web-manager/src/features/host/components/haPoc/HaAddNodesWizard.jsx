@@ -147,6 +147,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // NCA's records of this host's runs could not be read (shown, not taken as none).
   const [recordsError, setRecordsError] = useState(null);
   const [resumed, setResumed] = useState(null);
+  // This host's jobs looked up (CMS's held jobs, NCA's records): until then the jobs screen may still come.
+  const [jobsRead, setJobsRead] = useState(false);
   // The jobs to go on with were looked at and left (Next): the target shows.
   const [jobsPassed, setJobsPassed] = useState(false);
   // The node whose login is shown (its id, or 'bulk' for every node at once), on the new and the existing nodes' steps.
@@ -218,7 +220,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         const ended = await findRecentEnded(records, items, (uuid) => hostApi.haAddNodesStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER), RESUME_LOOKUP);
         if (!cancelled) setRecentEnded(ended);
       })
-      .catch(() => { /* none to show */ });
+      .catch(() => { /* none to show */ })
+      .finally(() => { if (!cancelled) setJobsRead(true); });
     return () => { cancelled = true; };
   }, [hostUid]);
   const opener = useHaJobOpener();
@@ -576,7 +579,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const failShown = (part) => failPart === part;
   const planTabs = planReady ? PLAN_TABS.filter((tab) => (tab !== 'paths' || rowsOf(planJob.plan.node_paths).length > 0)
     && (tab !== 'restart' || Boolean(planJob.plan.full_restart?.needed))
-    && (tab !== 'hosts' || rowsOf(planJob.plan.hosts_table).length > 0)) : PLAN_TABS;
+    && (tab !== 'hosts' || rowsOf(planJob.plan.hosts_table).length > 0 || rowsOf(planJob.plan.name_nodes).length > 0)) : PLAN_TABS;
   const planShown = planTabs.includes(planTab) ? planTab : planTabs[0];
   const planViewProps = planReady ? {
     plan: planJob.plan,
@@ -606,7 +609,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="pb-6 px-8" data-testid="ha-wizard-steps" data-current={currentKey} data-index={barIndex}>
+      <div className="pb-6 px-8" data-testid="ha-wizard-steps" data-current={currentKey} data-index={barIndex} data-jobs-read={jobsRead ? 'true' : 'false'}>
         <Steps steps={barNames} currentStep={barIndex} />
       </div>
 
@@ -726,11 +729,16 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                   sshLabels={W.sshLabels}
                   testId={`ha-new-node-${index + 1}-ssh`}
                 />
-                {nameMismatch(node) && <span className="text-13 text-rose-500" data-testid={`ha-new-node-${index + 1}-name-mismatch`}>{W.slaveNameMismatch(node.check.remote_hostname)}</span>}
               </div>
             )}
             listFooter={<Button variant="secondary" onClick={addNewNode} data-testid="ha-new-node-add">{W.addNewNode}</Button>}
           />
+          {/* A node's name that is not its uname -n holds Next back: said here, also while another node is shown. */}
+          {newNodes.map((node, index) => nameMismatch(node) && (
+            <span key={node.id} className="text-13 text-rose-500" data-testid={`ha-new-node-${index + 1}-name-mismatch`}>
+              {node.ssh.host.trim()}: {W.slaveNameMismatch(node.check.remote_hostname)}
+            </span>
+          ))}
           {problem === 'duplicate' && <span className="text-13 text-rose-500" data-testid="ha-new-nodes-duplicate">{W.problemDuplicate}</span>}
           {problem === 'taken' && <span className="text-13 text-rose-500" data-testid="ha-new-nodes-taken">{W.problemTaken}</span>}
         </section>
@@ -1011,12 +1019,12 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
             view={shownStep === STEP_RESULT ? resultTab : progressTab}
             lead={shownStep === STEP_RESULT ? (
               <>
-                <HaSubViewTabs view={resultTab} onView={setResultTab} views={['summary', 'details']} />
+                <HaSubViewTabs view={resultTab} onView={setResultTab} views={['summary', 'details']} labels={{ summary: L.jobViewSummary, details: L.jobViewDetails }} />
                 <Button size="sm" variant="secondary" onClick={() => setProgressViewOf(endKey)} data-testid="ha-wizard-view-progress">{W.viewProgress}</Button>
               </>
             ) : (
               <>
-                <HaSubViewTabs view={progressTab} onView={setProgressTab} views={['steps', 'log']} />
+                <HaSubViewTabs view={progressTab} onView={setProgressTab} views={['steps', 'log']} labels={{ steps: L.jobViewSteps, log: L.jobViewLog }} />
                 {endKey && <Button size="sm" variant="secondary" onClick={() => setProgressViewOf(null)} data-testid="ha-wizard-view-result">{W.viewResult}</Button>}
               </>
             )}

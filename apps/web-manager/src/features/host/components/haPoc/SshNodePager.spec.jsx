@@ -65,7 +65,7 @@ it('shows one part at a time with a button per part, the shown one pressed', asy
   const onView = vi.fn();
   await act(async () => root.render(
     <Provider store={store}>
-      <HaSubViewTabs view="log" onView={onView} views={['steps', 'log']} />
+      <HaSubViewTabs view="log" onView={onView} views={['steps', 'log']} labels={{ steps: L.jobViewSteps, log: L.jobViewLog }} />
     </Provider>,
   ));
   expect(q('ha-job-views')).not.toBeNull();
