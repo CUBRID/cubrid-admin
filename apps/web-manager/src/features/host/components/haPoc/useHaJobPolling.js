@@ -1,18 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { hostApi } from '../../hostApi';
-import { causeOnlyText, isJobLive } from './haPocShared';
+import { causeOnlyText, isJobLive, takeCmsAnswer } from './haPocShared';
 
 const POLL_MS = 1000;
-// What this screen keeps on a job itself; every other field is CMS's and comes from its latest answer only (CMS leaves
-// a field out once it no longer holds, e.g. waiting_for after the wait, rollback_not_started after a rollback started).
-const OWN_FIELDS = ['requestError', 'registryError'];
-const ownFields = (job) => Object.fromEntries(OWN_FIELDS.filter((k) => job[k] !== undefined).map((k) => [k, job[k]]));
 
 /**
  * Polls a job (plan or run) for its state, its steps, the plan and the log
  * after `offset` while it is live. `job` is the caller's state: { uuid,
- * job_status, phase, steps, log, offset, ... }; each answer takes the place of CMS's fields in it (the log is added
- * to, and the screen's own fields stay).
+ * job_status, phase, steps, log, offset, ... }; each answer takes the place of CMS's fields in it (takeCmsAnswer;
+ * the log is added to).
  * A failed poll is counted (pollFailures, pollError) until one succeeds again.
  * One status request at a time: the next is sent POLL_MS after the last one
  * was answered, so the answers are taken in order. A job shown with its log
@@ -41,10 +37,7 @@ export function useHaJobPolling(hostUid, job, setJob) {
           offset = restarted ? 0 : (Number.isFinite(next) ? next : offset + chunk.length);
           setJob((prev) => (prev?.uuid === uuid
             ? {
-              ...ownFields(prev),
-              ...res,
-              uuid,
-              steps: Array.isArray(res.steps) ? res.steps : prev.steps,
+              ...takeCmsAnswer(prev, res),
               log: restarted ? '' : prev.log + chunk,
               offset,
               pollFailures: 0,

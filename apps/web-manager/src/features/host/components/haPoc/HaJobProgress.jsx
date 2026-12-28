@@ -5,7 +5,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, stepTitle, takeCmsAnswer } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -78,7 +78,7 @@ export default function HaJobProgress({
   // request by a code (its words); true when it was one of those.
   const tookAnswer = (res) => {
     if (isJobGone(res)) {
-      setJob((prev) => ({ ...prev, ...res, requestError: null }));
+      setJob((prev) => ({ ...takeCmsAnswer(prev, res), requestError: null }));
       return true;
     }
     if (res?.refused) {
@@ -252,7 +252,9 @@ export default function HaJobProgress({
       if (res?.refused && res.error === 'abandon_node_unchecked') setUncheckedAsk(abandon);
       // Refused (a node left out still answers, or could not be checked) or the job gone: the job's state stays as it was.
       if (tookAnswer(res)) return;
-      setJob((prev) => ({ ...prev, job_status: 'running', phase: 'rollback', requestError: null }));
+      // What CMS said of the run before (its wait, a rollback that did not start, its failure) goes: the undo's own
+      // answers say it again.
+      setJob((prev) => ({ ...takeCmsAnswer(prev, { action: 'rollback', job_status: 'running', phase: 'rollback' }), requestError: null }));
     } catch (err) {
       if (isAnswerLate(err)) {
         setJob((prev) => ({ ...prev, requestError: null }));
@@ -276,7 +278,7 @@ export default function HaJobProgress({
       if (stopped) return;
       if (res && (isJobLive({ ...res, uuid }) || (res.job_status && res.job_status !== undoLate.status))) {
         setUndoLate(null);
-        setJob((prev) => ({ ...prev, ...res, uuid, steps: Array.isArray(res.steps) ? res.steps : prev.steps, requestError: null }));
+        setJob((prev) => ({ ...takeCmsAnswer(prev, res), requestError: null }));
       } else if (Date.now() >= end) {
         setUndoLate(null);
         setJob((prev) => ({ ...prev, requestError: L.undoLateNotFound }));

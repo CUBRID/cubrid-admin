@@ -151,10 +151,10 @@ it('undoes again with the lost host\'s takeover agreed after CMS refused the und
   expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes, [], { takeOverLostOwner: true });
   expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
   // Refused the same way again: agreed again before the next undo.
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, job_status: 'fail', phase: 'done' }} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, job_status: 'fail', phase: 'done', error: 'lock_owner_unreachable' }} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
   expect(container.querySelector('[data-testid="ha-job-undo"]').disabled).toBe(true);
   // A run refused at the lock changed nothing: no undo, no box.
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, action: 'run', job_status: 'fail', phase: 'done' }} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, action: 'run', job_status: 'fail', phase: 'done', error: 'lock_owner_unreachable' }} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
   expect(container.querySelector('[data-testid="ha-job-lost-owner-confirm"]')).toBeNull();
 });
@@ -1062,5 +1062,48 @@ it('names in both languages the codes CMS ha_task gives', () => {
     expect(labels.haSlavePoc.changeKind.other).toEqual(expect.any(String));
     expect(labels.haAddSlave.preflightReason.port_mismatch).toEqual(expect.any(String));
     expect(labels.haSlavePoc.undone.cancelled).toEqual(expect.any(String));
+  }
+});
+
+it('drops what CMS said of the failed undo once the undo runs again and when its answer leaves it out', async () => {
+  mocks.rollback.mockReset().mockResolvedValue({ uuid: 'u1', job_status: 'running' });
+  const failedUndo = {
+    uuid: 'u1', action: 'rollback', job_status: 'rollback_failed', phase: 'done', error: 'ssh_failed', undone: 'partly',
+    failure: { step: 'S12', node: 'ns1' }, rollback_failed_node: 'ns1', rollback_failed_command: 'undo_file /c/x', rollback_failed_output: 'denied',
+    rollback_not_started: 'busy', rollback_lock_owner: { host: 'nodeZ', uuid: 'x1' }, unrestored: [{ node: 'ns1', kind: 'config', path: '/c/x' }],
+    steps: [{ no: 1, id: 'precheck', title: 'Check', state: 'done' }], log: 'L1\n', offset: 3, requestError: 'earlier', forceUnlockLines: [{ node: 'n', result: 'removed' }],
+  };
+  let job = failedUndo;
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  const nodes = { newNodes: [], existingNodes: [] };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
+  await act(async () => container.querySelector('[data-testid="ha-job-undo"]').click());
+  expect(job).toMatchObject({ uuid: 'u1', action: 'rollback', job_status: 'running', phase: 'rollback', log: 'L1\n', offset: 3, requestError: null, steps: failedUndo.steps });
+  for (const k of ['failure', 'rollback_failed_node', 'rollback_not_started', 'rollback_lock_owner', 'error', 'undone', 'unrestored']) expect(job).not.toHaveProperty(k);
+
+  // CMS no longer has the job: its answer takes the place of the failed undo too.
+  mocks.rollback.mockReset().mockResolvedValue({ uuid: 'u1', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job' });
+  job = failedUndo;
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
+  await act(async () => container.querySelector('[data-testid="ha-job-undo"]').click());
+  expect(job).toMatchObject({ uuid: 'u1', job_status: 'gone', error: 'no_such_job', log: 'L1\n', requestError: null });
+  for (const k of ['failure', 'rollback_failed_node', 'rollback_not_started', 'rollback_lock_owner']) expect(job).not.toHaveProperty(k);
+});
+
+it('takes a late undo\'s state in place of the failed one', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.rollback.mockReset().mockRejectedValue(Object.assign(new Error('timeout of 60000ms exceeded'), { code: 'ECONNABORTED' }));
+    mocks.status.mockReset().mockResolvedValue({ uuid: 'u1', action: 'rollback', job_status: 'running', phase: 'rollback', steps: [] });
+    let job = { uuid: 'u1', job_status: 'rollback_failed', phase: 'done', failure: { step: 'S12' }, rollback_failed_node: 'ns1', unrestored: [{ node: 'ns1', kind: 'config', path: '/c/x' }], steps: [], log: '' };
+    const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+    await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} recovery />));
+    await act(async () => container.querySelector('[data-testid="ha-job-undo"]').click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(job).toMatchObject({ job_status: 'running', phase: 'rollback', action: 'rollback' });
+    expect(job).not.toHaveProperty('failure');
+    expect(job).not.toHaveProperty('rollback_failed_node');
+  } finally {
+    vi.useRealTimers();
   }
 });
