@@ -255,10 +255,10 @@ export const CM_KO = {
   logPageSize: '로그 페이지 크기 (byte)',
   localeCharset: '문자 집합',
   userDefined: '사용자 정의',
-  volumeSize: '볼륨 크기 (MiB)',
-  volumeSizePositiveError: '볼륨 크기는 0 MiB보다 커야 합니다.',
-  generalVolumeSizeMinError: '일반 볼륨 크기는 1 MiB 이상이어야 합니다.',
-  generalVolumeSizeMaxError: '일반 볼륨 크기는 20 GiB(20,480 MiB) 이하여야 합니다.',
+  volumeSize: '볼륨 크기 (M)',
+  volumeSizePositiveError: '볼륨 크기는 0 M보다 커야 합니다.',
+  generalVolumeSizeMinError: '일반 볼륨 크기는 1 M 이상이어야 합니다.',
+  generalVolumeSizeMaxError: '일반 볼륨 크기는 20 G(20,480 M) 이하여야 합니다.',
   genericVolInfo: '일반 볼륨 정보',
   genericVolPath: '일반 볼륨 경로',
   logVolPath: '로그 볼륨 경로',
@@ -291,6 +291,11 @@ export const CM_KO = {
   numCachedPages: '캐시 페이지 개수',
   estimatedInstances: '인스턴스의 대략적인 개수',
   selectAtLeastOneScope: '스키마 또는 데이터 중 최소 하나 이상의 언로드 범위를 선택해야 합니다.',
+  unloadNeedsScope: '언로드할 스키마나 데이터를 고르세요.',
+  unloadNeedsTables: '테이블을 하나 이상 고르세요.',
+  unloadTablesLoading: '테이블 목록을 읽는 중입니다.',
+  unloadNoTables: '고를 수 있는 테이블이 없습니다.',
+  unloadNeedsTargetDirectory: '언로드 파일 저장 경로를 입력하세요.',
   availableClasses: '사용 가능한 클래스',
 
   loadDatabaseMsg: '선택한 데이터베이스를 로드합니다.',
@@ -512,6 +517,8 @@ export const CM_KO = {
   noHostSelectedTitle: '호스트 미선택',
   selectServerFromList: '위 목록에서 호스트를 선택하세요.',
   serverListAbove: '위 호스트 목록',
+  hostNotConnectedTitle: '연결 안 됨',
+  hostNotConnectedMsg: '호스트를 더블클릭해 연결하세요.',
   admin: 'Admin',
   managerConsole: '관리 콘솔',
 
@@ -707,7 +714,7 @@ export const CM_KO = {
   noQueryPlansTitle: '등록된 질의 자동화 계획 없음',
   noQueryPlansMsg: '이 데이터베이스에 등록된 질의 자동화 계획이 없습니다.',
   backupDate: '최종 백업일',
-  backupSizeColumn: '크기(MiB)',
+  backupSizeColumn: '크기(M)',
   backupPath: '백업 경로',
   backupHistoryListHint: '백업 수행 이력 리스트',
   checkDatabaseConsistency: '데이터베이스 일관성 검사',
@@ -818,7 +825,7 @@ export const CM_KO = {
   clickAddVolumeHint: '"볼륨 추가"를 클릭하여 볼륨을 추가하세요.',
   identifier: '식별자',
   segment: '세그먼트',
-  sizeMb: '크기(MiB)',
+  sizeMb: '크기(M)',
   absolutePath: '절대 경로',
   autoStart: '자동 시작',
   totalVolumes: '전체 볼륨',
@@ -1002,12 +1009,12 @@ export const CM_KO = {
     '대상 데이터베이스가 완전히 중지된 상태인지 확인하세요 (Load는 오프라인에서만 동작합니다).',
     '스키마/데이터 파일 경로와 형식이 올바른지 확인하세요.',
   ],
+  loadNoLogWarning: '로그 없이 로드하다 실패하면 데이터베이스가 손상될 수 있습니다.',
+  loadNoLogFailedGuidance: [
+    '로그 없이 로드하다 실패해 데이터베이스가 손상됐을 수 있습니다. 백업에서 데이터베이스를 복구하세요.',
+  ],
   loadDbLoginRequiredTitle: '데이터베이스 로그인이 필요합니다',
   loadDbLoginRequiredMsg: '이 데이터베이스는 아직 로그인 이력이 없습니다. 데이터베이스를 시작한 뒤 "Login Database"로 로그인하고, 다시 중지한 후 Load를 실행하세요.',
-  unloadDbGuidance: [
-    '입력한 데이터베이스 사용자명/비밀번호가 올바른지 다시 확인하세요.',
-    '출력 디렉터리가 존재하고 쓰기 권한이 있는지 확인하세요.',
-  ],
   backupDbGuidance: [
     '백업 디렉터리가 존재하고 쓰기 권한이 있는지 확인하세요.',
     '동일한 이름의 백업 파일이 이미 그 경로에 있을 수 있습니다.',
@@ -1038,7 +1045,7 @@ export const CM_KO = {
     'ASCII만 가능합니다(한글 등 비ASCII 문자는 안 됨) — 영문/숫자/"_"/"-"/"."은 다 괜찮습니다.',
     '공백, "/", "\\", "@"는 쓸 수 없고 "#"으로 시작할 수 없습니다.',
     '볼륨 경로에 쓰기 권한이 있고 디스크 공간이 충분한지 확인하세요.',
-    'Check that the general volume size is within the range supported by CUBRID. The maximum general volume size is 20 GiB.',
+    '일반 볼륨 크기가 CUBRID가 지원하는 범위 안인지 확인하세요. 일반 볼륨의 최대 크기는 20 G입니다.',
   ],
   addVolumeGuidance: [
     '볼륨 경로에 쓰기 권한이 있고 여유 디스크 공간이 충분한지 확인하세요.',
@@ -1374,7 +1381,7 @@ export const CM_KO = {
   savedSuccessfully: '저장 성공',
   saveInterrupted: '저장 실패',
   savePolicies: '저장',
-  expansionSize: '확장 크기 (MiB)',
+  expansionSize: '확장 크기 (M)',
   extensionPages: '확장 페이지 수',
   loadingConfig: '설정 불러오는 중...',
 
@@ -2569,7 +2576,7 @@ export const CM_KO = {
     'cms/request_failed:NO_TOKEN': 'CMS 로그인 응답에 인증 토큰이 없습니다. 다시 연결하세요.',
     'cms/request_failed:ASYNC_JOB_TIMEOUT': (d) => `CMS 작업(${d.cmsTask})이 ${Math.round(d.timeoutMs / 1000)}초 안에 끝나지 않았습니다.`,
     'cms/request_failed:RESPONSE_TOO_LARGE': (d) => (d.maxBytes
-      ? `CMS 응답이 분석할 수 있는 크기(${Math.round(d.maxBytes / 1048576)} MiB)를 넘었습니다. 더 작은 보관 로그를 고르세요.`
+      ? `CMS 응답이 분석할 수 있는 크기(${Math.round(d.maxBytes / 1048576)} M)를 넘었습니다. 더 작은 보관 로그를 고르세요.`
       : 'CMS 응답이 분석할 수 있는 크기를 넘었습니다. 더 작은 보관 로그를 고르세요.'),
     'cms/unknown': 'CMS 작업이 실패했습니다.',
     'validation/invalid_request_body': (d) => (d.invalidFields?.length
@@ -2621,6 +2628,8 @@ export const CM_KO = {
     'resource/invalid_format:BLANK_GROUP_NAME_NOT_ALLOWED': '그룹 이름을 입력하세요.',
     'resource/invalid_format:GROUP_NAME_INVALID_START': (d) => `"${d.groupName}"은(는) 그룹 이름으로 쓸 수 없습니다. 영문자나 숫자로 시작해야 합니다.`,
     'resource/invalid_format:DEFAULT_HOST_NOT_IN_GROUP': '기본 호스트는 이 그룹에 속한 호스트여야 합니다.',
+    'resource/invalid_format:DUPLICATED_GROUP_NAME': (d) => `"${d.groupName}"은(는) 다른 그룹이 이미 쓰는 이름입니다. 다른 이름을 고르세요.`,
+    'resource/invalid_format:RESERVED_GROUP_NAME': (d) => `"${d.groupName}"은(는) "미분류" 그룹의 이름이라 쓸 수 없습니다. 다른 이름을 고르세요.`,
     'resource/invalid_format:CANNOT_RENAME_UNGROUPED': '"미분류"의 이름은 바꿀 수 없습니다.',
     'resource/invalid_format:CANNOT_DELETE_UNGROUPED': '"미분류"는 삭제할 수 없습니다.',
     'resource/duplicated_host': '이미 등록된 호스트입니다.',
@@ -2715,7 +2724,7 @@ export const CM_KO = {
     'job/job_interrupted:DATABASE_NOT_FOUND': (d) => `API 서버가 다시 시작되어 작업이 중단되었습니다. 데이터베이스 ${d.dbname ?? ''}는 만들어지지 않았습니다.`,
     'http/job_not_found': '작업을 찾을 수 없습니다.',
     'http/log_too_large': (d) => (d.maxLines && d.maxBytes
-      ? `로그가 분석 한도(${Number(d.maxLines).toLocaleString('ko-KR')}줄 또는 ${Math.round(d.maxBytes / 1048576)} MiB)를 넘었습니다. 더 작은 보관 로그를 고르세요.`
+      ? `로그가 분석 한도(${Number(d.maxLines).toLocaleString('ko-KR')}줄 또는 ${Math.round(d.maxBytes / 1048576)} M)를 넘었습니다. 더 작은 보관 로그를 고르세요.`
       : '로그가 분석 한도를 넘었습니다. 더 작은 보관 로그를 고르세요.'),
     'http/log_capture_incomplete': '로그 전체를 가져오지 못했습니다. 새로 고친 뒤 다시 시도하세요.',
   },

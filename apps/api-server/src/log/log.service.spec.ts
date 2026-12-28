@@ -64,7 +64,7 @@ describe('LogService', () => {
     await expect(refused).rejects.toMatchObject({ status: 413 });
     await expect(refused).rejects.toMatchObject({ response: expect.objectContaining({
       code: 'LOG_TOO_LARGE', maxLines: 200_000, maxBytes: 16 * 1024 * 1024,
-      message: 'Log exceeds the analysis limit (200,000 lines or 16 MiB). Select a smaller archived log.',
+      message: 'Log exceeds the analysis limit (200,000 lines or 16 M). Select a smaller archived log.',
     }) });
     expect(postAuthenticated).toHaveBeenCalledTimes(1);
   });
@@ -95,7 +95,7 @@ describe('LogService', () => {
       postAuthenticated.mockResolvedValue({ status: 'success', total: '100001', log: [] });
       await expect(service.captureLogSnapshot('user', 'host', '/broker.sql.log')).rejects.toMatchObject({
         response: expect.objectContaining({ maxLines: 100_000, maxBytes: 16 * 1024 * 1024,
-          message: 'Log exceeds the analysis limit (100,000 lines or 16 MiB). Select a smaller archived log.' }),
+          message: 'Log exceeds the analysis limit (100,000 lines or 16 M). Select a smaller archived log.' }),
       });
     });
 

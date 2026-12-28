@@ -124,3 +124,43 @@ it('shows what the cleanup after the delete could not do', async () => {
 
   expect(container.textContent).toContain('cubrid.conf could not be updated');
 });
+
+it('shows each volume\'s free space as a size in M, like its size, and none for a log volume', async () => {
+  mocks.getVolumeInfo.mockResolvedValue({
+    pagesize: '16384',
+    logpagesize: '4096',
+    spaceinfo: [
+      { spacename: 'demodb', type: 'PERMANENT', totalpage: '8192', freepage: '3904', location: '/db/demodb' },
+      { spacename: 'demodb_lgat', type: 'Active_log', totalpage: '5120', freepage: ' ', location: '/db/demodb/log' },
+    ],
+  });
+  await render();
+  await act(async () => {});
+  const text = container.textContent;
+  // 8192 pages of 16 K = 128.0 M; 3904 free pages = 61.0 M.
+  expect(text).toContain('128.0 M');
+  // A log volume's pages are 4 K log pages: 5120 of them = 20.0 M, not 80.0 M.
+  expect(text).toContain('20.0 M');
+  expect(text).not.toContain('80.0 M');
+  expect(text).toContain(CM.freeSpaceLabel('61.0 M'));
+  expect(text).toContain(CM.freeSpaceLabel('—'));
+  expect(text).not.toContain(CM.freeSpaceLabel('3904'));
+});
+
+it('reads page counts written with thousands separators, and shows none for a "-" count', async () => {
+  mocks.getVolumeInfo.mockResolvedValue({
+    pagesize: '16384',
+    spaceinfo: [
+      { spacename: 'demodb', type: 'PERMANENT', totalpage: '8,192', freepage: '3,904', location: '/db/demodb' },
+      { spacename: 'demodb_x001', type: 'PERMANENT', totalpage: '1,024', freepage: '-', location: '/db/demodb' },
+    ],
+  });
+  await render();
+  await act(async () => {});
+  const text = container.textContent;
+  expect(text).toContain('128.0 M');
+  expect(text).toContain('16.0 M');
+  expect(text).toContain(CM.freeSpaceLabel('61.0 M'));
+  expect(text).toContain(CM.freeSpaceLabel('—'));
+  expect(text).not.toContain('NaN');
+});
