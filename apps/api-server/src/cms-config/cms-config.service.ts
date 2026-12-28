@@ -41,7 +41,7 @@ import {
   EngineKnownKeys,
   ParamSchemaEntry,
   formatConfTextProblem,
-  isUnreadableConfTextProblem,
+  isRefusedOnSaveConfTextProblem,
   validateConfText,
   cubridConfSetsHaReplicaList,
   ValidateConfTextOptions,
@@ -457,12 +457,12 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
       if (confname === 'cmconf') {
         warnings = this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
       } else if (confname === 'haconf') {
-        // Saved with every problem as a warning (an unknown key, a bad HA value, a line the engine cannot read):
-        // the user checks them. A running HA group keeps its values until it is restarted, but every
-        // `cubrid heartbeat` command, status and list included, reads the file from the save on
-        // (util_service.c process_heartbeat).
+        // Refused for a line the engine cannot read: on an ha_mode host every system parameter load reads this
+        // file (server start, csql, every utility, and every `cubrid heartbeat` command), and one such line fails
+        // the whole load. Every other problem (an unknown key, a bad HA value) is saved as a warning, for the user
+        // to check.
         const replicaListElsewhere = await this.cubridConfMaySetReplicaList(userId, hostUid);
-        warnings = validateConfText(paramSchemas.database, confdata, 'haconf', paramSchemas.knownKeys, { replicaListElsewhere });
+        warnings = this.assertValidConfText(paramSchemas.database, confdata, 'haconf', paramSchemas.knownKeys, { replicaListElsewhere });
       } else {
         warnings = this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys);
       }
@@ -610,8 +610,8 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
   /**
    * Checks hand-edited conf text with the shared rules (`validateConfText`, as the property tables use) and
    * refuses it with a 400 that lists each problem ("Line N: [section] key — reason") only for what the engine
-   * cannot read at all (`isUnreadableConfTextProblem`: a line its INI parser cannot read, a broker.conf without a
-   * required key or with a port or shared memory id used twice). Every other problem (a key the catalog does not
+   * cannot read at all (`isRefusedOnSaveConfTextProblem`: a line its INI parser cannot read, a broker.conf without a
+   * required key or with a port or shared memory id used twice; for cubrid_ha.conf the unreadable line only). Every other problem (a key the catalog does not
    * know, a value the rules do not accept) may still be right for the host's engine: returned for the success
    * response as a warning, its severity kept ('error' for what the rules do not accept) so the screen can say the
    * parameters could not be verified.
@@ -624,7 +624,7 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     options?: ValidateConfTextOptions
   ): ConfTextProblem[] {
     const problems = validateConfText(schema, lines, kind, knownKeys, options);
-    const blocking = problems.filter(isUnreadableConfTextProblem);
+    const blocking = problems.filter((problem) => isRefusedOnSaveConfTextProblem(problem, kind));
     if (blocking.length > 0) {
       throw ValidationError.InvalidFieldFormat('confdata', undefined, {
         confname: kind,

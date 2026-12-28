@@ -450,3 +450,16 @@ const REQUIRED_VALUE_CODES = new Set(['EMPTY_READS_AS_ZERO', 'NOT_INT32', 'NOT_H
  */
 export const isUnreadableConfTextProblem = (problem: ConfTextProblem) => UNREADABLE_CODES.has(problem.code)
   || (REQUIRED_VALUE_CODES.has(problem.code ?? '') && REQUIRED_VALUE_KEYS.has(String(problem.key ?? '').toUpperCase()));
+
+// cubrid_ha.conf: a line the engine's INI parser cannot read, or one longer than its buffer, makes ini_parser_load
+// give no file at all, and on an ha_mode host every system parameter load reads cubrid_ha.conf (server start, csql,
+// every utility: system_parameter.c sysprm_load_and_init_internal), so each of them fails.
+const HA_CONF_UNREADABLE_CODES = new Set(['SYNTAX_NOT_KEY_VALUE', 'SYNTAX_LINE_TOO_LONG']);
+
+/**
+ * A problem a save of a `kind` file is refused for: what the engine cannot read the file past. For
+ * cubrid_ha.conf only a line the INI parser cannot read; every HA problem (a key it does not read, a bad
+ * ha_node_list or ha_copy_sync_mode) stays a warning.
+ */
+export const isRefusedOnSaveConfTextProblem = (problem: ConfTextProblem, kind: ConfFileKind) =>
+  (kind === 'haconf' ? HA_CONF_UNREADABLE_CODES.has(problem.code) : isUnreadableConfTextProblem(problem));

@@ -382,14 +382,26 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
       expect(writes()).toHaveLength(1);
     });
 
-    it('saves cubrid_ha.conf with a line the engine cannot read, as a warning (cubrid.conf with it is refused)', async () => {
-      const result = await service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_port_id 59901'], []);
+    it('refuses cubrid_ha.conf with a line the engine cannot read (not key=value, or longer than 512 bytes), and writes nothing', async () => {
+      const refused = (lines: string[]) => expect(service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', lines, []))
+        .rejects.toMatchObject({ additionalData: expect.objectContaining({ reason: 'INVALID_CONF_TEXT', confname: 'haconf' }) });
+      await refused(['[common]', 'ha_port_id 59901']);
+      await refused(['[common]', `ha_db_list=${'x'.repeat(600)}`]);
+      await expect(service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_port_id 59901'], []))
+        .rejects.toMatchObject({ additionalData: expect.objectContaining({ problems: [expect.objectContaining({ code: 'SYNTAX_NOT_KEY_VALUE', lineNo: 2 })] }) });
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('still saves cubrid_ha.conf with only HA problems, each as a warning, beside a refused unreadable line', async () => {
+      // A bad ha_node_list and a key cubrid_ha.conf does not read: warnings, saved.
+      const result = await service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_node_list=hagrp', 'max_clients=5000'], []);
       expect(result).toMatchObject({ success: true });
-      expect((result as { warningProblems: { code: string; lineNo: number }[] }).warningProblems.map(({ code, lineNo }) => [code, lineNo]))
-        .toEqual([['SYNTAX_NOT_KEY_VALUE', 2]]);
+      expect((result as { warningProblems: { code: string }[] }).warningProblems.map(({ code }) => code))
+        .toEqual(expect.arrayContaining(['HA_NODE_LIST_FORMAT', 'HA_CONF_NOT_HA_KEY']));
       expect(writes()).toHaveLength(1);
-      await expect(service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', 'max_clients 100'], []))
-        .rejects.toMatchObject({ additionalData: expect.objectContaining({ reason: 'INVALID_CONF_TEXT' }) });
+      // The same with an unreadable line too: refused, only for that line.
+      await expect(service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_node_list=hagrp', 'max_clients=5000', 'oops'], []))
+        .rejects.toMatchObject({ additionalData: expect.objectContaining({ problems: [expect.objectContaining({ code: 'SYNTAX_NOT_KEY_VALUE', lineNo: 4 })] }) });
       expect(writes()).toHaveLength(1);
     });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateConfText, isBlockingConfTextProblem, isUnreadableConfTextProblem } from '@api-interfaces';
+import { validateConfText, isBlockingConfTextProblem, isUnreadableConfTextProblem, isRefusedOnSaveConfTextProblem } from '@api-interfaces';
 import { resolveParamSchema } from '@api-interfaces/param-schema/resolve-param-schema';
 import { BROKER_PARAM_SCHEMA } from '@api-interfaces/param-schema/broker-param-schema';
 import { resolveBrokerKeyGuards } from '@api-interfaces/param-schema/broker-key-guards';
@@ -233,6 +233,26 @@ describe('validateConfText — broker rules that differ by engine version', () =
     expect(resolveEngineKnownKeys('11.2.3').brokerGuards.JOB_QUEUE_SIZE).toMatchObject({ max: 2048 });
     expect(resolveEngineKnownKeys('11.1.5').brokerGuards.APPL_SERVER.options).not.toContain('CAS_CGW');
     expect(resolveBrokerKeyGuards('CUBRID 11.5.0 (11.5.0.0001-abc)').APPL_SERVER.options).toEqual(['CAS', 'CAS_CGW']);
+  });
+});
+
+describe('isRefusedOnSaveConfTextProblem — cubrid_ha.conf is refused only for a line the engine cannot read', () => {
+  const refused = (text, kind) => validateConfText(DB_SCHEMA, text, kind).filter((p) => isRefusedOnSaveConfTextProblem(p, kind)).map((p) => p.code);
+
+  it('a line that is not key=value, or longer than the engine reads, in cubrid_ha.conf as in cubrid.conf', () => {
+    expect(refused('[common]\nha_port_id 59901', 'haconf')).toEqual(['SYNTAX_NOT_KEY_VALUE']);
+    expect(refused(`[common]\nha_db_list=${'x'.repeat(600)}`, 'haconf')).toEqual(['SYNTAX_LINE_TOO_LONG']);
+    expect(refused('[common]\nmax_clients 100', 'cubridconf')).toEqual(['SYNTAX_NOT_KEY_VALUE']);
+  });
+
+  it('no HA problem of cubrid_ha.conf (a bad ha_node_list, a section never read)', () => {
+    expect(refused('[common]\nha_node_list=hagrp\n[%a]\nha_copy_sync_mode=sync', 'haconf')).toEqual([]);
+  });
+
+  it('the same as isUnreadableConfTextProblem for every other file', () => {
+    const p = { code: 'MISSING_COMMON_SECTION', message: '' };
+    expect(isRefusedOnSaveConfTextProblem(p, 'brokerconf')).toBe(isUnreadableConfTextProblem(p));
+    expect(isRefusedOnSaveConfTextProblem(p, 'haconf')).toBe(false);
   });
 });
 
