@@ -23,7 +23,6 @@ import AutoRollbackOption from './AutoRollbackOption';
 import HostsTable from './HostsTable';
 import UnfinishedJobs from './UnfinishedJobs';
 import BusyOwner from './BusyOwner';
-import { useHaJobOpener } from './haJobOpener';
 import DiffTable from './DiffTable';
 import OldRecords from './OldRecords';
 import HaJobProgress from './HaJobProgress';
@@ -224,13 +223,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       .finally(() => { if (!cancelled) setJobsRead(true); });
     return () => { cancelled = true; };
   }, [hostUid]);
-  const opener = useHaJobOpener();
-  // A job of the other kind opens in its own window; this kind's here.
-  const otherKind = (u) => Boolean(u.job) && u.job !== 'add_nodes';
-  const openItem = (u) => (otherKind(u)
-    ? opener({ hostUid, uuid: u.record.uuid, job: u.job, status: u.status?.job_status })?.()
-    : openUnfinished(u));
-  const canOpenItem = (u) => !otherKind(u) || Boolean(opener({ hostUid, uuid: u.record.uuid, job: u.job, status: u.status?.job_status }));
+  // A job CMS names as another kind is listed, not opened here.
+  const canOpenItem = (u) => !u.job || u.job === 'add_nodes';
 
   // The run found going on when the app opened (or this window mounted again): shown at once, its log
   // coming with the polling. Its own state decides; this host's list of runs only adds the nodes an undo
@@ -623,7 +617,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
 
       {showJobs && (
         <section className="flex flex-col gap-3" {...stepProps('jobs', barIndex)}>
-          <UnfinishedJobs items={unfinished} onOpen={openItem} canOpen={canOpenItem} W={W} L={L} nodesOf={(r) => r.newNodes} error={startError} />
+          <UnfinishedJobs items={unfinished} onOpen={openUnfinished} canOpen={canOpenItem} W={W} L={L} nodesOf={(r) => r.newNodes} error={startError} />
           <UnfinishedJobs
             items={recentEnded} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.newNodes} testId="ha-recent-ended"
             title={W.recentEndedTitle} note={W.recentEndedNote} openLabel={W.recentEndedOpen}

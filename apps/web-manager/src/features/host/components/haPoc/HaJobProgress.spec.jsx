@@ -162,7 +162,7 @@ it('undoes again with the lost host\'s takeover agreed after CMS refused the und
 
 it('offers the undo again a moment later when another job holds the lock, refused at once or by the undo job', async () => {
   mocks.rollback.mockReset();
-  const owner = { host: 'nodeB', uuid: 'o1', task: 'ha_task', job: 'restart', status: 'running' };
+  const owner = { host: 'nodeB', uuid: 'o1', task: 'ha_task', job: 'add_nodes', status: 'running' };
   mocks.rollback.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held by o1 (port 8001 accepts connections)', lock_owner: owner });
   mocks.rollback.mockResolvedValueOnce({ uuid: 'u1', job_status: 'running' });
   let job = { uuid: 'u1', action: 'run', job_status: 'interrupted', phase: 'done', steps: [], log: '' };

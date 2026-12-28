@@ -27,61 +27,65 @@ describe('HaJobRegistry', () => {
     expect(await reg.list('v', 'h')).toEqual([]);
   });
 
-  it('marks a run CMS no longer has, keeps it listed, and leaves it out of the recent runs', async () => {
+  it('marks a run CMS no longer has, keeps it listed, and no longer finds its host', async () => {
     const reg = new HaJobRegistry();
-    const now = new Date().toISOString();
-    await reg.add('u', 'h', { ...record('j1'), startedAt: now });
-    await reg.add('u', 'h', { ...record('j2'), startedAt: now });
+    await reg.add('u', 'h', record('j1'));
+    await reg.add('u', 'h', record('j2'));
     expect(await reg.markGone('u', 'h', 'j1')).toBe(true);
     expect(await reg.markGone('u', 'h', 'j1')).toBe(false);
     expect(await reg.markGone('u', 'h', 'none')).toBe(false);
     expect((await reg.list('u', 'h')).find((r) => r.uuid === 'j1')?.gone).toEqual(expect.any(String));
-    expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j2']);
+    expect(await reg.hostOf('u', 'j1')).toBeUndefined();
+    expect(await reg.hostOf('u', 'j2')).toBe('h');
   });
 
-  it('reads the HA restart runs as such, and not the files of the settings apply runs (removed)', async () => {
+  it('finds the host a run was started on by its uuid, among this user\'s hosts only', async () => {
     const reg = new HaJobRegistry();
-    const now = new Date().toISOString();
-    await reg.add('u', 'h', { ...record('j1'), startedAt: now });
+    expect(await reg.hostOf('u', 'j1')).toBeUndefined();
+    await reg.add('u', 'h/1', record('j1'));
+    await reg.add('u', 'h2', record('j2'));
+    await reg.add('other', 'h3', record('j3'));
+    expect(await reg.hostOf('u', 'j1')).toBe('h/1');
+    expect(await reg.hostOf('u', 'j2')).toBe('h2');
+    expect(await reg.hostOf('u', 'j3')).toBeUndefined();
+    expect(await reg.hostOf('u', 'none')).toBeUndefined();
+  });
+
+  it('reads a registry file again only when its time or size changed, and passes over one it cannot read', async () => {
+    const reg = new HaJobRegistry();
+    await reg.add('u', 'h', record('j1'));
     const dir = path.join(mockDir, 'ha-poc-jobs');
     const userDir = path.join(dir, fs.readdirSync(dir)[0]);
-    fs.writeFileSync(path.join(userDir, 'h.restart.json'), JSON.stringify([{ ...record('r1'), startedAt: now }]));
-    fs.writeFileSync(path.join(userDir, 'h.apply-config.json'), JSON.stringify([{ ...record('a1'), startedAt: now }]));
-    const found = await reg.recent('u', 0);
-    expect(found.map((k) => [k.hostUid, k.kind, k.record.uuid]).sort()).toEqual([['h', 'add-nodes', 'j1'], ['h', 'restart', 'r1']]);
-  });
-
-  it('reads a registry file again only when its time or size changed', async () => {
-    const reg = new HaJobRegistry();
-    const now = new Date().toISOString();
-    await reg.add('u', 'h', { ...record('j1'), startedAt: now });
-    const dir = path.join(mockDir, 'ha-poc-jobs');
-    const file = path.join(dir, fs.readdirSync(dir)[0], 'h.json');
+    const file = path.join(userDir, 'h.json');
+    fs.writeFileSync(path.join(userDir, 'broken.json'), '{');
     fs.utimesSync(file, 1000, 1000);
-    expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j1']);
+    expect(await reg.hostOf('u', 'j1')).toBe('h');
     // The same size and time: the last read is used.
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('j1', 'k1'));
     fs.utimesSync(file, 1000, 1000);
-    expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j1']);
+    expect(await reg.hostOf('u', 'j1')).toBe('h');
+    expect(await reg.hostOf('u', 'k1')).toBeUndefined();
     // Changed: read again.
-    await reg.add('u', 'h', { ...record('j2'), startedAt: now });
-    expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j2', 'k1']);
+    await reg.add('u', 'h', record('j2'));
+    expect(await reg.hostOf('u', 'j1')).toBeUndefined();
+    expect(await reg.hostOf('u', 'k1')).toBe('h');
   });
+
   it('drops what it read of a file once the file is gone', async () => {
     const reg = new HaJobRegistry();
-    const now = new Date().toISOString();
-    await reg.add('u', 'h1', { ...record('j1'), startedAt: now });
-    await reg.add('u', 'h2', { ...record('j2'), startedAt: now });
+    await reg.add('u', 'h1', record('j1'));
+    await reg.add('u', 'h2', record('j2'));
     const cached = () => (reg as unknown as { read: Map<string, unknown> }).read.size;
-    await reg.recent('u', 0);
+    await reg.hostOf('u', 'j1');
     expect(cached()).toBe(2);
     const dir = path.join(mockDir, 'ha-poc-jobs');
     const userDir = path.join(dir, fs.readdirSync(dir)[0]);
     fs.rmSync(path.join(userDir, 'h2.json'));
-    expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j1']);
+    expect(await reg.hostOf('u', 'j2')).toBeUndefined();
+    expect(await reg.hostOf('u', 'j1')).toBe('h1');
     expect(cached()).toBe(1);
     fs.rmSync(userDir, { recursive: true });
-    expect(await reg.recent('u', 0)).toEqual([]);
+    expect(await reg.hostOf('u', 'j1')).toBeUndefined();
     expect(cached()).toBe(0);
   });
 

@@ -1605,7 +1605,7 @@ export const CM = {
     recentEndedOpen: 'See the result',
     pendingCheck: 'Check again',
     busyTitle: 'Another HA job holds this group',
-    busyTask: { add_nodes: 'HA node add', restart: 'HA restart' },
+    busyTask: { add_nodes: 'HA node add' },
     busyOpen: 'Open that job',
     staleLocksTitle: 'HA group lock left by ended jobs',
     staleLocksNote: 'Jobs that ended left their HA group lock on these nodes. The run takes it over only when agreed.',

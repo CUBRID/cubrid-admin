@@ -713,9 +713,9 @@ it('lists the jobs CMS says hold the HA lock, with NCA\'s record for the undo, t
     jobs: [
       { uuid: 'j1', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'fail', error: 'ssh_failed', group_down: true, started_at: 1765414800 },
       { uuid: 'j9', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'interrupted', started_at: 1765414000 },
-      { uuid: 'a1', task: 'ha_task', job: 'restart', action: 'run', job_status: 'rollback_blocked', started_at: 1765414000 },
+      { uuid: 'a1', task: 'ha_task', job: 'other_job', action: 'run', job_status: 'rollback_blocked', started_at: 1765414000 },
     ],
-    group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'restart', since: 1765414000 },
+    group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'other_job', since: 1765414000 },
     lock: '',
   });
   await render(haDb);
@@ -727,9 +727,11 @@ it('lists the jobs CMS says hold the HA lock, with NCA\'s record for the undo, t
   expect(row('old')).toBeNull();
   // Not started from this NCA: listed, its undo not offered from here.
   expect(row('j9').textContent).toContain('(not started from this NCA)');
-  // The other kind: named, and opened in its own window where this build has one.
-  expect(row('a1').textContent).toContain('HA restart');
-  expect(container.querySelector('[data-testid="ha-group-lock-owner"]').textContent).toBe('HA restart · nodeB');
+  // A kind of job this screen does not know: named as CMS names it, and not opened from here.
+  expect(row('a1').textContent).toContain('other_job');
+  expect(tid('ha-unfinished-a1-open')).toBeNull();
+  expect(tid('ha-unfinished-j9-open')).not.toBeNull();
+  expect(container.querySelector('[data-testid="ha-group-lock-owner"]').textContent).toBe('other_job · nodeB');
 
   mocks.status.mockResolvedValue({ uuid: 'j9', action: 'run', job_status: 'interrupted', phase: 'done', steps: [], output: '' });
   await click([...row('j9').querySelectorAll('button')].find((b) => b.textContent === 'Open'));
@@ -747,7 +749,7 @@ it('keeps the target from going on until the unfinished jobs are read, then show
   expect(tid('ha-wizard-steps').getAttribute('data-jobs-read')).toBe('false');
   expect(tid('ha-jobs-reading')).not.toBeNull();
   expect(tid('ha-wizard-next').disabled).toBe(true);
-  await act(async () => answer({ jobs: [], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'restart', since: 1765414000 }, lock: '' }));
+  await act(async () => answer({ jobs: [], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'add_nodes', since: 1765414000 }, lock: '' }));
   expect(tid('ha-wizard-steps').getAttribute('data-jobs-read')).toBe('true');
   expect(current()).toBe('jobs');
 });
@@ -755,7 +757,7 @@ it('keeps the target from going on until the unfinished jobs are read, then show
 it('shows the jobs to go on with on a screen of their own before the target, and goes back to it from the target', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   mocks.jobs.mockResolvedValue([]);
-  mocks.held.mockResolvedValue({ jobs: [], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'restart', since: 1765414000 }, lock: '' });
+  mocks.held.mockResolvedValue({ jobs: [], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'add_nodes', since: 1765414000 }, lock: '' });
   await render(haDb);
   expect(current()).toBe('jobs');
   expect(tid('ha-wizard-steps').getAttribute('data-jobs-read')).toBe('true');
@@ -945,13 +947,13 @@ it('shows a lost host\'s group lock as such, and takes it over only with its own
       confirm_required: ['clear_stale_locks', 'take_over_lost_owner'],
       stale_locks: [
         { node: 'hasl1', holder_host: 'nodeZ', uuid: 'x1', task: 'ha_task', job: 'add_nodes', status: 'fail' },
-        { node: 'hareplica', holder_host: 'nodeY', uuid: 'x2', task: 'ha_task', job: 'restart', status: 'owner_unreachable' },
+        { node: 'hareplica', holder_host: 'nodeY', uuid: 'x2', task: 'ha_task', job: 'other_job', status: 'owner_unreachable' },
       ],
     } });
     await click(button('Get the plan'));
     await poll();
     await toAgree();
-    expect(container.querySelector('[data-testid="ha-plan-stale-lock-hareplica"]').textContent).toBe('hareplicanodeYx2HA restartOwner host not answering');
+    expect(container.querySelector('[data-testid="ha-plan-stale-lock-hareplica"]').textContent).toBe('hareplicanodeYx2other_jobOwner host not answering');
     expect(container.querySelector('[data-testid="ha-plan-lost-owner-note"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
     const box = (id) => container.querySelector(`[data-testid="${id}"] input, input[data-testid="${id}"]`);

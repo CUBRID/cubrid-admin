@@ -21,7 +21,7 @@ import { getHost } from '@host/host-group.util';
 import { ValidationError } from '@error/validation/validation-error';
 import { ValidationErrorCode } from '@error/validation/validation-error-code';
 import { FileService } from '@file/file.service';
-import { HaJobGate, HaService } from '@ha';
+import { HaService } from '@ha';
 import { HostService } from '@host';
 import { Injectable } from '@nestjs/common';
 import { UserRepositoryService } from '@repository';
@@ -264,8 +264,7 @@ export class DatabaseLifecycleService extends BaseService {
   private async startNonHaDatabase(
     userId: string,
     hostUid: string,
-    dbname: string,
-    gate?: HaJobGate
+    dbname: string
   ): Promise<BaseCmsResponse> {
     // Deliberate policy, not a CMS/engine requirement — startdb itself needs
     // no db user credentials. Every database action (this one included) is
@@ -275,26 +274,22 @@ export class DatabaseLifecycleService extends BaseService {
     // (runNonHaAction), so this one call site covers them together.
     await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
 
-    // Refused while an HA job holds the node (CMS refuses it too). A start refused in standalone mode is retried
-    // inside the lock call, so an HA job refusal still reaches withHaJobLock as a thrown CmsError.
-    return this.haService.withHaJobLock(userId, hostUid, async (fields) => {
-      const sendStart = () =>
-        this.executeAsyncCmsJobRequest<StartDatabaseCmsRequest & { task: 'startdb' }, BaseCmsResponse>(
-          userId,
-          hostUid,
-          { task: 'startdb', dbname, ...fields },
-          { skipStatusCheck: true }
-        );
-      let response = await sendStart();
-      for (let attempt = 0; attempt < STANDALONE_RETRY_ATTEMPTS; attempt++) {
-        if (!isCmsStatusFailure(response) || !STANDALONE_MODE_NOTE.test(extractCmsFailureMessage(response))) break;
-        this.logger.warn(`startdb for ${dbname} refused in standalone mode; retrying`);
-        await new Promise((resolve) => setTimeout(resolve, STANDALONE_RETRY_DELAY_MS));
-        response = await sendStart();
-      }
-      checkCmsStatusError(response);
-      return response;
-    }, gate);
+    const sendStart = () =>
+      this.executeAsyncCmsJobRequest<StartDatabaseCmsRequest & { task: 'startdb' }, BaseCmsResponse>(
+        userId,
+        hostUid,
+        { task: 'startdb', dbname },
+        { skipStatusCheck: true }
+      );
+    let response = await sendStart();
+    for (let attempt = 0; attempt < STANDALONE_RETRY_ATTEMPTS; attempt++) {
+      if (!isCmsStatusFailure(response) || !STANDALONE_MODE_NOTE.test(extractCmsFailureMessage(response))) break;
+      this.logger.warn(`startdb for ${dbname} refused in standalone mode; retrying`);
+      await new Promise((resolve) => setTimeout(resolve, STANDALONE_RETRY_DELAY_MS));
+      response = await sendStart();
+    }
+    checkCmsStatusError(response);
+    return response;
   }
 
   /**
@@ -303,18 +298,17 @@ export class DatabaseLifecycleService extends BaseService {
   private async stopNonHaDatabase(
     userId: string,
     hostUid: string,
-    dbname: string,
-    gate?: HaJobGate
+    dbname: string
   ): Promise<BaseCmsResponse> {
     // See startNonHaDatabase's comment — same standing policy, covers
     // stopDatabase, restartDatabase, and runNonHaAction together.
     await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
 
-    return this.haService.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<StopDatabaseCmsRequest & { task: 'stopdb' }, BaseCmsResponse>(
+    return this.executeAsyncCmsJobRequest<StopDatabaseCmsRequest & { task: 'stopdb' }, BaseCmsResponse>(
       userId,
       hostUid,
-      { task: 'stopdb', dbname, ...fields }
-    ), gate);
+      { task: 'stopdb', dbname }
+    );
   }
 
   /**
@@ -508,16 +502,13 @@ export class DatabaseLifecycleService extends BaseService {
 
     const useHa = await this.databaseInfoService.effectiveHaDbForDbname(userId, hostUid, dbname);
 
-    // One HA job check for both steps.
     if (useHa) {
       await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
-      const gate = await this.haService.haJobGate(userId, hostUid);
-      await this.haService.haStop(userId, hostUid, dbname, gate);
-      await this.haService.haStart(userId, hostUid, dbname, gate);
+      await this.haService.haStop(userId, hostUid, dbname);
+      await this.haService.haStart(userId, hostUid, dbname);
     } else {
-      const gate = await this.haService.haJobGate(userId, hostUid);
-      await this.stopNonHaDatabase(userId, hostUid, dbname, gate);
-      await this.startNonHaDatabase(userId, hostUid, dbname, gate);
+      await this.stopNonHaDatabase(userId, hostUid, dbname);
+      await this.startNonHaDatabase(userId, hostUid, dbname);
     }
 
     return await this.databaseInfoService.startInfo(userId, hostUid);
@@ -559,14 +550,12 @@ export class DatabaseLifecycleService extends BaseService {
     }
 
     const targets = haDbNames.filter((dbname) => (action === 'start' ? !running.has(dbname) : running.has(dbname)));
-    const gate = await this.haJobGateFor(userId, hostUid, targets, out);
-    if (!gate) return;
     const results = await mapWithConcurrency(targets, 1, async (dbname) => {
       await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
       if (action === 'start') {
-        await this.haService.haStart(userId, hostUid, dbname, gate);
+        await this.haService.haStart(userId, hostUid, dbname);
       } else {
-        await this.haService.haStop(userId, hostUid, dbname, gate);
+        await this.haService.haStop(userId, hostUid, dbname);
       }
     });
     results.forEach((result, index) => addOutcome(out, targets[index], result));
@@ -604,14 +593,11 @@ export class DatabaseLifecycleService extends BaseService {
     // A failed ha_start/ha_stop request itself, kept whole (failureDetails) so
     // the entry carries CMS's own text as `sendFailure`.
     let sendFailure: FailureDetails | null = null;
-    // An HA job holds the node: nothing sent, the entry says so.
-    const gate = await this.haJobGateFor(userId, hostUid, [HA_NODE_STEP], out);
-    if (!gate) return;
     try {
       if (action === 'start') {
-        await this.haService.haStartNode(userId, hostUid, gate);
+        await this.haService.haStartNode(userId, hostUid);
       } else {
-        await this.haService.haStopNode(userId, hostUid, gate);
+        await this.haService.haStopNode(userId, hostUid);
       }
     } catch (err: unknown) {
       sendFailure = failureDetails(err);
@@ -933,26 +919,6 @@ export class DatabaseLifecycleService extends BaseService {
     }
   }
 
-  /**
-   * One HA job check (HaService.haJobGate) for a bulk action's `targets`: its gate, or null when an HA job holds
-   * the node, each target then failed with that refusal. Not asked without targets.
-   */
-  private async haJobGateFor(
-    userId: string,
-    hostUid: string,
-    targets: string[],
-    out: BulkDatabaseActionResult
-  ): Promise<HaJobGate | null> {
-    if (targets.length === 0) return null;
-    try {
-      return await this.haService.haJobGate(userId, hostUid);
-    } catch (err: unknown) {
-      const failure = failureDetails(err);
-      targets.forEach((dbname) => out.failed.push({ dbname, ...failure }));
-      return null;
-    }
-  }
-
   /** `startdb`/`stopdb` for each of `targets`, NON_HA_BULK_ACTION_CONCURRENCY at a time. */
   private async runNonHaAction(
     userId: string,
@@ -961,10 +927,8 @@ export class DatabaseLifecycleService extends BaseService {
     action: 'start' | 'stop',
     out: BulkDatabaseActionResult
   ): Promise<void> {
-    const gate = await this.haJobGateFor(userId, hostUid, targets, out);
-    if (!gate) return;
     const results = await mapWithConcurrency(targets, NON_HA_BULK_ACTION_CONCURRENCY, (dbname) =>
-      action === 'start' ? this.startNonHaDatabase(userId, hostUid, dbname, gate) : this.stopNonHaDatabase(userId, hostUid, dbname, gate)
+      action === 'start' ? this.startNonHaDatabase(userId, hostUid, dbname) : this.stopNonHaDatabase(userId, hostUid, dbname)
     );
     results.forEach((result, index) => addOutcome(out, targets[index], result));
   }
@@ -1340,8 +1304,7 @@ export class DatabaseLifecycleService extends BaseService {
     userId: string,
     hostUid: string,
     request: CreateDatabaseClientRequest,
-    onUuid?: (uuid: string) => void | Promise<void>,
-    gate?: HaJobGate
+    onUuid?: (uuid: string) => void | Promise<void>
   ): Promise<CreateDatabaseClientResponse> {
     assertValidGeneralVolumeSize(request.numpage, request.pagesize);
     const host = await this.hostService.findHostInternal(userId, hostUid);
@@ -1427,13 +1390,12 @@ export class DatabaseLifecycleService extends BaseService {
       overwrite_config_file: request.overwrite_config_file,
     };
 
-    // Refused while an HA job holds the node (CMS refuses it too).
-    this.logger.log(JSON.stringify(await this.haService.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<CreateDatabaseCmsRequest, CreateDatabaseCmsResponse>(
+    this.logger.log(JSON.stringify(await this.executeAsyncCmsJobRequest<CreateDatabaseCmsRequest, CreateDatabaseCmsResponse>(
       userId,
       hostUid,
-      { ...cmsRequest, ...fields },
+      cmsRequest,
       { onUuid }
-    ), gate)));
+    )));
 
     return { success: true };
   }
@@ -1468,21 +1430,18 @@ export class DatabaseLifecycleService extends BaseService {
     // 1. Create database
     // IMPORTANT: if `createdb` fails, we should stop immediately and not proceed with the remaining steps.
     // We let the original domain error bubble up so the API returns a real FAIL response (HTTP error + note).
-    // One HA job check for createdb and the startdb after it.
-    const gate = await this.haService.haJobGate(userId, hostUid);
     const createDatabaseResult = await this.createDatabaseInternal(
       userId,
       hostUid,
       createDbRequest,
-      onUuid,
-      gate
+      onUuid
     );
 
     response.createDatabase = {
       success: true,
       data: createDatabaseResult,
     };
-    return this.finishCreateDatabase(userId, hostUid, request, response, gate);
+    return this.finishCreateDatabase(userId, hostUid, request, response);
   }
 
   /**
@@ -1511,8 +1470,7 @@ export class DatabaseLifecycleService extends BaseService {
     userId: string,
     hostUid: string,
     request: CreateDatabaseWithConfigRequest,
-    response: CreateDatabaseWithConfigResponse,
-    gate?: HaJobGate
+    response: CreateDatabaseWithConfigResponse
   ): Promise<CreateDatabaseWithConfigResponse> {
     const { username, updateUser, setAutoAddVol, setAutoStart, ...createDbRequest } = request;
 
@@ -1583,10 +1541,10 @@ export class DatabaseLifecycleService extends BaseService {
     // above rejects HA hosts outright), so no ha_start branch is needed.
     if (setAutoStart || wantsPasswordChange) {
       try {
-        await this.haService.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<
+        await this.executeAsyncCmsJobRequest<
           StartDatabaseCmsRequest & { task: 'startdb' },
           BaseCmsResponse
-        >(userId, hostUid, { task: 'startdb', dbname: createDbRequest.dbname, ...fields }), gate);
+        >(userId, hostUid, { task: 'startdb', dbname: createDbRequest.dbname });
         const startInfo = await this.databaseInfoService.startInfo(userId, hostUid);
         response.startDatabase = {
           success: true,
@@ -1773,13 +1731,12 @@ export class DatabaseLifecycleService extends BaseService {
 
     this.logger.debug(`Deleting database: ${dbname} on host: ${hostUid}`);
 
-    // Refused while an HA job holds the node (CMS refuses it too).
-    return this.haService.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<DeleteDatabaseCmsRequest, DeleteDatabaseCmsResponse>(
+    return this.executeAsyncCmsJobRequest<DeleteDatabaseCmsRequest, DeleteDatabaseCmsResponse>(
       userId,
       hostUid,
-      { ...cmsRequest, ...fields },
+      cmsRequest,
       { skipStatusCheck: true, onUuid }
-    ));
+    );
   }
 
   /**
