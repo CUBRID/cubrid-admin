@@ -37,24 +37,12 @@ export function confValues(text) {
   return values;
 }
 
-/** databases.txt as { database: its line's fields }. */
-function databaseLines(text) {
-  const values = new Map();
-  for (const line of lines(text)) {
-    const fields = line.split(/\s+/);
-    values.set(fields[0], fields.slice(1).join(' '));
-  }
-  return values;
-}
-
 /**
- * The keys whose value differs between the text loaded and the text saved (added and removed ones
- * too), as [{ host, file, key }]: `host` is the node the file is on, `file` its name.
+ * The keys (as confValues names them) whose value differs between the text loaded and the text saved, added and
+ * removed ones too.
  */
-export function confChangedKeys({ before, after, host, file }) {
-  const read = file === 'databases.txt' ? databaseLines : confValues;
-  const a = read(before);
-  const b = read(after);
-  const keys = [...new Set([...a.keys(), ...b.keys()])].filter((key) => a.get(key) !== b.get(key));
-  return keys.map((key) => ({ host, file, key }));
+export function confChangedKeys({ before, after }) {
+  const a = confValues(before);
+  const b = confValues(after);
+  return [...new Set([...a.keys(), ...b.keys()])].filter((key) => a.get(key) !== b.get(key));
 }

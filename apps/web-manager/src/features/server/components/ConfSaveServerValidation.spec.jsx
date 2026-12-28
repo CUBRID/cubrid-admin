@@ -261,20 +261,21 @@ it('says a saved cubrid_ha.conf saved, even on a host of a running HA group', as
   expect(confirmMock).not.toHaveBeenCalled();
   await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_sync_mode=sync');
   await act(async () => q('cubrid-config-save-btn').click());
-  expect(confirmMock.mock.calls[0][0].description).toBe('Make the same change on every HA node. The saved values take effect when the whole group is restarted. Save it?');
+  expect(confirmMock.mock.calls[0][0].description).toBe(CM.haConfSaveConfirmDesc);
   expect(store.getState().lastRestart).toBeNull();
   expect(store.getState().lastStatus).toMatchObject({ type: 'success' });
 });
 
 it('after saving cubrid_ha.conf, says how each changed key takes effect', async () => {
-  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_port_id=59901\nha_mode=on'));
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_port_id=59901\nha_mode=on\nha_node_list=g@a:b'));
   hostApi.setHostConfig.mockResolvedValue({ success: true });
   await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
   await settle();
   expect(q('ha-saved-notice')).toBeNull();
-  await edit(q('cubrid-config-textarea'), '[common]\nha_port_id=59902\nha_mode=on\nha_copy_sync_mode=sync:sync\nha_max_heartbeat_gap=6');
+  await edit(q('cubrid-config-textarea'), '[common]\nha_port_id=59902\nha_mode=on\nha_node_list=g@a:b:c\nha_copy_sync_mode=sync:sync:sync\nha_max_heartbeat_gap=6');
   await act(async () => q('cubrid-config-save-btn').click());
 
+  expect(q('ha-saved-reload').textContent).toBe(CM.haSaved.reload('ha_node_list'));
   expect(q('ha-saved-group').textContent).toBe(CM.haSaved.group('ha_port_id'));
   expect(q('ha-saved-group-only').textContent).toBe(CM.haSaved.groupOnly('ha_max_heartbeat_gap'));
   expect(q('ha-saved-node').textContent).toBe(CM.haSaved.node('ha_copy_sync_mode'));

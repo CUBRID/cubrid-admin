@@ -42,9 +42,13 @@ const COMMON_SECTION: Record<Exclude<ConfFileKind, 'cmconf'>, string> = { cubrid
 /**
  * The sections the engine reads from cubrid_ha.conf (system_parameter.c
  * prm_read_and_parse_ini_file without SYSPRM_IGNORE_HA): [common],
- * [standalone] (SA mode) and [%host|*] / [%host|user]. Not [service] or [@db].
+ * [standalone] (SA mode) and [%host|*] / [%host|user]. Not [service] or [@db],
+ * and not [%host] or [%host|]: the engine looks a host's sections up by the
+ * whole name "%<host>|*" and "%<host>|<user>" (prm_section_cmp compares the
+ * length too), so those never match.
  */
-const haConfSectionRead = (name: string | null) => name === null || name === 'common' || name === 'standalone' || name.startsWith('%');
+const haConfSectionRead = (name: string | null) =>
+  name === null || name === 'common' || name === 'standalone' || /^%[^|]+\|.+$/.test(name);
 
 // Broker guards for a caller with no host version (no `knownKeys`): the
 // newest released line's rules (11.4), which is also what this check used
@@ -296,7 +300,7 @@ function haNodeListProblems(sections: ConfSections, commonSection: string, mayBe
   const hosts = new Map<string, string[]>();
   for (const section of sections) {
     const name = section.name?.toLowerCase() ?? '';
-    if (!name.startsWith('%')) continue;
+    if (!name.startsWith('%') || !haConfSectionRead(name)) continue;
     const bar = name.indexOf('|');
     const host = bar > 0 ? name.slice(1, bar) : name.slice(1);
     const user = bar > 0 ? name.slice(bar + 1) : '';

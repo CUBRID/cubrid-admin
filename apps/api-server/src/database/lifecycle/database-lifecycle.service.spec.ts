@@ -1174,18 +1174,18 @@ describe('DatabaseLifecycleService', () => {
         }
       });
 
-      it('neither waits nor starts when CMS refuses the stop, and gives its answer on the stop step', async () => {
+      it('neither waits nor starts when CMS answers the stop with a failure, and gives its answer on the stop step', async () => {
         const pause = jest.spyOn(service as any, 'pause');
         const send = cmsClient.postAuthenticated.getMockImplementation()!;
         cmsClient.postAuthenticated.mockImplementation(async (url, body) => {
           const { task } = body as { task: string };
-          if (task === 'ha_stop') return { status: 'failure', task, note: 'another HA job holds this node' } as any;
+          if (task === 'ha_stop') return { status: 'failure', task, note: 'cubrid heartbeat stop failed' } as any;
           return send(url, body);
         });
         const result = await service.restartHaNode(mockUserId, mockHostUid, false);
         expect(haTasks().map((c) => c.task)).toEqual(['ha_stop']);
         expect(pause).not.toHaveBeenCalled();
-        expect(result).toMatchObject({ role: 'slave', start: null, stop: { succeeded: [], failed: [expect.objectContaining({ dbname: HA_NODE_STEP, error: expect.stringContaining('another HA job holds this node') })] } });
+        expect(result).toMatchObject({ role: 'slave', start: null, stop: { succeeded: [], failed: [expect.objectContaining({ dbname: HA_NODE_STEP, error: expect.stringContaining('cubrid heartbeat stop failed') })] } });
         expect(result).not.toHaveProperty('stopNotFinished');
       });
 

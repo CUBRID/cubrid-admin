@@ -11,9 +11,10 @@ import { databaseApi } from '../../../database/databaseApi';
 import { fetchDatabaseStartInfo } from '../../../database/databaseCoreSlice';
 import { monitoringApi } from '../../../server/monitoringApi';
 import { nodeRoleOf } from './nodeRole';
+import { failureText } from '../../../../infrastructure/errors/serverErrorText';
 
 
-const stepErrors = (step) => (step?.failed ?? []).map((f) => f.error).filter(Boolean);
+const stepErrors = (step, CM) => (step?.failed ?? []).map((f) => failureText(f, CM)).filter(Boolean);
 
 /**
  * Restart HA on one node (POST ha-node/restart): heartbeat stop, wait, start; the other nodes go on. The role is
@@ -74,8 +75,8 @@ function NodeRestartWindow({ hostUid }) {
   };
 
   const problems = done ? [
-    ...stepErrors(result.stop).map((e) => `${N.step.stop}: ${e}`),
-    ...stepErrors(result.start).map((e) => `${N.step.start}: ${e}`),
+    ...stepErrors(result.stop, CM).map((e) => `${N.step.stop}: ${e}`),
+    ...stepErrors(result.start, CM).map((e) => `${N.step.start}: ${e}`),
   ] : [];
 
   return (

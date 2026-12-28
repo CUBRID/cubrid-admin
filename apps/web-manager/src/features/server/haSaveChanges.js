@@ -11,10 +11,10 @@ const bareKey = (key) => key.replace(/^\[[^\]]*\]\s*/, '');
  */
 export function haSaveChanges(confname, before, after, { isHa = false } = {}) {
   if (confname !== 'haconf' && !(confname === 'cubridconf' && isHa)) return null;
-  const changed = [...new Set(confChangedKeys({ before, after, file: confname }).map((k) => bareKey(k.key)))];
+  const changed = [...new Set(confChangedKeys({ before, after }).map(bareKey))];
   const keys = confname === 'haconf' ? changed : changed.filter((k) => k.startsWith('ha_') || HA_MASTER_START_KEYS.includes(k));
   if (keys.length === 0) return null;
-  const out = { group: [], groupOnly: [], node: [], notWhileRunning: [], syncMode: false };
+  const out = { reload: [], group: [], groupOnly: [], node: [], notWhileRunning: [], syncMode: false };
   for (const key of keys) {
     // A key not to be changed while the group runs is named only as that (no restart makes it right).
     if (HA_NOT_WHILE_RUNNING_KEYS.includes(key)) out.notWhileRunning.push(key);

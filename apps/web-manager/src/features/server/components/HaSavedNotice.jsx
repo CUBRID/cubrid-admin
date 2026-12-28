@@ -13,6 +13,7 @@ export default function HaSavedNotice({ changes, onNodeRestart, onClose }) {
   if (!changes) return null;
   const list = (keys) => keys.join(', ');
   const lines = [
+    changes.reload.length > 0 && { id: 'reload', text: N.reload(list(changes.reload)) },
     changes.group.length > 0 && { id: 'group', text: N.group(list(changes.group)) },
     changes.groupOnly.length > 0 && { id: 'group-only', text: N.groupOnly(list(changes.groupOnly)) },
     changes.node.length > 0 && { id: 'node', text: N.node(list(changes.node)) },

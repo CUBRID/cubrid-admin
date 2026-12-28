@@ -14,6 +14,7 @@ vi.mock('../../hostSlice', () => ({ refreshHaInfo: (hostUid) => ({ type: 'refres
 vi.mock('../../../database/databaseCoreSlice', () => ({ fetchDatabaseStartInfo: (hostUid) => ({ type: 'startInfo', payload: hostUid }) }));
 import haRestartReducer, { openHaNodeRestart } from '../../haRestartSlice';
 import { CM } from '../../../../constants/cmLabels';
+import { CM_KO } from '../../../../constants/cmLabels.ko';
 import HaNodeRestartModal from './HaNodeRestartModal';
 import { nodeRoleOf } from './nodeRole';
 
@@ -99,6 +100,20 @@ it('says when the start was not sent because HA databases still ran, and shows t
   expect(q('ha-node-restart-stop-not-finished').textContent).toBe(N.stopNotFinished);
   expect(q('ha-node-restart-problems').textContent).toContain(`${N.step.stop}: hadb1 still running`);
   expect(q('ha-node-restart-done')).toBeNull();
+});
+
+it('words a failed step in the screen language, not the server sentence', async () => {
+  const fixed = { user: () => ({ preferences: { uiLocale: 'ko' } }), host: () => ({ hosts: [{ uid: 'h1', alias: 'nodeA' }], authorizedHosts: ['h1'] }) };
+  store = configureStore({ reducer: { ...fixed, haRestart: haRestartReducer } });
+  mocks.heartbeat.mockResolvedValue(hb('slave'));
+  mocks.restart.mockResolvedValue({
+    role: 'slave', start: null, roleAfter: 'slave',
+    stop: { succeeded: [], failed: [{ dbname: STEP, code: 'HA_STILL_RUNNING_AFTER_STOP', type: '/errors/database/ha_still_running_after_stop', error: 'Still running after the HA stop: hadb1', dbnames: ['hadb1'] }], skipped: [] },
+  });
+  await open();
+  await click(q('ha-node-restart-run'));
+  expect(q('ha-node-restart-problems').textContent).toContain(`${CM_KO.haNodeRestart.step.stop}: HA 중지 후에도 실행 중: hadb1`);
+  expect(q('ha-node-restart-problems').textContent).not.toContain('Still running');
 });
 
 it('says when the host is not an HA node', async () => {

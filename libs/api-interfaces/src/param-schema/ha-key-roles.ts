@@ -4,7 +4,21 @@
 // heartbeat off and on; cub_master keeps running).
 
 /** Must be the same on every node of the HA group; taken by a restart of the whole group. */
-export const HA_COMMON_KEYS: readonly string[] = ['ha_port_id', 'ha_node_list', 'ha_replica_list', 'ha_db_list'];
+export const HA_COMMON_KEYS: readonly string[] = ['ha_port_id', 'ha_db_list'];
+
+/**
+ * RELOADABLE keys that `cubrid heartbeat reload` applies on the node it runs on
+ * (hb_reload_config: the node and replica lists and the ping hosts; the disk
+ * check reads its interval each time).
+ */
+export const HA_RELOAD_KEYS: readonly string[] = [
+  'ha_node_list',
+  'ha_replica_list',
+  'ha_ping_hosts',
+  'ha_tcp_ping_hosts',
+  'ha_ping_timeout',
+  'ha_check_disk_failure_interval',
+];
 
 /**
  * Read by cub_master only when it starts (not RELOADABLE): a restart of one
@@ -30,16 +44,17 @@ export const HA_MASTER_START_KEYS: readonly string[] = [
 /** Not to be changed while the group runs: a restart does not carry the change through. */
 export const HA_NOT_WHILE_RUNNING_KEYS: readonly string[] = ['ha_mode', 'ha_db_list', 'ha_copy_log_base'];
 
-export type HaKeyTakesEffect = 'group' | 'groupOnly' | 'node';
+export type HaKeyTakesEffect = 'reload' | 'group' | 'groupOnly' | 'node';
 
 /**
- * How a changed key takes effect: `group` a common key (the same on every
- * node, then the whole group restarts), `groupOnly` a key of this node that
+ * How a changed key takes effect: `reload` cubrid heartbeat reload on each
+ * node, `group` a common key (the same on every node, then the whole group restarts), `groupOnly` a key of this node that
  * cub_master reads (only the whole group restart takes it), `node` any other
  * key of this node (a restart of this node or of the group).
  */
 export function haKeyTakesEffect(key: string): HaKeyTakesEffect {
   const k = key.trim().toLowerCase();
+  if (HA_RELOAD_KEYS.includes(k)) return 'reload';
   if (HA_COMMON_KEYS.includes(k)) return 'group';
   if (HA_MASTER_START_KEYS.includes(k)) return 'groupOnly';
   return 'node';

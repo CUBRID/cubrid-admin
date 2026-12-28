@@ -1645,7 +1645,7 @@ export const CM_KO = {
   brokerConfigSaveConfirmDesc: '이 변경 사항을 적용하려면 브로커를 재시작해야 합니다. 저장하시겠습니까?',
   cubridConfSaveConfirmDesc: '이 변경 사항을 적용하려면 데이터베이스 서버를 재시작해야 합니다. 클라이언트 파라미터는 브로커 등 클라이언트를 다시 시작할 때 적용됩니다. 저장하시겠습니까?',
   cmConfSaveConfirmDesc: '이 변경 사항을 적용하려면 CMS(cub_manager)를 재시작해야 합니다. 저장하시겠습니까?',
-  haConfSaveConfirmDesc: '모든 HA 노드에서 같게 고치세요. 저장한 값은 그룹 전체 재시작으로 반영됩니다. 저장하시겠습니까?',
+  haConfSaveConfirmDesc: '모든 HA 노드에서 같게 고치세요. ha_node_list, ha_replica_list, ping 설정(ha_ping_hosts, ha_tcp_ping_hosts, ha_ping_timeout), ha_check_disk_failure_interval은 각 노드에서 cubrid heartbeat reload 뒤, 그 밖의 값은 HA를 다시 시작한 뒤 적용됩니다. 저장하시겠습니까?',
   confSaveNeedsCmsAdminMsg: (file) => `${file}은(는) CMS 관리자 권한이 있는 계정만 저장할 수 있습니다. 그런 계정으로 이 호스트에 연결해 다시 저장하세요.`,
   databasesTxtSaveConfirmDesc: 'databases.txt는 다음 연결이나 유틸리티 실행부터 바로 쓰입니다. DB 이름, 경로, 호스트를 잘못 고치면 DB 시작과 HA 복제가 실패합니다. 저장하시겠습니까?',
   brokerConfigRestartRequiredNotice: '이 변경 사항을 적용하려면 브로커를 재시작해야 합니다.',
@@ -1661,6 +1661,7 @@ export const CM_KO = {
   // HA 설정 저장 뒤: 바뀐 키마다 언제 적용되는지(HaSavedNotice).
   haSaved: {
     title: '저장한 HA 설정은 재시작해야 반영됨',
+    reload: (keys) => `${keys} 바뀜: 각 노드에서 cubrid heartbeat reload 뒤 반영`,
     group: (keys) => `공통 파라미터 바뀜(${keys}): 모든 노드에 같은 값을 저장한 뒤 그룹 전체 재시작`,
     groupOnly: (keys) => `${keys} 바뀜: 그룹 전체 재시작으로 반영(이 노드 재시작으로는 반영 안 됨)`,
     node: (keys) => `${keys} 바뀜: 이 노드 재시작 또는 그룹 전체 재시작으로 반영`,

@@ -1206,7 +1206,7 @@ export class DatabaseLifecycleService extends BaseService {
    * starts (HA_MASTER_START_KEYS) do not take effect. On the Master this is a failover: another node becomes Master
    * and this one comes back as Slave; on any node but a Slave or a Replica it is done only with
    * `agreeMasterFailover`, the role being read now, not taken from the client. The start is not sent when the wait ends with HA databases still running, nor
-   * when CMS answers the stop with a refusal (an HA job holding the node, for one). Refused while a job runs on the host; the HA
+   * when CMS answers the stop with a failure. Refused while a job runs on the host; the HA
    * databases are held for the whole sequence.
    */
   @HandleCmsErrors()
@@ -1221,8 +1221,8 @@ export class DatabaseLifecycleService extends BaseService {
     return this.holdingDatabases(userId, hostUid, [...haNode.haDbNames], 'restartHaNode', async () => {
       const stop: BulkDatabaseActionResult = { succeeded: [], failed: [], skipped: [] };
       await this.runHaNodeAction(userId, hostUid, haNode, 'stop', stop);
-      // CMS answered the stop with a refusal (its note, e.g. an HA job holds the node) and HA was not seen stopped:
-      // no wait, no start; the stop step carries CMS's answer. A stop without CMS's answer (timed out, no
+      // CMS answered the stop with a failure (its note) and HA was not seen stopped: no wait, no start; the stop
+      // step carries CMS's answer. A stop without CMS's answer (timed out, no
       // connection) may still be stopping, so it is waited for as any other.
       if (stop.failed.some((f) => typeof (f as { sendFailure?: { cmsNote?: unknown } }).sendFailure?.cmsNote === 'string')) {
         return { role: role ?? 'unknown', stop, start: null, roleAfter: await this.readHaRole(userId, hostUid) };
