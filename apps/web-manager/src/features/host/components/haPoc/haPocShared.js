@@ -253,11 +253,6 @@ export function fullRestartPhases(steps) {
   });
 }
 
-/**
- * Whether the job still needs polling (and holds the app's changes back): only while CMS says
- * running (an undo is running too). Any other state, known or not, ends it, so a state this
- * screen does not know never keeps the lock.
- */
 /** CMS's auto_rollback_result as the screen names it (undone labels). */
 const AUTO_ROLLBACK_RESULTS = { rolled_back: 'yes', rollback_failed: 'failed', rollback_blocked: 'blocked', rollback_cancelled: 'cancelled', not_run: 'notRun' };
 
@@ -332,6 +327,11 @@ export const otherJobNodes = (job, recordNodes) => {
 /** Space-separated items of a CMS field ("host:path host:path"). */
 export const spaceItems = (v) => (typeof v === 'string' ? v.split(' ').filter(Boolean) : []);
 
+/**
+ * Whether the job still needs polling (and holds the app's changes back): only while CMS says
+ * running (an undo is running too). Any other state, known or not, ends it, so a state this
+ * screen does not know never keeps the lock.
+ */
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
 
 /** The rows of what an earlier node of a name being added left (CMS old_records), with a node. */

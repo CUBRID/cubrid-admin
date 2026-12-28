@@ -99,4 +99,18 @@ describe('HaJobRegistry', () => {
     await expect(failed).rejects.toThrow('write failed');
     await expect(next).resolves.toBe('written');
   });
+  it('keeps the last whole file when a write fails part way', async () => {
+    const reg = new HaJobRegistry();
+    await reg.add('u', 'h', record('j1'));
+    const dir = path.join(mockDir, 'ha-poc-jobs');
+    const file = path.join(dir, fs.readdirSync(dir)[0], 'h.json');
+    // The file beside it cannot be written (a folder there): the write fails before the registry file is touched.
+    fs.mkdirSync(`${file}.${process.pid}.tmp`);
+    await expect(reg.add('u', 'h', record('j2'))).rejects.toThrow();
+    expect((await reg.list('u', 'h')).map((r) => r.uuid)).toEqual(['j1']);
+    fs.rmdirSync(`${file}.${process.pid}.tmp`);
+    await reg.add('u', 'h', record('j2'));
+    expect((await reg.list('u', 'h')).map((r) => r.uuid)).toEqual(['j2', 'j1']);
+    expect(fs.readdirSync(path.dirname(file)).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+  });
 });

@@ -112,6 +112,21 @@ export class HaJobRegistry {
     return run;
   }
 
+  /**
+   * Writes a registry file whole or not at all: into a file beside it, then renamed over it, so a server stopped or
+   * a disk filled in the middle of the write leaves the last whole file (and at most the file beside it).
+   */
+  private async writeRecords(file: string, records: HaJobRecord[]): Promise<void> {
+    const tmp = `${file}.${process.pid}.tmp`;
+    try {
+      await fs.writeFile(tmp, JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+      await fs.rename(tmp, file);
+    } catch (err) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      throw err;
+    }
+  }
+
   /** A registry file's records (undefined when it cannot be read or parsed), from the last read while unchanged. */
   private async readRecords(file: string): Promise<unknown> {
     try {
@@ -132,7 +147,7 @@ export class HaJobRegistry {
     return this.changeOf(file, async () => {
       const records = [record, ...(await this.list(userId, hostUid)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);
       await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      await fs.writeFile(file, JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+      await this.writeRecords(file, records);
     });
   }
 
@@ -144,7 +159,7 @@ export class HaJobRegistry {
       const record = records.find((r) => r.uuid === uuid);
       if (!record || record.gone) return false;
       record.gone = new Date().toISOString();
-      await fs.writeFile(file, JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+      await this.writeRecords(file, records);
       return true;
     });
   }
