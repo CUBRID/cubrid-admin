@@ -1287,6 +1287,52 @@ it('sends the service heartbeat choice, and runs the full restart the plan asks 
   }
 });
 
+it('leaves no earlier plan to start a run from when the plan asked again does not come, and asks the next one\'s agreements again', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    const plan = { local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null,
+      confirm_required: ['confirm_new_node_db_restart'], changes: [], steps: [] };
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan });
+    await click(button('Get the plan'));
+    await poll();
+    await toAgree();
+    await click(tid('ha-plan-confirm-confirm_new_node_db_restart'));
+    expect(button('Start').disabled).toBe(false);
+    const asked = mocks.start.mock.calls.length;
+
+    // Asked again: until its answer comes, the earlier plan is not there to go on with.
+    let fail;
+    mocks.start.mockReturnValueOnce(new Promise((resolve, reject) => { fail = reject; }));
+    await click(button('Get the plan again'));
+    expect(current()).toBe('request');
+    expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('none');
+    expect(tid('ha-wizard-next').disabled).toBe(true);
+    expect(tid('ha-wizard-start')).toBeNull();
+
+    // No answer in time: said on the request, and still nothing to start.
+    await act(async () => fail(Object.assign(new Error('timeout of 60000ms exceeded'), { code: 'ECONNABORTED' })));
+    expect(tid('ha-start-error').textContent).toBe('No answer in time: get the plan again');
+    expect(current()).toBe('request');
+    expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('none');
+    expect(tid('ha-wizard-next').disabled).toBe(true);
+    expect(tid('ha-wizard-start')).toBeNull();
+    expect(mocks.start).toHaveBeenCalledTimes(asked + 1);
+
+    // The next plan: what was agreed on the earlier one does not count for it.
+    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '', plan });
+    await click(button('Get the plan'));
+    await poll();
+    await toAgree();
+    expect(tid('ha-plan-confirm-confirm_new_node_db_restart').checked).toBe(false);
+    expect(button('Start').disabled).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('turns the automatic undo off when the plan asked again no longer offers it, and runs without it', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

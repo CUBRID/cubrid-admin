@@ -124,11 +124,6 @@ export const jobRunNotes = (job) => {
   };
 };
 /**
- * What the job found on the nodes (CMS status): the nodes that started HA by themselves while a full restart had
- * the group stopped ("host:state ...": self_started, also on a job that ended well), who does not see whom in the
- * heartbeat status ("; ": nodes_not_seen) and the HA ports that did not get through ("; ": port_blocked).
- */
-/**
  * A settings apply run held to its plan (plan_uuid) that CMS refused as plan_changed: the changed files and keys that
  * need a restart, then and now ("plan: <host> <file> <key>,...; now: ..."), each as "<host> · <file> · <key>".
  */
@@ -158,6 +153,11 @@ export const jobNotes = (job) => {
     fileErrors: [job?.plan_error, job?.log_error].filter((e) => typeof e === 'string' && e),
   };
 };
+/**
+ * What the job found on the nodes (CMS status): the nodes that started HA by themselves while a full restart had
+ * the group stopped ("host:state ...": self_started, also on a job that ended well), who does not see whom in the
+ * heartbeat status ("; ": nodes_not_seen) and the HA ports that did not get through ("; ": port_blocked).
+ */
 export const nodeFindings = (job) => ({
   selfStarted: nodeList(job?.self_started).map((x) => {
     const at = x.indexOf(':');
@@ -423,14 +423,14 @@ export const isSshConfirmed = (node) => node.accepted
   && Boolean(node.check?.hostkey_sha256)
   && Boolean(node.ssh.osPassword);
 
+/** The rows of a table CMS gives: an array, without the entries that are not objects (null and the like). */
+export const rowsOf = (value) => (Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : []);
+
 /**
  * The plan's warning lines without the ones its tables already show (the differences from this
  * server, the master's archive check, the host name problems): CMS writes each of those also as a
  * line, in the form rebuilt here. A line in another form stays.
  */
-/** The rows of a table CMS gives: an array, without the entries that are not objects (null and the like). */
-export const rowsOf = (value) => (Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : []);
-
 export const warningsBesideTables = (plan) => {
   const notSet = (v) => v || 'not set';
   const shown = new Set([

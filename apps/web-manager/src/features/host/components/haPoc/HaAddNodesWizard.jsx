@@ -435,6 +435,12 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const startJob = async (action, optionsNow = options) => {
     setStarting(true);
     setStartError(null);
+    // A plan asked for takes the place of the one before it, with what was agreed on it: when the request fails
+    // (or its answer does not come), no earlier plan is left to start a run from.
+    if (action === 'plan') {
+      setPlanJob(null);
+      setPlanAgreed([]);
+    }
     try {
       setLoginFailure(null);
       setBusy(null);
@@ -443,17 +449,14 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       const res = await hostApi.haAddNodesStart(hostUid, buildAddNodesRequest({ ...request, options: optionsNow, dbaPasswords: dbaList }, action, agreed));
       if (res?.busy) {
         setBusy(res);
-        if (action === 'plan') setPlanJob(null);
         return;
       }
       if (res?.login_failed) {
         setLoginFailure(res);
-        if (action === 'plan') setPlanJob(null);
         return;
       }
       if (res?.refused) {
         setStartRefused(res);
-        if (action === 'plan') setPlanJob(null);
         return;
       }
       started(action, res, optionsNow);
