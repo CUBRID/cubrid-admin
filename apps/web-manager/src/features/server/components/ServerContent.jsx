@@ -16,6 +16,7 @@ import SystemStatusSection from './server/SystemStatusSection';
 import HostReadErrorBanner from './server/HostReadErrorBanner';
 import DatabaseListSection from './server/DatabaseListSection';
 import HaClusterStatusSection from './server/HaClusterStatusSection';
+import HaReplicationSection from './haApplyInfo/HaReplicationSection';
 import MonitoringSettingsPopover from '../../user/components/MonitoringSettingsPopover';
 import { Typography } from '../../../components/ds/foundation/Typography';
 import { Icon } from '../../../components/ds/foundation/Icon';
@@ -302,6 +303,8 @@ const Component = function ServerContent({ hostUid }) {
       <div className="flex-1 overflow-y-auto p-6 space-y-4">
         <HostReadErrorBanner hostUid={hostUid} startInfoError={startInfoError} statusReadActive={isHA || isSystemStatusExpanded} />
         <HaClusterStatusSection hostUid={hostUid} />
+        {/* POC (HA applyinfo): copy and apply state of the HA databases logged in to. */}
+        <HaReplicationSection hostUid={hostUid} isTabActive={isTabActive} intervalSec={preferences.dashboardInterval} />
         <DatabaseVolumes hostUid={hostUid} activeDatabases={activeDatabases} dbListStatus={dbListStatus} refreshKey={volumesRefreshKey} isShown={activeMainTab === `host:${hostUid}`} />
         <Brokers hostUid={hostUid} isSection={true} />
         <SystemStatusSection hostUid={hostUid} isTabActive={isTabActive} onExpandedChange={handleSystemStatusExpanded} />
