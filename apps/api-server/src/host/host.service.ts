@@ -17,7 +17,9 @@ import {
   ensureUngroupedGroup,
   findDuplicateAlias,
   findDuplicateHost,
+  findGroupNameConflict,
   findHostRef,
+  GroupNameConflict,
   getHost,
   isValidGroupNameStart,
   MAX_HOST_ALIAS_LENGTH,
@@ -27,9 +29,42 @@ import {
   toSafeHost,
   updateGroup,
   UNGROUPED_GROUP_ID,
+  UNGROUPED_GROUP_NAME,
 } from './host-group.util';
 
 export type AddHostPayload = AddHostRequest & { groupId?: string };
+
+/** The 400 for a group name that is reserved or another group's (findGroupNameConflict). */
+function groupNameConflictError(conflict: GroupNameConflict, groupName: string): HostError {
+  const message = conflict === 'RESERVED_GROUP_NAME'
+    ? `"${groupName}" cannot be used as a group name — "${UNGROUPED_GROUP_NAME}" is reserved.`
+    : `A group named "${groupName}" already exists.`;
+  return HostError.InvalidFormat({ field: 'name', reason: conflict, groupName, message });
+}
+
+/**
+ * The 400 for what updateGroup refused (its error codes), for a rename to `name`; any other error as it is.
+ * Shared by updateHostGroup and markGroupHa, so a rename takes the same checks either way.
+ */
+function groupUpdateError(e: unknown, name: string | undefined): unknown {
+  const code = String((e as Error | undefined)?.message || '');
+  if (code === 'BLANK_GROUP_NAME_NOT_ALLOWED') {
+    return HostError.InvalidFormat({ field: 'name', reason: 'BLANK_GROUP_NAME_NOT_ALLOWED', message: 'A group name is required.' });
+  }
+  if (code === 'GROUP_NAME_INVALID_START') {
+    return HostError.InvalidFormat({ field: 'name', reason: 'GROUP_NAME_INVALID_START', groupName: name, message: `"${name}" is not a valid group name — it must start with a letter or digit.` });
+  }
+  if (code === 'DEFAULT_HOST_NOT_IN_GROUP') {
+    return HostError.InvalidFormat({ field: 'defaultHostUid', reason: 'DEFAULT_HOST_NOT_IN_GROUP', message: 'The default host must already be a member of this group.' });
+  }
+  if (code === 'RESERVED_GROUP_NAME' || code === 'DUPLICATED_GROUP_NAME') {
+    return groupNameConflictError(code, String(name ?? '').trim());
+  }
+  if (code === 'CANNOT_RENAME_UNGROUPED') {
+    return HostError.InvalidFormat({ field: 'name', reason: 'CANNOT_RENAME_UNGROUPED', message: 'The "Ungrouped" bucket cannot be renamed.' });
+  }
+  return e;
+}
 
 /**
  * updateHost's checks: the host exists, the alias is valid and unused, and no
@@ -167,6 +202,10 @@ export class HostService {
       if (!isValidGroupNameStart(trimmed)) {
         throw HostError.InvalidFormat({ field: 'name', reason: 'GROUP_NAME_INVALID_START', groupName: trimmed, message: `"${trimmed}" is not a valid group name — it must start with a letter or digit.` });
       }
+      const conflict = findGroupNameConflict(user, trimmed);
+      if (conflict) {
+        throw groupNameConflictError(conflict, trimmed);
+      }
       createEmptyGroup(user, trimmed);
       return user;
     });
@@ -185,21 +224,8 @@ export class HostService {
         if (!ok) {
           throw HostError.InvalidFormat({ field: 'groupId', reason: 'GROUP_NOT_FOUND', message: `Group "${groupId}" does not exist.` });
         }
-      } catch (e: any) {
-        const code = String(e?.message || '');
-        if (code === 'BLANK_GROUP_NAME_NOT_ALLOWED') {
-          throw HostError.InvalidFormat({ field: 'name', reason: 'BLANK_GROUP_NAME_NOT_ALLOWED', message: 'A group name is required.' });
-        }
-        if (code === 'GROUP_NAME_INVALID_START') {
-          throw HostError.InvalidFormat({ field: 'name', reason: 'GROUP_NAME_INVALID_START', groupName: patch.name, message: `"${patch.name}" is not a valid group name — it must start with a letter or digit.` });
-        }
-        if (code === 'DEFAULT_HOST_NOT_IN_GROUP') {
-          throw HostError.InvalidFormat({ field: 'defaultHostUid', reason: 'DEFAULT_HOST_NOT_IN_GROUP', message: 'The default host must already be a member of this group.' });
-        }
-        if (code === 'CANNOT_RENAME_UNGROUPED') {
-          throw HostError.InvalidFormat({ field: 'name', reason: 'CANNOT_RENAME_UNGROUPED', message: 'The "Ungrouped" bucket cannot be renamed.' });
-        }
-        throw e;
+      } catch (e: unknown) {
+        throw groupUpdateError(e, patch.name);
       }
       return user;
     });
@@ -327,8 +353,14 @@ export class HostService {
       if (!ref) {
         throw HostError.NoSuchHost({ hostUid });
       }
-      if (groupName?.trim()) {
-        ref.group.name = groupName.trim();
+      // A new name takes the checks a group rename takes (updateGroup): not Ungrouped, not another group's.
+      const name = groupName?.trim();
+      if (name && name !== ref.group.name) {
+        try {
+          updateGroup(user, ref.groupId, { name });
+        } catch (e: unknown) {
+          throw groupUpdateError(e, name);
+        }
       }
       return user;
     });

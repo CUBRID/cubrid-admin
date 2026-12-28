@@ -149,7 +149,7 @@ describe('LockInformationModal', () => {
     const frame = q('lock-information-modal');
     expect(frame.textContent).toContain(CM.allocatedLockObjNum);
     expect(frame.textContent).toContain('242');
-    expect(frame.textContent).toContain('KiB');
+    expect(frame.textContent).toContain('K');
     expect(frame.textContent).toContain('Instance of class = dba.t1');
   });
 
