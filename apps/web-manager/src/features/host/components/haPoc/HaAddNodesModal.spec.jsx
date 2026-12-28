@@ -12,12 +12,14 @@ const mocks = vi.hoisted(() => ({ status: vi.fn(), ended: null }));
 vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesStatus: mocks.status } }));
 // The wizard itself is tested on its own; here it only reports a run going live and ending, and names a kept job it is given.
 vi.mock('./HaAddNodesWizard', () => ({
-  default: ({ hostUid, onRunChange, resumeUuid, savedJob }) => (
+  default: ({ hostUid, onRunChange, onStartingRun, resumeUuid, savedJob }) => (
     <div data-testid="wizard">
       {hostUid}{resumeUuid ? ` resume ${resumeUuid}` : ''}{savedJob ? ` kept ${savedJob.uuid} ${savedJob.job_status}` : ''}
       <button type="button" onClick={() => onRunChange('r1')}>live</button>
       <button type="button" onClick={() => onRunChange(null, { ended: mocks.ended })}>ended</button>
       <button type="button" onClick={() => onRunChange(null, { stillRunning: true })}>unwatched</button>
+      <button type="button" onClick={() => onStartingRun(true)}>starting</button>
+      <button type="button" onClick={() => onStartingRun(false)}>answered</button>
     </div>
   ),
 }));
@@ -76,19 +78,32 @@ it('shows the wizard of the host in a window, which closes while nothing runs', 
   expect(modal()).toBeNull();
 });
 
-it('cannot be closed while its run goes on, and keeps the run in this browser until it ends', async () => {
+it('cannot be closed while a run\'s start is on its way', async () => {
+  await mount();
+  await act(async () => store.dispatch(openHaAddNodes('h1')));
+  await click(button('starting'));
+  expect(closeButton()).toBeNull();
+  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+  expect(modal()).not.toBeNull();
+  await click(button('answered'));
+  await click(closeButton());
+  expect(modal()).toBeNull();
+});
+
+it('cannot be closed while its run goes on, and keeps the run in this browser until it ends, beside another host\'s', async () => {
+  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ other: 'r5' }));
   await mount();
   await act(async () => store.dispatch(openHaAddNodes('h1')));
   await click(button('live'));
   expect(store.getState().haAddNodes.running).toEqual({ hostUid: 'h1', uuid: 'r1' });
-  expect(JSON.parse(localStorage.getItem(HA_RUN_HINT_KEY))).toEqual({ hostUid: 'h1', uuid: 'r1' });
+  expect(JSON.parse(localStorage.getItem(HA_RUN_HINT_KEY))).toEqual({ other: 'r5', h1: 'r1' });
   expect(closeButton()).toBeNull();
   await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
   expect(modal()).not.toBeNull();
 
   await click(button('ended'));
   expect(store.getState().haAddNodes.running).toBeNull();
-  expect(localStorage.getItem(HA_RUN_HINT_KEY)).toBeNull();
+  expect(JSON.parse(localStorage.getItem(HA_RUN_HINT_KEY))).toEqual({ other: 'r5' });
   expect(closeButton()).not.toBeNull();
 });
 
@@ -120,7 +135,7 @@ it('is put aside during the run without stopping the wizard, and comes back from
 });
 
 it('when the app opens, shows again a run kept in this browser that is still going on', async () => {
-  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r7' }));
+  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ h1: 'r7' }));
   mocks.status.mockResolvedValue({ uuid: 'r7', job_status: 'running', phase: 'run' });
   await mount();
   expect(mocks.status).toHaveBeenCalledWith('h1', 'r7', Number.MAX_SAFE_INTEGER);
@@ -130,7 +145,7 @@ it('when the app opens, shows again a run kept in this browser that is still goi
 });
 
 it('forgets a run kept in this browser that has ended', async () => {
-  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r7' }));
+  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ h1: 'r7' }));
   mocks.status.mockResolvedValue({ uuid: 'r7', job_status: 'success', phase: 'done' });
   await mount();
   expect(pendingBar()).toBeNull();
@@ -165,7 +180,7 @@ it('keeps a job as it ended, the last one per host, and tells it by a bar that s
   expect(mocks.status).not.toHaveBeenCalled();
   await click(closeButton());
 
-  // The next end takes its place; one CMS no longer has does not.
+  // The next end takes its place; one CMS no longer has does not, nor does a plan.
   await act(async () => store.dispatch(openHaAddNodes('h1')));
   await click(button('live'));
   expect(keptResults().h1.uuid).toBe('r1');
@@ -173,6 +188,9 @@ it('keeps a job as it ended, the last one per host, and tells it by a bar that s
   await click(button('ended'));
   await click(button('live'));
   mocks.ended = { uuid: 'r3', job_status: 'gone', phase: 'done', error: 'no_such_job' };
+  await click(button('ended'));
+  await click(button('live'));
+  mocks.ended = { uuid: 'p1', action: 'plan', job_status: 'success', phase: 'done' };
   await click(button('ended'));
   await click(closeButton());
   expect(resultBar().textContent).toContain('Last HA job on hamaster: rolled_back');
@@ -184,7 +202,7 @@ it('keeps a job as it ended, the last one per host, and tells it by a bar that s
 });
 
 it('drops a kept run CMS no longer has, and tells it once', async () => {
-  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r8' }));
+  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ h1: 'r8' }));
   mocks.status.mockResolvedValue({ uuid: 'r8', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: r8' });
   const toast = { warning: vi.fn() };
   await act(async () => root.render(<ToastContext.Provider value={toast}><Provider store={store}><HaAddNodesModal /></Provider></ToastContext.Provider>));
@@ -226,7 +244,7 @@ it('keeps the run on stop watching, with a bar that looks again: shown while CMS
   // Not watched, the window can close, but the run is kept.
   expect(store.getState().haAddNodes.running).toBeNull();
   expect(closeButton()).not.toBeNull();
-  expect(JSON.parse(localStorage.getItem(HA_RUN_HINT_KEY))).toEqual({ hostUid: 'h1', uuid: 'r1' });
+  expect(JSON.parse(localStorage.getItem(HA_RUN_HINT_KEY))).toEqual({ h1: 'r1' });
   expect(mocks.status).not.toHaveBeenCalled();
   expect(pendingBar().textContent).toContain('An HA job on hamaster may still be running');
 
@@ -246,7 +264,7 @@ it('keeps the run on stop watching, with a bar that looks again: shown while CMS
 it('when the app opens, tells of a kept run before its host is connected, and keeps it while its state cannot be read', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
-    localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r7' }));
+    localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ h1: 'r7' }));
     let authorized = [];
     store = configureStore({ reducer: { ...fixedWith(() => authorized), haAddNodes: haAddNodesReducer } });
     await mount();
@@ -265,7 +283,7 @@ it('when the app opens, tells of a kept run before its host is connected, and ke
     await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
     expect(mocks.status).toHaveBeenCalledTimes(4);
     expect(pendingBar().textContent).toContain('Its state could not be read from CMS.');
-    expect(JSON.parse(localStorage.getItem(HA_RUN_HINT_KEY))).toEqual({ hostUid: 'h1', uuid: 'r7' });
+    expect(JSON.parse(localStorage.getItem(HA_RUN_HINT_KEY))).toEqual({ h1: 'r7' });
 
     mocks.status.mockResolvedValue({ uuid: 'r7', job_status: 'running', phase: 'run' });
     await click(pendingCheck());
@@ -281,7 +299,7 @@ it('tells of a run another tab runs, without opening it here, until that tab for
   expect(pendingBar()).toBeNull();
   expect(resultBar()).not.toBeNull();
   mocks.status.mockResolvedValue({ job_status: 'running' });
-  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r3' }));
+  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ h1: 'r3' }));
   await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: HA_RUN_HINT_KEY, newValue: localStorage.getItem(HA_RUN_HINT_KEY) })));
   // CMS is asked (that tab may close before the run ends); a run going on stays kept and is not opened here.
   expect(mocks.status).toHaveBeenCalledWith('h1', 'r3', Number.MAX_SAFE_INTEGER);
@@ -297,7 +315,7 @@ it('tells of a run another tab runs, without opening it here, until that tab for
 });
 
 it('leaves alone a run, and an end, kept for a host this user does not have', async () => {
-  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'other', uuid: 'r5' }));
+  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ other: 'r5' }));
   localStorage.setItem(HA_RESULT_KEY, JSON.stringify({ other: { uuid: 'r4', job_status: 'success', log: '' } }));
   await mount();
   expect(pendingBar()).toBeNull();

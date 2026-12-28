@@ -214,7 +214,8 @@ export const recentEndedOf = (found) => {
   return found.filter((f) => isRecentEndedJob(f.status) && now - Date.parse(f.record.startedAt) <= RECENT_LOOKBACK_MS
     && now - (endedAtMs(f.status) ?? Date.parse(f.record.startedAt)) <= RECENT_ENDED_MS);
 };
-// Polls failed in a row before the screen says so (one a second).
+// Polls failed in a row before the screen says so. The next poll goes a second after the last was answered, and one
+// with no answer takes until its time limit (CMS's 30 s, the browser's 60 s), so this can take minutes.
 export const POLL_FAILURE_NOTICE = 5;
 
 /**
@@ -229,12 +230,6 @@ export function pathProblems(detail) {
   const found = [...text.slice(at + 'cannot write:'.length).matchAll(/(\/\S+) \(([^)]*)\)/g)].map((m) => ({ path: m[1], why: m[2] }));
   return found.length > 0 ? found : null;
 }
-
-/**
- * Removing the old databases a finished run kept aside is out of the POC. Off
- * here; the code stays.
- */
-export const POC_RECOVERY = false;
 
 /** A run that ended without success: failed, cancelled, stopped, or after an undo. */
 export const ENDED_UNWELL = new Set(['fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked', 'rollback_cancelled']);
@@ -313,13 +308,13 @@ export const todoLines = (known, cmsLine, labels) => {
 };
 
 /**
- * The runs going on as CMS lists them (action jobs: the jobs running on the host), each with NCA's record of
- * the run (its nodes, for an undo) when there is one, else a record of its uuid and start only (noRecord).
+ * The runs going on as CMS lists them (action jobs: the jobs running on the host, without the plans), each with NCA's
+ * record of the run (its nodes, for an undo) when there is one, else a record of its uuid and start only (noRecord).
  * `held`: CMS's answer; `records`: NCA's records of this host's runs.
  */
 export const unfinishedFromHeld = (held, records) => {
   const kept = (Array.isArray(records) ? records : []).filter((r) => r && typeof r.uuid === 'string');
-  return rowsOf(held?.jobs).filter((j) => typeof j.uuid === 'string' && j.uuid).map((j) => ({
+  return rowsOf(held?.jobs).filter((j) => typeof j.uuid === 'string' && j.uuid && !isPlanJob(j)).map((j) => ({
     record: kept.find((r) => r.uuid === j.uuid) ?? {
       uuid: j.uuid,
       startedAt: Number(j.started_at) > 0 ? new Date(Number(j.started_at) * 1000).toISOString() : '',
@@ -339,6 +334,8 @@ export const spaceItems = (v) => (typeof v === 'string' ? v.split(' ').filter(Bo
  * Any other state, known or not, ends it, so a state this screen does not know is never waited for.
  */
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
+/** A plan (CMS action plan: a job row, a status or a busy answer's lock_owner): it changes nothing, so it is not a run. */
+export const isPlanJob = (job) => job?.action === 'plan';
 
 /** The rows of what an earlier node of a name being added left (CMS old_records), with a node. */
 export const oldRecordRows = (rows) => rowsOf(rows).filter((r) => r && r.node);

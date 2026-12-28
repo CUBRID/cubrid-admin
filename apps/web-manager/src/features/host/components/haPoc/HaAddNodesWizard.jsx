@@ -14,7 +14,7 @@ import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 import SshTargetCard from './SshTargetCard';
 import SshNodePager from './SshNodePager';
 import HaSubViewTabs from './HaSubViewTabs';
-import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, causeOnlyText, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, recordStates, recentEndedOf, isJobGone, isJobLive, isUnfinishedJob, jobNotes, unfinishedFromHeld, isSshConfirmed, jobAfterParts, newSshNode, nodeIpOk, pathProblems, rowsOf, stepTitle } from './haPocShared';
+import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, STATE_STYLE, causeOnlyText, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, recordStates, recentEndedOf, isJobGone, isJobLive, isPlanJob, isUnfinishedJob, jobNotes, unfinishedFromHeld, isSshConfirmed, jobAfterParts, newSshNode, nodeIpOk, pathProblems, rowsOf, stepTitle } from './haPocShared';
 import { PLAN_SECTIONS, planSectionsOf } from './planSections';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
@@ -80,7 +80,7 @@ const roleOf = (node) => {
   return state === 'replica' || state === 'master' ? state : 'slave';
 };
 
-export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onRunChange, resumeUuid, savedJob }) {
+export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, resumeUuid, savedJob }) {
   const CM = useCM();
   const L = CM.haSlavePoc;
   const W = CM.haAddSlave;
@@ -120,9 +120,10 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [planJob, setPlanJob] = useState(null);
   const [planAgreed, setPlanAgreed] = useState([]);
   const [runJob, setRunJob] = useState(savedJob ?? null);
-  const [starting, setStarting] = useState(false);
+  // The action (plan or run) whose start request is on its way.
+  const [starting, setStarting] = useState(null);
   const [startError, setStartError] = useState(null);
-  // A run whose start answer came late: looked for in CMS's list of HA jobs ({ action, optionsNow }).
+  // A run whose start answer came late: looked for in CMS's list of HA jobs ({ action, optionsNow, unkept }).
   const [startLate, setStartLate] = useState(null);
   // CMS could not log in to every node for the plan or the run (nothing started).
   const [loginFailure, setLoginFailure] = useState(null);
@@ -250,8 +251,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
           onRunChange?.(null);
           return;
         }
-        // Ended meanwhile: told with its state as asked here (no log).
-        if (!isJobLive({ ...status, uuid: resumeUuid })) {
+        // Ended meanwhile, or a plan (not a run): told with its state as asked here (no log), not shown.
+        if (isPlanJob(status) || !isJobLive({ ...status, uuid: resumeUuid })) {
           onRunChange?.(null, { ended: { ...status, uuid: resumeUuid } });
           return;
         }
@@ -422,7 +423,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const startedRef = useLatestRef(started);
   // `optionsNow`: options set in the same click (the state has not changed yet).
   const startJob = async (action, optionsNow = options) => {
-    setStarting(true);
+    setStarting(action);
     setStartError(null);
     // A plan asked for takes the place of the one before it, with what was agreed on it: when the request fails
     // (or its answer does not come), no earlier plan is left to start a run from.
@@ -452,13 +453,15 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     } catch (err) {
       // A plan changes nothing: asked again by the user. A run is looked for.
       if (isAnswerLate(err)) {
+        // An answer CMS itself gave up on (not the browser's wait) that comes as a failure: this server did not find
+        // the run to keep either.
         if (action === 'plan') setStartError(W.planLate);
-        else setStartLate({ action, optionsNow });
+        else setStartLate({ action, optionsNow, unkept: err.response ? errorText(err) : null });
       } else {
         setStartError(errorText(err));
       }
     } finally {
-      setStarting(false);
+      setStarting(null);
     }
   };
   // The answer came late: the job is looked for in CMS's list (its running job of this action), not asked again.
@@ -473,7 +476,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       const found = lateStartedJob(held, 'add_nodes', startLate.action);
       if (found) {
         setStartLate(null);
-        startedRef.current(startLate.action, { uuid: found.uuid, job_status: 'running' }, startLate.optionsNow);
+        startedRef.current(startLate.action, { uuid: found.uuid, job_status: 'running', registry_error: startLate.unkept }, startLate.optionsNow);
       } else if (Date.now() >= end) {
         setStartLate(null);
         setStartError(W.startLateNotFound);
@@ -487,8 +490,14 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       clearTimeout(timer);
     };
   }, [startLate, hostUid, W, startedRef]);
-  const waiting = starting || Boolean(startLate);
-  // The nodes' logins the run's cleanup and undo need again.
+  const waiting = Boolean(starting) || Boolean(startLate);
+  // A run's start on its way (asked, or its late answer looked for): the window is told, and stays meanwhile.
+  const startingRun = starting === 'run' || Boolean(startLate);
+  useEffect(() => {
+    onStartingRun?.(startingRun);
+    return () => onStartingRun?.(false);
+  }, [startingRun, onStartingRun]);
+  // The nodes' logins the run's undo needs again.
   const { newNodes: jobNewNodes, existingNodes: jobExistingNodes } = buildAddNodesRequest(request);
   const jobNodes = { newNodes: jobNewNodes, existingNodes: jobExistingNodes };
   // The jobs to go on with: a screen before the target, when there are any. What could not be read about them is
@@ -507,6 +516,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       setHostsEdits({});
       setPlannedWith(null);
       setStartError(null);
+      setBusy(null);
       setLoginFailure(null);
       setStartRefused(null);
       setDbaPasswords({});
@@ -1011,10 +1021,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
             promoting={resumed ? true : !isHaDb}
             causes={W.sshCauses}
             sshLabels={W.sshLabels}
-            cleanupNodes={resumed ? [] : jobNodes.newNodes}
             rollbackNodes={resumed ? (resumed.noRecord || resumed.saved ? null : { newNodes: resumed.newNodes, existingNodes: resumed.existingNodes }) : jobNodes}
             passwordsKnown={!resumed}
-            recovery={recovery}
             view={shownStep === STEP_RESULT ? resultShown : progressShown}
             lead={shownStep === STEP_RESULT ? (
               <>

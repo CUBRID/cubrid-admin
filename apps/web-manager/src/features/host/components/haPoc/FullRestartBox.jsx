@@ -10,7 +10,7 @@ const list = (names, none = '-') => (Array.isArray(names) && names.length ? name
  * POC (HA node add): the plan's full restart (plan.full_restart), when existing nodes take new host names
  * in a running group: why, the stop and start order and what restarts on each node. The job does it once
  * the user agrees: the new nodes' first log copy needs the master to have read the new names, so it cannot
- * be left for later (CMS refuses restart_later and start_ha=no then: restart_needed_for_names).
+ * be left for later (CMS refuses that then: restart_needed_for_names).
  * `part`: all of it by default; 'agree' what is agreed (why, that it is part of the job, what an undo does, the
  * agreement), 'details' how it goes (the orders, each node's restarts, the wait for the master).
  */
@@ -65,7 +65,6 @@ export default function FullRestartBox({ fullRestart, masterHost, W, L, agreed, 
         </table>
       )}
       <span>{W.fullRestartManager}</span>
-      <span>{W.fullRestartIdle(master, fullRestart.master_active_idle_sec ?? 60)}</span>
       </>
       )}
       {agreePart && fullRestart.rollback_restarts_group && <span className="text-amber-700 dark:text-amber-300">{W.fullRestartRollback}</span>}

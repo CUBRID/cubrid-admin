@@ -4,6 +4,7 @@ import { Input } from '../../../../components/ds/forms/Input';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
+import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 import { STATE_STYLE, errorText, isIpv4, sshTarget } from './haPocShared';
 import SshProblem from './SshProblem';
 
@@ -41,14 +42,21 @@ export default function SshTargetCard({ hostUid, title, node, onChange, onRemove
     accepted: false,
   });
 
+  // The inputs as they are now: an answer that comes after they changed is of another node or account, and is dropped.
+  const sshNow = useLatestRef(node.ssh);
   const callCheck = async (body) => {
+    const asked = node.ssh;
     onChange({ checking: true });
     try {
       const res = await hostApi.haAddNodesCheck(hostUid, body);
+      if (sshNow.current !== asked) {
+        onChange({ checking: false });
+        return null;
+      }
       onChange({ checking: false, check: res ?? {} });
       return res;
     } catch (err) {
-      onChange({ checking: false, check: { error: errorText(err) } });
+      onChange(sshNow.current !== asked ? { checking: false } : { checking: false, check: { error: errorText(err) } });
       return null;
     }
   };

@@ -1,7 +1,7 @@
 import { Body, Controller, Logger, Param, Post, Request } from '@nestjs/common';
 import { HeartbeatListClientResponse } from '@api-interfaces';
 import { HaReloadCmsResponse } from '@type/cms-response';
-import { HaAddNodesCleanupDto, HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaSshCheckDto, HeartbeatListDto } from '@type/index';
+import { HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaSshCheckDto, HeartbeatListDto } from '@type/index';
 import { HaService } from './ha.service';
 import { LogAction, SkipActionLog } from '@api-log/log-action.decorator';
 
@@ -125,17 +125,5 @@ export class HaController {
   async rollbackAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesRollbackDto) {
     this.logger.log(`HA node add: rollback on host ${hostUid}`);
     return await this.haService.rollbackAddNodes(req.user.sub, hostUid, body);
-  }
-
-  /**
-   * POC: deletes the old database folders a successful job moved aside on the new nodes.
-   *
-   * @route POST /:hostUid/ha/add-nodes/cleanup
-   */
-  @LogAction('ha.cleanup_add_nodes')
-  @Post('add-nodes/cleanup')
-  async cleanupAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesCleanupDto) {
-    this.logger.log(`HA node add: cleanup on host ${hostUid}`);
-    return await this.haService.cleanupAddNodes(req.user.sub, hostUid, body);
   }
 }

@@ -5,7 +5,7 @@ import { DatabaseUserService } from '@database/user/database-user.service';
 import { CmsError } from '@error/cms/cms-error';
 import { HaJobNode, HaJobRegistry } from './ha-job-registry';
 import { Injectable } from '@nestjs/common';
-import { HaAddNodesCleanupDto, HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
+import { HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
 import {
   HaReloadCmsRequest,
   HaStartDatabaseCmsRequest,
@@ -29,7 +29,7 @@ import { parseHaPortIdFromHaConf } from '@util';
 /**
  * POC (HA node add): the one CMS task of HA jobs, on the host the job runs from (the master, or a single server
  * it first promotes to one); `action` says what it does, and plan and run take the job (`job`: add_nodes).
- * Status, cancel, rollback and cleanup find the job by its uuid. Linux CMS builds only.
+ * Status, cancel and rollback find the job by its uuid. Linux CMS builds only.
  */
 const HA_TASK = 'ha_task';
 /** The node add as CMS names it (`job`). */
@@ -37,7 +37,7 @@ const CMS_JOB = 'add_nodes';
 // action check_ssh: a key scan, the login methods and the login, about 50 s at most (v5); under the
 // browser's 60 s.
 const SSH_CHECK_TIMEOUT_MS = 55_000;
-// CMS's note when it has no job of that uuid (status, rollback, cleanup), and the state the screen gets for it.
+// CMS's note when it has no job of that uuid (status, rollback), and the state the screen gets for it.
 const NO_SUCH_JOB = 'no such job';
 const JOB_GONE = 'gone';
 /** CMS has no job of that uuid: its error no_such_job, or (a CMS without the field) its note. */
@@ -46,7 +46,7 @@ const isNoSuchJob = (response: { error?: unknown; note?: unknown } | undefined) 
   if (typeof response.error === 'string' && response.error) return response.error === 'no_such_job';
   return typeof response.note === 'string' && response.note.startsWith(NO_SUCH_JOB);
 };
-// CMS refused a plan, run, undo or cleanup before it started, for a cause on this server with its own
+// CMS refused a plan, run or undo before it started, for a cause on this server with its own
 // fix (its job scripts changed or unsafe, its job folder not writable or its disk under 64 MB free): as data, for
 // the screen to say why.
 const START_REFUSALS = ['script_tampered', 'script_unsafe', 'job_dir_unwritable', 'job_dir_no_room'];
@@ -55,6 +55,11 @@ type CmsPocRequest = { task: string } & Record<string, unknown>;
 
 /** Why a started run could not be kept in the registry, for the screen. */
 const registryErrorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+/** CMS gave up answering in its own time limit (its note `timeout`); the task it was asked goes on there. */
+const isCmsTimeout = (err: unknown) => {
+  const note = err instanceof CmsError ? err.additionalData?.response?.note : undefined;
+  return typeof note === 'string' && /^timeout$/i.test(note.trim());
+};
 
 @Injectable()
 export class HaService extends BaseService {
@@ -368,7 +373,7 @@ export class HaService extends BaseService {
     const promoting = (request.dbNames?.length ?? 0) > 0;
     const accounts = run ? undefined : await this.liveDbAccounts(userId, hostUid, request.checkDbNames);
     const haPortId = await this.haPortId(userId, hostUid);
-    const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest(request.action, {
+    const start = () => this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest(request.action, {
       job: CMS_JOB,
       ha_port_id: haPortId,
       new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
@@ -378,7 +383,6 @@ export class HaService extends BaseService {
       confirm_other_db_restart: yes(request.confirmOtherDbRestart),
       confirm_new_node_db_restart: yes(request.confirmNewNodeDbRestart),
       confirm_full_restart: yes(request.confirmFullRestart),
-      restart_later: request.restartLater ? 'yes' : undefined,
       auto_rollback: request.autoRollback ? 'yes' : 'no',
       // An earlier node's records removed (agreed), with the dba passwords for it: run only, never kept.
       confirm_old_records_removal: yes(request.confirmOldRecordsRemoval),
@@ -393,6 +397,16 @@ export class HaService extends BaseService {
       transfer_limit_mb_per_sec: request.transferLimitMbPerSec === undefined ? undefined : String(request.transferLimitMbPerSec),
       db_accounts: accounts,
     })));
+    let res: unknown;
+    try {
+      res = await start();
+    } catch (err) {
+      // CMS gave up answering a run's start while it goes on starting it: the run is the one its lock line names now,
+      // so it is answered, and kept below, as started. Not found there: the failure stays.
+      const uuid = run && isCmsTimeout(err) ? await this.runOnLock(userId, hostUid).catch(() => '') : '';
+      if (!uuid) throw err;
+      res = { uuid, job: CMS_JOB, action: 'run', job_status: 'running' };
+    }
     if ((res as { busy?: unknown })?.busy) return this.withOwnerHost(hostUid, res);
     // A run is kept (without passwords) so it can be found again after the browser closed.
     const uuid = (res as { uuid?: unknown })?.uuid;
@@ -413,6 +427,21 @@ export class HaService extends BaseService {
       }
     }
     return res;
+  }
+
+  /**
+   * The uuid of the node add run this host's CMS is starting or running now, or ''. CMS reserves its lock for a job
+   * before it logs in to the nodes ("starting <uuid> <epoch> <job> <action>"), the job's script then holds it
+   * ("running <uuid> ..."), and one HA job at a time has it: its jobs answer gives that line.
+   */
+  private async runOnLock(userId: string, hostUid: string): Promise<string> {
+    const res = await this.pocCall(userId, hostUid, this.taskRequest('jobs', {})) as { lock?: unknown; jobs?: unknown };
+    const [what, uuid, , job, action] = (typeof res?.lock === 'string' ? res.lock : '').trim().split(/\s+/);
+    if (what === 'starting') return job === CMS_JOB && action === 'run' ? uuid : '';
+    if (what !== 'running' || !uuid) return '';
+    // Its job row comes once the script wrote its first state: then it must be a run of this job.
+    const row = (Array.isArray(res.jobs) ? res.jobs : []).find((j) => j?.uuid === uuid) as { job?: unknown; action?: unknown } | undefined;
+    return !row || (row.job === CMS_JOB && row.action === 'run') ? uuid : '';
   }
 
   /** POC: the runs started on this host (newest first), each with its nodes' logins but no password. */
@@ -447,13 +476,14 @@ export class HaService extends BaseService {
 
   /**
    * POC: cancels the running job; with auto_rollback the script then undoes what it changed (CMS ha_task, action cancel).
-   * Refused (as data) when it has ended (job_not_running) or the cancel could not be sent (cancel_failed).
+   * Refused (as data) when it has ended (job_not_running) or the cancel could not be sent (cancel_failed). A job CMS
+   * has no file of (no_such_job) stays an error: one still starting has none yet, so it is not taken as gone.
    */
   @HandleCmsErrors()
   async cancelAddNodes(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    return this.withJobGone(userId, hostUid, request.uuid, () => this.withRefusal(['job_not_running', 'cancel_failed'], () => (
+    return this.withRefusal(['job_not_running', 'cancel_failed'], () => (
       this.pocCall(userId, hostUid, this.taskRequest('cancel', { uuid: request.uuid }))
-    )));
+    ));
   }
 
   /** POC: undoes what an interrupted job changed, from its undo record (CMS ha_task, action rollback, same uuid). */
@@ -473,14 +503,5 @@ export class HaService extends BaseService {
       })))
     )));
     return this.withOwnerHost(hostUid, res);
-  }
-
-  /** POC: deletes the old database folders a successful job moved aside on the new nodes (CMS ha_task, action cleanup). */
-  @HandleCmsErrors()
-  async cleanupAddNodes(userId: string, hostUid: string, request: HaAddNodesCleanupDto) {
-    return this.withJobGone(userId, hostUid, request.uuid, () => this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest('cleanup', {
-      uuid: request.uuid,
-      new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
-    }))));
   }
 }

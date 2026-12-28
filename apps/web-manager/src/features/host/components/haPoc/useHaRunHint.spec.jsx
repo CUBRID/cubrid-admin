@@ -29,14 +29,14 @@ function Probe({ fetchStatus, onLive }) {
   useEffect(() => { seen.hint = hint; });
   return null;
 }
-const store = configureStore({ reducer: () => ({ host: { hosts: [{ uid: 'h1' }], authorizedHosts: ['h1'] } }) });
+const store = configureStore({ reducer: () => ({ host: { hosts: [{ uid: 'h1' }, { uid: 'h2' }], authorizedHosts: ['h1', 'h2'] } }) });
 const render = (props, strict = false) => act(async () => {
   const probe = <Provider store={store}><Probe {...props} /></Provider>;
   root.render(strict ? <StrictMode>{probe}</StrictMode> : probe);
 });
 
 it('asks about the kept run at mounting under StrictMode too, and shows it while it goes on', async () => {
-  localStorage.setItem(KEY, JSON.stringify({ hostUid: 'h1', uuid: 'u1' }));
+  localStorage.setItem(KEY, JSON.stringify({ h1: 'u1' }));
   const fetchStatus = vi.fn().mockResolvedValue({ job_status: 'running' });
   const onLive = vi.fn();
   await render({ fetchStatus, onLive }, true);
@@ -51,7 +51,7 @@ it('asks CMS about a run another tab kept, and drops its run mark when it has en
   expect(fetchStatus).not.toHaveBeenCalled();
 
   await act(async () => {
-    localStorage.setItem(KEY, JSON.stringify({ hostUid: 'h1', uuid: 'u2' }));
+    localStorage.setItem(KEY, JSON.stringify({ h1: 'u2' }));
     window.dispatchEvent(new StorageEvent('storage', { key: KEY }));
   });
   expect(fetchStatus).toHaveBeenCalledWith('h1', 'u2', Number.MAX_SAFE_INTEGER);
@@ -64,10 +64,21 @@ it('keeps the run mark of a run another tab kept while CMS says it goes on, with
   const onLive = vi.fn();
   await render({ fetchStatus, onLive });
   await act(async () => {
-    localStorage.setItem(KEY, JSON.stringify({ hostUid: 'h1', uuid: 'u3' }));
+    localStorage.setItem(KEY, JSON.stringify({ h1: 'u3' }));
     window.dispatchEvent(new StorageEvent('storage', { key: KEY }));
   });
   expect(fetchStatus).toHaveBeenCalledTimes(1);
   expect(onLive).not.toHaveBeenCalled();
   expect(seen.hint.pending).toEqual({ hostUid: 'h1', uuid: 'u3' });
+});
+
+it('keeps one run per host, and asks about the next host\'s once the first has ended, without opening it', async () => {
+  localStorage.setItem(KEY, JSON.stringify({ h1: 'u1', h2: 'u2' }));
+  const fetchStatus = vi.fn().mockResolvedValueOnce({ job_status: 'success' }).mockResolvedValue({ job_status: 'running' });
+  const onLive = vi.fn();
+  await render({ fetchStatus, onLive });
+  expect(fetchStatus.mock.calls.map((c) => c.slice(0, 2))).toEqual([['h1', 'u1'], ['h2', 'u2']]);
+  expect(onLive).not.toHaveBeenCalled();
+  expect(seen.hint.pending).toEqual({ hostUid: 'h2', uuid: 'u2' });
+  expect(JSON.parse(localStorage.getItem(KEY))).toEqual({ h2: 'u2' });
 });

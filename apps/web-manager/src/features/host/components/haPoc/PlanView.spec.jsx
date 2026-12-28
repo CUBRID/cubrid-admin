@@ -209,7 +209,7 @@ const fullPlan = {
   full_restart: {
     needed: true, chosen: true,
     reasons: [{ host: 'nodeA', reasons: ['hosts_added', 'use_user_hosts_changed'] }],
-    stop_order: ['nodeB', 'nodeA'], start_order: ['nodeA', 'nodeX1', 'nodeB'], rollback_restarts_group: true, master_active_idle_sec: 60,
+    stop_order: ['nodeB', 'nodeA'], start_order: ['nodeA', 'nodeX1', 'nodeB'], rollback_restarts_group: true,
     nodes: [{ host: 'nodeA', broker: true, manager: true, gateway: false, other_databases: ['demodb'] }, { host: 'nodeB', broker: false, manager: true, gateway: true, other_databases: [] }],
   },
   service_heartbeat: { setting: 'yes', nodes: [
@@ -231,7 +231,7 @@ it('shows the full restart as part of the job, with its order, and asks for its 
   expect(container.querySelector('[data-testid="ha-full-restart-node-nodeA"]').textContent).toBe('nodeArestarts-demodb');
   expect(container.querySelector('[data-testid="ha-full-restart-node-nodeB"]').textContent).toBe('nodeB-restarts-');
   expect(box.textContent).toContain('this screen stays connected');
-  expect(box.textContent).toContain('nothing changes for 60 s');
+  expect(box.textContent).not.toContain('nothing changes for');
   expect(box.textContent).toContain('a second service interruption');
   // No choice to restart later: CMS refuses it when the names need the restart (restart_needed_for_names).
   expect(container.querySelector('[data-testid="ha-full-restart-now"]')).toBeNull();

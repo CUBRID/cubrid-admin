@@ -1,31 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { isJobGone, isJobLive } from './haPocShared';
 
 // The waits between the automatic re-asks after a status that could not be read (then only on request).
 export const HINT_RETRY_MS = [5000, 15000, 30000];
 
-const readHint = (key) => {
+// { hostUid: uuid }: one run per host.
+const readHints = (key) => {
   try {
-    const hint = JSON.parse(localStorage.getItem(key));
-    return hint?.hostUid && hint?.uuid ? { hostUid: hint.hostUid, uuid: hint.uuid } : null;
+    const kept = JSON.parse(localStorage.getItem(key));
+    if (!kept || typeof kept !== 'object' || Array.isArray(kept)) return {};
+    return Object.fromEntries(Object.entries(kept).filter(([, uuid]) => typeof uuid === 'string' && uuid));
   } catch {
-    return null;
+    return {};
   }
 };
-const writeHint = (key, hint) => {
+const writeHints = (key, hints) => {
   try {
-    if (hint) localStorage.setItem(key, JSON.stringify({ hostUid: hint.hostUid, uuid: hint.uuid }));
+    if (Object.keys(hints).length > 0) localStorage.setItem(key, JSON.stringify(hints));
     else localStorage.removeItem(key);
   } catch { /* storage unusable: a reload or another tab does not see the run */ }
 };
 
 /**
- * POC (HA node add job): the run kept in this browser (`key` in localStorage:
- * { hostUid, uuid }), so that a reload, the app opened again, or another tab of it knows of a run that
- * may still go on. While one is kept and this tab does not watch it (`running` empty), it is told
- * (`pending`: the bar) until CMS says it ended; it is dropped only then, or when the tab that ran it forgets it
- * (a storage event). Its host must be one of this user's; its status is asked once that host is
+ * POC (HA node add job): the runs kept in this browser (`key` in localStorage:
+ * { hostUid: uuid }, one per host), so that a reload, the app opened again, or another tab of it knows of a run that
+ * may still go on. While one is kept and this tab watches none (`running` empty), it is told
+ * (`pending`: the bar, one host at a time) until CMS says it ended; it is dropped only then, or when the tab that ran
+ * it forgets it (a storage event). Its host must be one of this user's; its status is asked once that host is
  * connected: at mounting (a run going on then is shown: `onLive`), and again on request (`recheck`).
  * A status that cannot be read is asked again a few times (HINT_RETRY_MS), then only on request; the
  * run stays kept meanwhile. A run kept by another tab is offered (the bar), not opened by itself.
@@ -35,14 +37,14 @@ const writeHint = (key, hint) => {
 export function useHaRunHint({ key, running, fetchStatus, onLive, onGone, onEnded }) {
   const hosts = useSelector((state) => state.host.hosts);
   const authorizedHosts = useSelector((state) => state.host.authorizedHosts);
-  const [hint, setHint] = useState(() => readHint(key));
+  const [hints, setHints] = useState(() => readHints(key));
   // How the next status answer is taken: open the run when it goes on (at mounting, on request) or only keep it.
   const [ask, setAsk] = useState({ seq: 1, open: true });
   const [checking, setChecking] = useState(false);
   const [failed, setFailed] = useState(0);
   // The ask last sent. Without a run kept at mounting, the mounting's ask is spent: a run this tab stops
   // watching later is not opened again by itself.
-  const asked = useRef(hint ? 0 : 1);
+  const asked = useRef(Object.keys(hints).length > 0 ? 0 : 1);
   const toldGone = useRef(null);
   // Kept out of the status ask's dependencies: a new callback must not drop an answer on its way.
   const onGoneRef = useRef(onGone);
@@ -53,7 +55,7 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone, onEnde
   useEffect(() => {
     const onStorage = (e) => {
       if (e.key !== key && e.key !== null) return;
-      setHint(readHint(key));
+      setHints(readHints(key));
       setFailed(0);
       setAsk((prev) => ({ seq: prev.seq + 1, open: false }));
     };
@@ -61,14 +63,18 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone, onEnde
     return () => window.removeEventListener('storage', onStorage);
   }, [key]);
 
-  const known = Boolean(hint) && (hosts ?? []).some((h) => h.uid === hint.hostUid);
-  const pending = !running && known ? hint : null;
+  const pendingHost = running ? undefined : (hosts ?? []).find((h) => hints[h.uid])?.uid;
+  const pendingUuid = pendingHost ? hints[pendingHost] : undefined;
+  const pending = useMemo(() => (pendingHost ? { hostUid: pendingHost, uuid: pendingUuid } : null), [pendingHost, pendingUuid]);
   const connected = Boolean(pending) && (authorizedHosts ?? []).includes(pending.hostUid);
 
-  /** This tab's run goes on ({ hostUid, uuid }) or ended (null): kept for the other tabs and the next opening. */
-  const remember = useCallback((next) => {
-    writeHint(key, next);
-    setHint(next ? { hostUid: next.hostUid, uuid: next.uuid } : null);
+  /** A host's run goes on (its uuid) or ended (null): kept for the other tabs and the next opening. */
+  const remember = useCallback((hostUid, uuid) => {
+    const next = { ...readHints(key) };
+    if (uuid) next[hostUid] = uuid;
+    else delete next[hostUid];
+    writeHints(key, next);
+    setHints(next);
     setFailed(0);
   }, [key]);
 
@@ -101,7 +107,9 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone, onEnde
           return;
         }
         onEnded?.(hostUid, { ...status, uuid });
-        remember(null);
+        remember(hostUid, null);
+        // Another host's kept run is asked about next, only to keep or drop it.
+        setAsk((prev) => ({ seq: prev.seq + 1, open: false }));
       })
       .catch(() => {
         if (cancelled) return;
