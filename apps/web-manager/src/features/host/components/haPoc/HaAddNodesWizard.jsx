@@ -14,7 +14,7 @@ import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 import SshTargetCard from './SshTargetCard';
 import SshNodePager from './SshNodePager';
 import HaSubViewTabs from './HaSubViewTabs';
-import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, causeOnlyText, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, jobNotes, unfinishedFromHeld, isSshConfirmed, jobAfterParts, newSshNode, nodeIpOk, pathProblems, rowsOf, stepTitle } from './haPocShared';
+import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, causeOnlyText, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, recordStates, recentEndedOf, isJobGone, isJobLive, isUnfinishedJob, jobNotes, unfinishedFromHeld, isSshConfirmed, jobAfterParts, newSshNode, nodeIpOk, pathProblems, rowsOf, stepTitle } from './haPocShared';
 import { PLAN_SECTIONS, planSectionsOf } from './planSections';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
@@ -182,23 +182,11 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     onRunChange?.(runLiveUuid, !runLiveUuid && notWatched ? { stillRunning: true } : undefined);
   }, [runLiveUuid, notWatched, onRunChange]);
 
-  // CMS's list of the jobs that hold the HA lock first (either kind, and the group lock of another node's job),
-  // NCA's records for their nodes; without CMS's list, this host's records and each one's state.
+  // CMS lists the jobs that hold the HA lock (running, or killed without finishing) and the group lock of another
+  // node's job. A job that ended lets its lock go, so one that ended with what it changed left is found by this NCA's
+  // records and each one's state (as are all of them without CMS's list).
   useEffect(() => {
     let cancelled = false;
-    const fromRecords = (records) => {
-      // A run CMS no longer has (marked gone) is not asked again.
-      const recent = (Array.isArray(records) ? records : []).filter((r) => r && !r.gone).slice(0, RESUME_LOOKUP);
-      // The state only (offset past the log's end: no log).
-      return Promise.all(recent.map((record) => hostApi.haAddNodesStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
-        .then((status) => ({ record, status }))
-        .catch(() => null)))
-        .then((found) => {
-          const gone = found.filter((f) => f && isJobGone(f.status)).length;
-          if (gone > 0 && !cancelled) setGoneDropped(gone);
-          return found.filter((f) => f && isUnfinishedJob(f.status));
-        });
-    };
     const heldCall = hostApi.haHeldJobs(hostUid).catch((err) => {
       if (!cancelled) setHeldError(causeOnlyText(err));
       return null;
@@ -210,14 +198,18 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     });
     Promise.all([heldCall, recordsCall])
       .then(async ([held, records]) => {
-        const fromCms = held && Array.isArray(held.jobs);
-        const items = fromCms ? unfinishedFromHeld(held, records) : await fromRecords(records);
+        const listed = held && Array.isArray(held.jobs) ? unfinishedFromHeld(held, records) : [];
+        // The state only (offset past the log's end: no log).
+        const found = await recordStates(records, listed, (uuid) => hostApi.haAddNodesStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER), RESUME_LOOKUP);
         if (cancelled) return;
+        // A run CMS no longer has is marked gone and not asked again.
+        const gone = found.filter((f) => isJobGone(f.status)).length;
+        if (gone > 0) setGoneDropped(gone);
+        const items = [...listed, ...found.filter((f) => isUnfinishedJob(f.status))];
         setUnfinished(items);
         const lock = held?.group_lock;
         setGroupLock(lock && typeof lock.uuid === 'string' && lock.uuid && !items.some((u) => u.record.uuid === lock.uuid) ? lock : null);
-        const ended = await findRecentEnded(records, items, (uuid) => hostApi.haAddNodesStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER), RESUME_LOOKUP);
-        if (!cancelled) setRecentEnded(ended);
+        setRecentEnded(recentEndedOf(found.filter((f) => !isUnfinishedJob(f.status))));
       })
       .catch(() => { /* none to show */ })
       .finally(() => { if (!cancelled) setJobsRead(true); });

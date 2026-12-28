@@ -5,7 +5,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, jobRunNotes, stepTitle, takeCmsAnswer } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, NO_LEFTOVERS, hasUndoLeft, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, jobRunNotes, stepTitle, takeCmsAnswer } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -25,7 +25,7 @@ const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_
  * a finished run, the cleanup of the old database folders it moved aside on
  * the new nodes (`cleanupNodes`: their logins, which that request needs
  * again). `promoting`: a single server's promotion is part of the run.
- * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY).
+ * `recovery`: the cleanup shown (off in the POC, see POC_RECOVERY).
  * `view`: what is shown of the job, all of it by default. A wizard shows its
  * progress ('progress': steps, log, cancel) and its result ('result': failure,
  * undo, what is left) as two steps, with this one component (and its state)
@@ -203,12 +203,9 @@ export default function HaJobProgress({
     ...(passwordsKnown ? lostNodes : (unrestoredNodes.length > 0 ? unrestoredNodes : jobHosts)),
     ...retryHosts,
   ])];
-  // An interrupted or blocked job is undone from its record on request, and one whose undo
-  // left lines to do; then it is polled again. An interrupted one also in the POC: CMS keeps its lock
-  // (every HA job on the host is refused) until it is undone.
   const interrupted = job?.job_status === 'interrupted';
-  // A run that keeps CMS's HA lock until it is undone (changes not undone, or the group stopped): every other HA
-  // job is refused meanwhile, so its undo is offered in the POC too.
+  // A job killed without finishing keeps CMS's HA lock until it is undone (lock_held; an ended job holds none): the
+  // lock can be forced off when its undo cannot finish.
   const heldLock = !isJobLive(job) && job?.lock_held === true;
   // An undo CMS refused at the HA group lock because the host of the job holding it does not answer: tried again
   // only with the takeover agreed (CMS does not keep a run's agreement for its rollback).
@@ -223,11 +220,12 @@ export default function HaJobProgress({
   const changedKept = live ? [] : spaceItems(job?.changed_kept);
   const changedFiles = live || changedKept.length > 0 ? [] : spaceItems(job?.changed_files);
   const changedUndo = refusedUndo('changed_after_job');
-  const canUndo = Boolean(rollbackNodes) && (interrupted || heldLock || lostOwnerUndo || busyUndo || changedUndo || (recovery
-    && (UNDO_ON_REQUEST.has(job?.job_status) || (job?.job_status === 'rollback_failed' && (unrestoredNodes.length > 0 || lostNodes.length > 0)))));
+  // The undo is offered on a job that ended with what it changed left (undone from its record on request, then polled
+  // again), and on one whose undo CMS refused for a reason that can be dealt with here.
+  const canUndo = Boolean(rollbackNodes) && (hasUndoLeft(job) || lostOwnerUndo || busyUndo || changedUndo);
   const stalled = job?.job_status === 'fail' && job?.error === 'master_start_stalled';
   // An undo stopped on a command that may still run on a node (rollback_blocked): which node and command, and
-  // the undo again once it has ended (shown in the POC too: the other HA jobs stay locked until then).
+  // the undo again once it has ended.
   const blocked = job?.job_status === 'rollback_blocked';
   // Why it stopped (CMS blocked_reason): the node's connection gone (the job cannot log in again), no answer (a command
   // may still run), or a command still running. None (a job file from before CMS said why): no answer. A value not
@@ -356,7 +354,6 @@ export default function HaJobProgress({
   const leftovers = live ? NO_LEFTOVERS : endLeftovers(job);
   const findings = nodeFindings(job);
   const notes = jobNotes(job);
-  const planChanged = planChangedLists(job);
   const box = 'flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13';
   const P = PROGRESS_VIEWS.has(view);
   const R = RESULT_VIEWS.has(view);
@@ -442,10 +439,6 @@ export default function HaJobProgress({
       {RS && canUndo && lostOwnerUndo && (
         <Checkbox label={L.takeOverLostOwnerConfirm} checked={takeOverAgreed} onChange={(e) => setTakeOverAgreed(e.target.checked)} data-testid="ha-job-lost-owner-confirm" />
       )}
-      {/* The way out when the undo cannot finish: HA brought back by hand, then the lock let go (no record needed). */}
-      {RS && heldLock && !blocked && !interrupted && (
-        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-lock-held">{L.lockHeldNote}</span>
-      )}
       {forceAsk && <ForceUnlockModal L={L} lines={lockLines} onCancel={() => setForceAsk(false)} onConfirm={forceUnlock} />}
       {RS && job.job_status === 'force_unlocked' && Array.isArray(job.forceUnlockLines) && job.forceUnlockLines.length > 0 && (
         <div className="flex flex-col gap-1 text-13" data-testid="ha-job-force-unlock-lines">
@@ -484,20 +477,6 @@ export default function HaJobProgress({
           {warnings.map((w) => <span key={w} className="break-words">{w}</span>)}
         </div>
       )}
-      {RD && planChanged && (
-        <div className={box} data-testid="ha-job-plan-changed">
-          <Typography variant="label">{L.planChangedTitle}</Typography>
-          {[['plan', L.planChangedPlan], ['now', L.planChangedNow]].map(([k, title]) => (
-            <div key={k} className="flex flex-col gap-0.5" data-testid={`ha-job-plan-changed-${k}`}>
-              <span className="font-medium">{title}</span>
-              {planChanged[k].length > 0
-                ? planChanged[k].map((x) => <span key={x} className="font-mono break-all">{x}</span>)
-                : <span className="text-slate-500">-</span>}
-            </div>
-          ))}
-        </div>
-      )}
-      {RS && notes.applyNone && <span className="text-13" data-testid="ha-job-apply-none">{L.applyNone}</span>}
       {notes.cancelIgnored && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-cancel-ignored">{L.cancelIgnored}</span>}
       {info && notes.frChanged.length > 0 && <span className="text-13" data-testid="ha-job-fr-changed">{L.frChanged(notes.frChanged.join(', '))}</span>}
       {lead && notes.stalledTakeover && (
@@ -521,14 +500,11 @@ export default function HaJobProgress({
             {items.map((x) => <span key={x} className="font-mono break-all">{x}</span>)}
           </div>
         ))}
-      {RA && (leftovers.lockNodes.length > 0 || leftovers.markNodes.length > 0 || leftovers.backups.length > 0 || leftovers.listeners.length > 0) && (
+      {RA && (leftovers.lockNodes.length > 0 || leftovers.backups.length > 0 || leftovers.listeners.length > 0) && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-end-left">
           <Typography variant="label">{L.endLeftTitle}</Typography>
           {leftovers.lockNodes.length > 0 && (
             <span data-testid="ha-job-lock-release-failed">{L.lockReleaseFailed}: <span className="font-mono">{leftovers.lockNodes.join(', ')}</span></span>
-          )}
-          {leftovers.markNodes.length > 0 && (
-            <span data-testid="ha-job-apply-mark-failed">{L.applyMarkFailed}: <span className="font-mono">{leftovers.markNodes.join(', ')}</span></span>
           )}
           {leftovers.backups.length > 0 && (
             <span data-testid="ha-job-backup-left">

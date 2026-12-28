@@ -704,27 +704,48 @@ it('shows the job that holds the group when the start is refused as busy, with a
   expect(container.querySelector('[data-testid="ha-busy"]').textContent).toContain('Wait until it ends');
 });
 
-it('lists the jobs CMS says hold the HA lock, with NCA\'s record for the undo, the other kind opened in its window, and another node\'s group lock', async () => {
+it('lists the jobs CMS says hold the HA lock with NCA\'s record for the undo, a run of this NCA that ended with what it changed left, and another node\'s group lock', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   const record = { uuid: 'j1', action: 'run', startedAt: '2026-12-11T01:00:00Z', newNodes: [{ role: 'slave', host: 'ns1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:s' }], existingNodes: [] };
-  // 'old' started an hour ago: within the window of the recently ended runs, whatever the day the test runs.
-  mocks.jobs.mockResolvedValue([record, { ...record, uuid: 'old', startedAt: new Date(Date.now() - 3600 * 1000).toISOString() }]);
+  // 'old' ended well an hour ago. 'f1' failed ten days ago with what it changed left: CMS let its lock go, so only
+  // this NCA's record finds it, however long ago.
+  mocks.jobs.mockResolvedValue([
+    record,
+    { ...record, uuid: 'old', startedAt: new Date(Date.now() - 3600 * 1000).toISOString() },
+    { ...record, uuid: 'f1', startedAt: new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString() },
+    { ...record, uuid: 'f2', startedAt: new Date(Date.now() - 11 * 24 * 3600 * 1000).toISOString() },
+    { ...record, uuid: 'f3', startedAt: new Date(Date.now() - 12 * 24 * 3600 * 1000).toISOString() },
+  ]);
+  const changes = [{ node: 'ns1', kind: 'file', path: '/c/cubrid_ha.conf' }, { node: 'hamaster', kind: 'file', path: '/c/cubrid_ha.conf' }, { node: 'ns1', kind: 'folder', path: '/d/hadb' }];
+  const ended = {
+    f1: { action: 'run', job_status: 'fail', error: 'ssh_failed', lock_held: false, undone: 'no', changes },
+    // An undo that left one node's file, and one that put everything back but found HA not running.
+    f2: { action: 'rollback', job_status: 'rollback_failed', lock_held: false, undone: 'partly', changes, unrestored: [{ node: 'hamaster', kind: 'file', path: '/c/cubrid_ha.conf' }] },
+    f3: { action: 'run', job_status: 'rollback_failed', lock_held: false, undone: 'partly', changes, unrestored: [] },
+  };
+  mocks.status.mockImplementation(async (_host, uuid) => ({ uuid, ...(ended[uuid] ?? { action: 'run', job_status: 'success', phase: 'done' }) }));
   mocks.held.mockResolvedValue({
     jobs: [
-      { uuid: 'j1', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'fail', error: 'ssh_failed', group_down: true, started_at: 1765414800 },
+      { uuid: 'j1', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'interrupted', group_down: true, started_at: 1765414800 },
       { uuid: 'j9', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'interrupted', started_at: 1765414000 },
-      { uuid: 'a1', task: 'ha_task', job: 'other_job', action: 'run', job_status: 'rollback_blocked', started_at: 1765414000 },
+      { uuid: 'a1', task: 'ha_task', job: 'other_job', action: 'run', job_status: 'interrupted', started_at: 1765414000 },
     ],
     group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'other_job', since: 1765414000 },
     lock: '',
   });
   await render(haDb);
-  // The held jobs are not asked one by one; only this NCA's other recent run is (for the recently ended list).
-  expect(mocks.status.mock.calls.map((c) => c[1])).toEqual(['old']);
+  // The held jobs are not asked one by one; this NCA's other runs are.
+  expect(mocks.status.mock.calls.map((c) => c[1])).toEqual(['old', 'f1', 'f2', 'f3']);
   const row = (uuid) => container.querySelector(`[data-testid="ha-unfinished-${uuid}"]`);
   expect(row('j1').textContent).toContain('ns1');
   expect(row('j1').textContent).toContain('HA group stopped');
   expect(row('old')).toBeNull();
+  expect(tid('ha-unfinished-j1-left')).toBeNull();
+  expect(tid('ha-unfinished-f1-left').textContent).toBe('Changes left on: ns1, hamaster');
+  expect(tid('ha-unfinished-f1-open')).not.toBeNull();
+  expect(tid('ha-unfinished-f2-left').textContent).toBe('Changes left on: hamaster');
+  expect(row('f3').textContent).toContain('rollback_failed');
+  expect(tid('ha-unfinished-f3-left')).toBeNull();
   // Not started from this NCA: listed, its undo not offered from here.
   expect(row('j9').textContent).toContain('(not started from this NCA)');
   // A kind of job this screen does not know: named as CMS names it, and not opened from here.

@@ -5,7 +5,8 @@ export const hostApi = {
   haAddNodesCheck: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/check-connection`, body),
   haAddNodesStart: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/start`, body),
   haAddNodesJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/add-nodes/jobs`, {}),
-  // The jobs of the host's CMS that hold the HA lock (either kind) and its HA group lock (CMS action jobs).
+  // The jobs of the host's CMS that hold the HA lock (running, or killed without finishing) and its HA group lock
+  // (CMS action jobs).
   haHeldJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/add-nodes/held`, {}),
   haAddNodesStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/add-nodes/status`, { uuid, offset }),
   haAddNodesCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/cancel`, { uuid }),

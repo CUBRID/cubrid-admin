@@ -51,6 +51,19 @@ describe('HaJobRegistry', () => {
     expect(await reg.hostOf('u', 'none')).toBeUndefined();
   });
 
+  it('reads only the hosts\' own files, and lets an error other than a missing folder out', async () => {
+    const reg = new HaJobRegistry();
+    await reg.add('u', 'h', record('j1'));
+    const dir = path.join(mockDir, 'ha-poc-jobs');
+    const userDir = path.join(dir, fs.readdirSync(dir)[0]);
+    fs.writeFileSync(path.join(userDir, 'h.restart.json'), JSON.stringify([record('j2')]));
+    expect(await reg.hostOf('u', 'j1')).toBe('h');
+    expect(await reg.hostOf('u', 'j2')).toBeUndefined();
+    fs.rmSync(userDir, { recursive: true });
+    fs.writeFileSync(userDir, '');
+    await expect(reg.hostOf('u', 'j1')).rejects.toMatchObject({ code: 'ENOTDIR' });
+  });
+
   it('reads a registry file again only when its time or size changed, and passes over one it cannot read', async () => {
     const reg = new HaJobRegistry();
     await reg.add('u', 'h', record('j1'));
