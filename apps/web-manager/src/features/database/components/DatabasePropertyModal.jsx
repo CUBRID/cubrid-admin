@@ -181,7 +181,7 @@ function ParamValueCell({ value, defaultValue, error, hint }) {
       <span className={`text-13 font-mono ${hasValue ? 'text-slate-600 dark:text-slate-300' : 'text-slate-400 dark:text-slate-500 italic'}`}>
         {hasValue ? value : (defaultValue || '—')}
       </span>
-      {error && <p className="text-11 text-rose-500 mt-0.5">{error}</p>}
+      {error && <p className="text-11 text-amber-600 dark:text-amber-400 mt-0.5">{error}</p>}
       {!error && hint && <p className="text-11 text-slate-400 dark:text-slate-500 italic mt-0.5">{hint}</p>}
     </div>
   );
@@ -208,14 +208,14 @@ function BufferChoiceGroup({ group, mode, pagesValue, sizeValue, pagesError, siz
                 <DeprecatedBadge label={CM.deprecatedParamBadge} hint={CM.deprecatedParamHint(group.pagesDeprecated.replacedBy)} />
               )}
             </span>
-            <span className={`text-13 font-mono flex-1 ${pagesError && mode === 'pages' ? 'text-rose-500' : 'text-slate-600 dark:text-slate-300'}`}>
+            <span className={`text-13 font-mono flex-1 ${pagesError && mode === 'pages' ? 'text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-slate-300'}`}>
               {mode === 'pages' ? (pagesValue || group.pagesDefault || '—') : '—'}
             </span>
           </div>
         )}
         <div className={`flex items-center gap-3 ${mode !== 'size' ? 'opacity-40' : ''}`} title={mode === 'size' ? sizeError : undefined}>
           <span className="text-12 font-mono w-[220px] shrink-0 truncate" title={group.sizeKey}>{group.sizeKey}</span>
-          <span className={`text-13 font-mono flex-1 ${sizeError && mode === 'size' ? 'text-rose-500' : 'text-slate-600 dark:text-slate-300'}`}>
+          <span className={`text-13 font-mono flex-1 ${sizeError && mode === 'size' ? 'text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-slate-300'}`}>
             {mode === 'size' ? (sizeValue || group.sizeDefault || '—') : '—'}
           </span>
         </div>
@@ -704,7 +704,7 @@ export default function DatabasePropertyModal() {
                   own guard, not something blocking an Apply. */}
               {guardErrorCount > 0 && (
                 <div data-testid="database-property-guard-error-count">
-                  <StatusBadge label={`${guardErrorCount} invalid`} variant="rose" className="rounded-full" />
+                  <StatusBadge label={CM.paramWarningCount(guardErrorCount)} variant="amber" className="rounded-full" />
                 </div>
               )}
             </div>

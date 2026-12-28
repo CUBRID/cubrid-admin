@@ -475,10 +475,12 @@ const databaseCoreSlice = createSlice({
         const isBackground = !!action.meta.arg?.isBackground;
         if (!settleRead(state, hostUid, action.meta.requestId)) return; // host closed since
         // A background poll failure is transient: it keeps the lists the
-        // dashboards show. Only an explicit fetch failure, when nothing newer
-        // was applied meanwhile, empties them and the tree.
+        // dashboards show. So does a failed host list refresh
+        // (keepListsOnFailure): a host that did not answer keeps the last
+        // lists it gave. Only another explicit fetch failure, when nothing
+        // newer was applied meanwhile, empties them and the tree.
         const { seq } = action.meta;
-        if (isBackground || seq === undefined) return;
+        if (isBackground || action.meta.arg?.keepListsOnFailure || seq === undefined) return;
         if (seq > (state.appliedLiveSeqByHost[hostUid] ?? 0)) {
           state.appliedLiveSeqByHost[hostUid] = seq;
           clearList(state.databasesByHost, hostUid);

@@ -32,12 +32,16 @@ afterEach(() => {
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
-// `database` takes a `setLoggedIn` action so a test can log the db out.
+// `database` takes `setLoggedIn` (log the db out) and `setActive` (h1's running databases).
 const store = (authorizedHosts, loggedInDatabases = ['h1:demodb']) => configureStore({
   reducer: {
     host: (s = { authorizedHosts, reconnectQueue: [] }, action) =>
       (action.type === 'setReconnectQueue' ? { ...s, reconnectQueue: action.payload } : s),
-    database: (s = { loggedInDatabases }, action) => (action.type === 'setLoggedIn' ? { loggedInDatabases: action.payload } : s),
+    database: (s = { loggedInDatabases, activeDatabasesByHost: {} }, action) => {
+      if (action.type === 'setLoggedIn') return { ...s, loggedInDatabases: action.payload };
+      if (action.type === 'setActive') return { ...s, activeDatabasesByHost: { h1: action.payload } };
+      return s;
+    },
   },
 });
 const render = (s, props) => act(async () => {
@@ -106,6 +110,20 @@ describe('useStatdumpWatcher', () => {
     expect(release).toHaveBeenCalledTimes(1);
     await act(async () => root.unmount());
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the watcher while the database is stopped and attaches a new one once it runs', async () => {
+    const s = store(['h1']);
+    await act(async () => s.dispatch({ type: 'setActive', payload: ['demodb'] }));
+    await render(s);
+    expect(acquireStatdumpWatcher).toHaveBeenCalledTimes(1);
+
+    await act(async () => s.dispatch({ type: 'setActive', payload: [] }));
+    expect(release).toHaveBeenCalledTimes(1);
+
+    await act(async () => s.dispatch({ type: 'setActive', payload: ['demodb'] }));
+    expect(acquireStatdumpWatcher).toHaveBeenCalledTimes(2);
+    await act(async () => root.unmount());
   });
 
   it('checks for frozen counters on every new sample', async () => {

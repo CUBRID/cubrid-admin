@@ -12,7 +12,7 @@ import { GetCreatedbInfoClientResponse } from '@api-interfaces/response/get-crea
 import { CmsConfigService } from '@cms-config/cms-config.service';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { CmsJobLockService } from '@cms-job/cms-job-lock.service';
-import { BaseService, HandleCmsErrors, Warning } from '@common';
+import { BaseService, HandleCmsErrors, Warning, checkCmsStatusError, extractCmsFailureMessage, isCmsStatusFailure } from '@common';
 import { ConfigError } from '@error/config/config-error';
 import { ConfigErrorCode } from '@error/config/config-error-code';
 import { DatabaseError } from '@error/database/database-error';
@@ -62,6 +62,17 @@ import { withDatabaseActionLock } from './database-action-lock';
  * async jobs on the same host.
  */
 const NON_HA_BULK_ACTION_CONCURRENCY = 4;
+
+/**
+ * A startdb refused because a CMS utility briefly holds the stopped
+ * database's files in standalone mode: dbspaceinfo runs `spacedb --SA-mode`
+ * for a stopped database, holding them for tens of milliseconds. Each refused
+ * start is retried after STANDALONE_RETRY_DELAY_MS, up to
+ * STANDALONE_RETRY_ATTEMPTS times (TOOLS-5097).
+ */
+const STANDALONE_MODE_NOTE = /running in standalone mode/i;
+export const STANDALONE_RETRY_DELAY_MS = 300;
+const STANDALONE_RETRY_ATTEMPTS = 2;
 
 /** Outcome of a bulk or service database start/stop, per database. */
 export type BulkDatabaseActionResult = {
@@ -263,11 +274,22 @@ export class DatabaseLifecycleService extends BaseService {
     // (runNonHaAction), so this one call site covers them together.
     await this.databaseUserService.ensureDbLogin(userId, hostUid, dbname);
 
-    return this.executeAsyncCmsJobRequest<StartDatabaseCmsRequest & { task: 'startdb' }, BaseCmsResponse>(
-      userId,
-      hostUid,
-      { task: 'startdb', dbname }
-    );
+    const sendStart = () =>
+      this.executeAsyncCmsJobRequest<StartDatabaseCmsRequest & { task: 'startdb' }, BaseCmsResponse>(
+        userId,
+        hostUid,
+        { task: 'startdb', dbname },
+        { skipStatusCheck: true }
+      );
+    let response = await sendStart();
+    for (let attempt = 0; attempt < STANDALONE_RETRY_ATTEMPTS; attempt++) {
+      if (!isCmsStatusFailure(response) || !STANDALONE_MODE_NOTE.test(extractCmsFailureMessage(response))) break;
+      this.logger.warn(`startdb for ${dbname} refused in standalone mode; retrying`);
+      await new Promise((resolve) => setTimeout(resolve, STANDALONE_RETRY_DELAY_MS));
+      response = await sendStart();
+    }
+    checkCmsStatusError(response);
+    return response;
   }
 
   /**

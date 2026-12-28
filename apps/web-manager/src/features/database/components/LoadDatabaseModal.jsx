@@ -25,6 +25,20 @@ import { ModalStatusLoading,
   ModalStatusError,
 } from '../../../components/ds/feedback/ActionStatus';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
+import { loadLoginRefused } from './load/loadLoginRefused';
+
+// loaddb ran only when CMS gave back its output (the job's log) or its exit status (ts_loaddb's
+// "loaddb failed with exit status"). A load turned away before it (no login, an HA database,
+// a missing file, a running database) or interrupted has neither. One that stopped at its
+// login (loadLoginRefused) loaded nothing.
+const LOADDB_EXIT_STATUS = /loaddb failed with exit status/i;
+const loaddbRan = (job) => {
+  const log = job?.result?.log;
+  if (Array.isArray(log) ? log.length > 0 : Boolean(log)) return true;
+  return [job?.error?.cmsNote, job?.error?.message].some((text) => typeof text === 'string' && LOADDB_EXIT_STATUS.test(text));
+};
+const loadJobRan = (job) => loaddbRan(job) && !loadLoginRefused(job);
+const loadRanAndFailed = (err) => Boolean(err?.jobTerminalFailure) && loadJobRan(err.job);
 
 export default function LoadDatabaseModal() {
   const CM = useCM();
@@ -56,6 +70,9 @@ export default function LoadDatabaseModal() {
   const [jobStatus, setJobStatus] = useState(null);
   // loaddb's output (counts and failed lines), shown after the job ends.
   const [resultLog, setResultLog] = useState(null);
+  // The failed load ran with "No log": the database may be damaged, so the
+  // way back is a backup, not running it again.
+  const [failedWithoutLog, setFailedWithoutLog] = useState(false);
 
   const [unloadList, setUnloadList] = useState([]);
   const [selectedUnload, setSelectedUnload] = useState('');
@@ -238,6 +255,8 @@ export default function LoadDatabaseModal() {
   const handleLoadDatabase = async () => {
     if (!selectedHostUid || !selectedDatabase || !isLoggedIn || !isFormValid) return;
 
+    const noLog = formData.checkBoxes.nolog;
+    setFailedWithoutLog(false);
     startAction();
     try {
       const toYesNo = (val) => (val ? 'yes' : 'no');
@@ -284,7 +303,12 @@ export default function LoadDatabaseModal() {
       setResultLog(null);
       const job = await runJob(
         () => databaseJobApi.submitLoad(selectedHostUid, selectedDatabase, payload),
-        { onProgress: (j) => setJobStatus(j.jobStatus ?? j.status) }
+        {
+          onProgress: (j) => setJobStatus(j.jobStatus ?? j.status),
+          // Continued in the background, the result window gives the same
+          // backup guidance for a failed load without logging.
+          failureGuidance: noLog ? (j) => (loadJobRan(j) ? 'loadNoLogFailedGuidance' : undefined) : undefined,
+        }
       );
       if (!wasBackgrounded()) {
         setResultLog(job?.result?.log ?? null);
@@ -293,6 +317,11 @@ export default function LoadDatabaseModal() {
     } catch (err) {
       if (!wasBackgrounded()) {
         setResultLog(err?.job?.result?.log ?? null);
+        // Only a load that ran and failed: one turned away before it started
+        // (the server's login check, or the database refusing the login)
+        // left the database as it was, and one whose end could not be read
+        // may have succeeded.
+        setFailedWithoutLog(noLog && loadRanAndFailed(err));
         endError(typeof err === 'string' ? err : (err.message || CM.failure));
       }
     }
@@ -401,8 +430,8 @@ export default function LoadDatabaseModal() {
         <ModalStatusError
           title={CM.failure}
           error={actionError}
-          guidance={CM.loadDbGuidance}
-          onRetry={handleLoadDatabase}
+          guidance={failedWithoutLog ? CM.loadNoLogFailedGuidance : CM.loadDbGuidance}
+          onRetry={failedWithoutLog ? undefined : handleLoadDatabase}
           onCancel={resetAction}
           cancelText={CM.close}
         >

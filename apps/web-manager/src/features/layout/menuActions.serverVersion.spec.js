@@ -8,7 +8,9 @@ vi.mock('../host/hostSlice', () => ({
   openImportExportModal: () => ({}),
   openCmsUserManagementModal: () => ({}),
 }));
-import { MENU_ACTIONS, engineVersionHostUid, getMenuActionEnabled, menuActionHost, runMenuAction } from './menuActions';
+import { MENU_ACTIONS, canReadEngineVersion, engineVersionHostUid, getMenuActionEnabled, menuActionHost, runMenuAction } from './menuActions';
+import { menuOffReason } from './menuOffReason';
+import { CM } from '../../constants/cmLabels';
 
 it('enables Host Engine Version only for a connected selected host', () => {
   const version = (selectedHostUid, authorizedHosts) =>
@@ -61,5 +63,19 @@ describe('menuActionHost', () => {
     for (const c of [ctx, { ...ctx, authorizedHosts: ['a'] }, { ...ctx, reconnectQueue: ['b'] }]) {
       expect(getMenuActionEnabled(c)[MENU_ACTIONS.serverVersion]).toBe(menuActionHost(MENU_ACTIONS.serverVersion, c).connected);
     }
+  });
+});
+
+describe('Host Engine Version in the host list menu', () => {
+  const hosts = { authorizedHosts: ['a', 'b'], reconnectQueue: ['b'] };
+  const reason = (hostUid) => menuOffReason(CM, { hostConnected: canReadEngineVersion(hostUid, hosts) });
+
+  it('is off for a host that is not connected or waits to reconnect, and says why', () => {
+    expect(canReadEngineVersion('a', hosts)).toBe(true);
+    expect(canReadEngineVersion('b', hosts)).toBe(false);
+    expect(canReadEngineVersion('c', hosts)).toBe(false);
+    expect(reason('a')).toBeUndefined();
+    expect(reason('b')).toBe(CM.hostConnectRequiredHint);
+    expect(reason('c')).toBe(CM.hostConnectRequiredHint);
   });
 });

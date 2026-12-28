@@ -453,6 +453,8 @@ const brokerSlice = createSlice({
         const hostUid = typeof action.meta.arg === 'string' ? action.meta.arg : action.meta.arg?.hostUid;
         const isBackground = !!action.meta.arg?.isBackground;
         if (!settleRead(state, hostUid, action.meta.requestId)) return; // host closed since
+        // A failed host list refresh (keepListsOnFailure) keeps the lists the host last gave.
+        if (action.meta.arg?.keepListsOnFailure) return;
         // A background poll failure leaves the navigator's tree alone; only
         // an explicit fetch failure empties it. brokerListFailedByHost lets
         // the host dashboard (Brokers.jsx) tell a failure from an empty list.

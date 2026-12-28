@@ -60,6 +60,12 @@ describe('serverErrorText', () => {
     expect(serverErrorText(body('/errors/cms/request_failed', {}, 'Volume path not found <end>'), EN)).toBe('Volume path not found');
     expect(serverErrorText({}, EN)).toBe(EN.requestFailedMsg);
   });
+
+  it('turns each <end> CMS puts between the lines of its text into a space', () => {
+    const note = 'LOG FATAL ERROR: logpb_restore<end>Please consult error_log file<end>Restoredb cancelled or an error occurred.<end>';
+    expect(serverErrorText(body('/errors/cms/request_failed', {}, note), EN))
+      .toBe('LOG FATAL ERROR: logpb_restore Please consult error_log file Restoredb cancelled or an error occurred.');
+  });
 });
 
 describe('requestErrorText', () => {
@@ -275,16 +281,16 @@ describe('Top SQL log limits', () => {
 
   it('says the limits the server used, in Korean', () => {
     expect(serverErrorText(tooLarge(500000, 64 * 1048576), KO))
-      .toBe('로그가 분석 한도(500,000줄 또는 64 MiB)를 넘었습니다. 더 작은 보관 로그를 고르세요.');
-    expect(serverErrorText(tooLarge(2000000, 256 * 1048576), KO)).toContain('2,000,000줄 또는 256 MiB');
+      .toBe('로그가 분석 한도(500,000줄 또는 64 M)를 넘었습니다. 더 작은 보관 로그를 고르세요.');
+    expect(serverErrorText(tooLarge(2000000, 256 * 1048576), KO)).toContain('2,000,000줄 또는 256 M');
   });
 
   it("says a CMS answer over the size limit in Korean, with the limit", () => {
     expect(serverErrorText({
       status: 500,
-      note: 'CMS response exceeds the analysis size limit (64 MiB). Select a smaller archived log.',
+      note: 'CMS response exceeds the analysis size limit (64 M). Select a smaller archived log.',
       data: { type: '/errors/cms/request_failed', reason: 'RESPONSE_TOO_LARGE', maxBytes: 64 * 1048576 },
-    }, KO)).toBe('CMS 응답이 분석할 수 있는 크기(64 MiB)를 넘었습니다. 더 작은 보관 로그를 고르세요.');
+    }, KO)).toBe('CMS 응답이 분석할 수 있는 크기(64 M)를 넘었습니다. 더 작은 보관 로그를 고르세요.');
   });
 });
 
@@ -322,4 +328,13 @@ describe('tooManyAttemptsText (sign-in rate limit, 429)', () => {
     expect(tooManyAttemptsText({ response: { status: 401, headers: {} } }, EN)).toBeNull();
     expect(tooManyAttemptsText(new Error('network'), EN)).toBeNull();
   });
+});
+
+it('says in Korean that all-sys-param does not read a confname', () => {
+  const english = 'confname "cubrid_broker.conf" cannot be read through this endpoint (use cubridconf, cmconf, haconf, databases).';
+  const refused = body('/errors/validation/invalid_field_format',
+    { fieldName: 'confname', confname: 'cubrid_broker.conf', reason: 'CONFNAME_NOT_READABLE' }, english);
+  expect(serverErrorText(refused, KO))
+    .toBe('설정 파일 "cubrid_broker.conf"은(는) 여기서 읽을 수 없습니다(cubridconf, cmconf, haconf, databases만 읽을 수 있음).');
+  expect(serverErrorText(refused, EN)).toBe(english);
 });

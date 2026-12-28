@@ -208,7 +208,7 @@ const Component = function BrokerStatus({ hostUid, brokerName }) {
     { header: CM.lqs, accessor: 'lqs', className: tight, cellClassName: tight, render: rate },
     ...(hasAsPort ? [{ header: CM.port, accessor: 'as_port', className: tight, cellClassName: tight, render: mono }] : []),
     // as_psize is kilobytes (broker_process_size.c getsize: VmRSS + VmSwap); -1 when it could not be read.
-    { header: CM.memory, accessor: 'as_psize', className: tight, cellClassName: tight, render: (v) => mono(Number(v) >= 0 ? `${(Number(v) / 1024).toFixed(1)} MiB` : null) },
+    { header: CM.memory, accessor: 'as_psize', className: tight, cellClassName: tight, render: (v) => mono(Number(v) >= 0 ? `${(Number(v) / 1024).toFixed(1)} M` : null) },
     {
       header: CM.status,
       accessor: 'as_status',

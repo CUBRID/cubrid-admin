@@ -34,6 +34,17 @@ const readBlob = (blob) => new Promise((resolve) => {
 
 afterEach(() => vi.restoreAllMocks());
 
+describe('partitionImportRows', () => {
+  it('puts group names that differ only in case or outer spaces in one group, under the first name', () => {
+    const row = (alias, importGroupName) => ({ alias, importGroupName });
+    const { byGroup } = partitionImportRows([
+      row('a', 'Prod'), row('b', ' PROD'), row('c', 'Dev'), row('d', 'prod '),
+    ]);
+    expect([...byGroup.keys()]).toEqual(['Prod', 'Dev']);
+    expect(aliases(byGroup.get('Prod'))).toEqual(['a', 'b', 'd']);
+  });
+});
+
 describe('exporting hosts', () => {
   it('writes the no-group bucket without a name, so a group may be called "Ungrouped"', () => {
     const groups = buildGroupedExportPayload(hostGroups);
@@ -78,6 +89,37 @@ describe('importing an exported file', () => {
     });
 
     expect(buildImportPreviewList(parseHostsImportFile(json), [])[0].hasPrefsGroups).toBe(true);
+  });
+});
+
+describe('a file whose XML does not parse', () => {
+  afterEach(() => localStorage.removeItem(LOCALE_STORAGE_KEY));
+  const brokenNative = '<?xml version="1.0" encoding="UTF-8"?>\n<cwm-hosts version="1"><group><host alias="a"';
+  const brokenLegacy = '<?xml version="1.0" encoding="UTF-8"?>\n<hosts><host id="a" name="a"';
+
+  it('says a broken CUBRID Admin XML file is damaged, not that it should be a legacy file', () => {
+    expect(() => parseHostsImportFile(brokenNative)).toThrow('The file is damaged or not in the expected format.');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'ko');
+    expect(() => parseHostsImportFile(brokenNative)).toThrow('파일이 손상되었거나 형식이 맞지 않습니다.');
+  });
+
+  it('keeps the legacy text for a broken legacy CUBRID Admin file', () => {
+    expect(() => parseHostsImportFile(brokenLegacy)).toThrow('Invalid XML in host list. Select a valid legacy CUBRID Admin file.');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'ko');
+    expect(() => parseHostsImportFile(brokenLegacy)).toThrow('호스트 목록의 XML이 올바르지 않습니다. 올바른 레거시 CUBRID Admin 파일을 선택하세요.');
+  });
+
+  it('says a broken or unknown JSON file is damaged, not that it should be a legacy file', () => {
+    const cut = JSON.stringify({ format: 'cubrid-webmanager-hosts', groups: [{ name: 'g', hosts: [] }] }, null, 2).slice(0, 40);
+    expect(() => parseHostsImportFile(cut)).toThrow('The file is damaged or not in the expected format.');
+    expect(() => parseHostsImportFile('{"format":"something-else"}')).toThrow('The file is damaged or not in the expected format.');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'ko');
+    expect(() => parseHostsImportFile(cut)).toThrow('파일이 손상되었거나 형식이 맞지 않습니다.');
+  });
+
+  it('still reads a legacy file whose XML parses', () => {
+    const { hosts } = parseHostsImportFile('<hosts><host id="a" name="web1" address="10.0.0.1" port="8001" user="admin"/></hosts>');
+    expect(hosts).toEqual([expect.objectContaining({ address: '10.0.0.1' })]);
   });
 });
 

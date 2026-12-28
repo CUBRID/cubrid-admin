@@ -2,6 +2,7 @@ import { usePollingRefresh } from '../../../infrastructure/hooks/usePollingRefre
 import React, { useState, useMemo, memo } from 'react';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { databaseApi } from '../databaseApi';
+import { stillStopped } from '../databaseMonitoringSlice';
 import { volumeDirectory } from '../volumePath';
 import { openTab } from '../../layout/layoutSlice';
 import MonitoringSettingsPopover from '../../user/components/MonitoringSettingsPopover';
@@ -473,7 +474,10 @@ const Component = function DatabaseSpaceMonitor({ hostUid, dbname }) {
     dbname,
     tabId: `db_space:${hostUid}:${dbname}`,
     pollingIntervalSeconds: preferences.dashboardInterval,
-    onFetch: () => async () => {
+    // A poll of a stopped database reads nothing (stillStopped); opening or
+    // refreshing the screen still reads.
+    onFetch: (silent) => async (dispatch, getState) => {
+      if (silent && await stillStopped(dispatch, getState, hostUid, dbname)) return;
       try {
         const response = await databaseApi.getVolumeInfo(hostUid, dbname);
         setData(response);

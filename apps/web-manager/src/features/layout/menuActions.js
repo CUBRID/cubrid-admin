@@ -62,6 +62,15 @@ export function engineVersionHostUid({ selectedHostUid, highlightedHostUid }) {
 }
 
 /**
+ * Whether Host Engine Version can be read from a host: it is connected and
+ * not waiting to reconnect. The header menus and the host list's menu both
+ * go by it.
+ */
+export function canReadEngineVersion(hostUid, { authorizedHosts = [], reconnectQueue = [] } = {}) {
+  return Boolean(hostUid) && authorizedHosts.includes(hostUid) && !reconnectQueue.includes(hostUid);
+}
+
+/**
  * The host a header menu item acts on, and whether it is connected: Host
  * Engine Version the highlighted host (engineVersionHostUid), connected only
  * outside the reconnect queue; every other item the selected host. Whether
@@ -70,7 +79,7 @@ export function engineVersionHostUid({ selectedHostUid, highlightedHostUid }) {
 export function menuActionHost(id, { selectedHostUid, highlightedHostUid, authorizedHosts = [], reconnectQueue = [] }) {
   if (id === MENU_ACTIONS.serverVersion) {
     const hostUid = engineVersionHostUid({ selectedHostUid, highlightedHostUid });
-    return { hostUid, connected: Boolean(hostUid) && authorizedHosts.includes(hostUid) && !reconnectQueue.includes(hostUid) };
+    return { hostUid, connected: canReadEngineVersion(hostUid, { authorizedHosts, reconnectQueue }) };
   }
   const hostUid = selectedHostUid ?? null;
   return { hostUid, connected: Boolean(hostUid) && authorizedHosts.includes(hostUid) };

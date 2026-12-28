@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { useDispatch } from 'react-redux';
 import { fetchDashboardPerformance } from '../../databaseSlice';
 import { Icon } from '../../../../components/ds/foundation/Icon';
@@ -14,7 +14,7 @@ export default function DBPerformanceSection({ dbStats, pollingProps }) {
   const CM = useCM();
   const dispatch = useDispatch();
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const { hostUid, dbname, isTabActive, autoRefresh, refreshInterval } = pollingProps;
+  const { hostUid, dbname, isTabActive, refreshInterval } = pollingProps;
 
   // Manual refresh helper
   const refresh = useCallback(() => {
@@ -23,15 +23,6 @@ export default function DBPerformanceSection({ dbStats, pollingProps }) {
 
   // Logic: Refresh once when becoming visible AND expanded
   useRefreshWhenShown({ hostUid, dbname, isTabActive, isCollapsed, refreshInterval, collapsedSectionsRef: pollingProps.collapsedSections, section: 'performance' }, refresh);
-
-  // Logic: Interval polling when active AND expanded AND autoRefresh enabled
-  useEffect(() => {
-    let interval;
-    if (isTabActive && !isCollapsed && autoRefresh && hostUid && dbname) {
-      interval = setInterval(refresh, refreshInterval * 1000);
-    }
-    return () => clearInterval(interval);
-  }, [isTabActive, isCollapsed, autoRefresh, refreshInterval, hostUid, dbname, refresh]);
 
   const columns = useMemo(() => [
     {

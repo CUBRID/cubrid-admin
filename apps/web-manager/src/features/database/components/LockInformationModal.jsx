@@ -37,7 +37,7 @@ const timeoutText = (value, CM) => {
 function lockTableSize(sizelock) {
   const match = /^(\d+)([KM]?)$/.exec(sizelock || '');
   if (!match) return { value: sizelock || '-', unit: '' };
-  return { value: match[1], unit: { K: 'KiB', M: 'MiB' }[match[2]] ?? 'B' };
+  return { value: match[1], unit: { K: 'K', M: 'M' }[match[2]] ?? 'B' };
 }
 
 const PAGE_SIZE = 20;

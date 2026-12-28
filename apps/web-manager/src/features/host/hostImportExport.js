@@ -4,7 +4,7 @@
  * Compatible with legacy CUBRID Admin XML and desktop .prefs / .properties.
  */
 
-import { UNGROUPED_GROUP_ID } from './hostGroupUtils';
+import { UNGROUPED_GROUP_ID, groupNameKey } from './hostGroupUtils';
 import { getCM, getStoredLocale } from '../../constants/useCM';
 
 // Import errors reach the screen as is, in the UI language.
@@ -515,20 +515,27 @@ export function validateSelectedImportRows(rows) {
 
 /**
  * Splits rows by where they import to: the no-group bucket, a group named in
- * the file, or (file has no group for them) the fallback group.
+ * the file, or (file has no group for them) the fallback group. Group names
+ * that differ only in case or outer spaces are one group (the server allows
+ * only one of them), under the name seen first.
  * @returns {{ ungrouped: object[], byGroup: Map<string, object[]>, unassigned: object[] }}
  */
 export function partitionImportRows(rows) {
   const ungrouped = [];
   const byGroup = new Map();
   const unassigned = [];
+  const nameByKey = new Map();
   for (const row of rows) {
     const groupName = row.importGroupName?.trim();
     if (row.ungrouped) {
       ungrouped.push(row);
     } else if (groupName) {
-      if (!byGroup.has(groupName)) byGroup.set(groupName, []);
-      byGroup.get(groupName).push(row);
+      const key = groupNameKey(groupName);
+      if (!nameByKey.has(key)) {
+        nameByKey.set(key, groupName);
+        byGroup.set(groupName, []);
+      }
+      byGroup.get(nameByKey.get(key)).push(row);
     } else {
       unassigned.push(row);
     }
@@ -536,20 +543,25 @@ export function partitionImportRows(rows) {
   return { ungrouped, byGroup, unassigned };
 }
 
-function parseXmlDocument(xmlString, contextLabel) {
+// `invalidMessage`: the error text when the XML does not parse.
+function parseXmlDocument(xmlString, invalidMessage) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(xmlString, 'application/xml');
 
   const errorNode = doc.querySelector('parsererror');
   if (errorNode) {
-    throw new Error(labels().importInvalidXmlMsg(contextLabel));
+    throw new Error(invalidMessage);
   }
 
   return doc;
 }
 
+// The native XML root (exportHostGroupsToNativeXml), found in the text so a
+// file that no longer parses can still be told apart from a legacy one.
+const NATIVE_XML_ROOT = /<cwm-hosts[\s>/]/;
+
 function parseHostsFromXmlString(xmlString) {
-  const doc = parseXmlDocument(xmlString, labels().importHostListLabel);
+  const doc = parseXmlDocument(xmlString, labels().importInvalidXmlMsg(labels().importHostListLabel));
 
   if (doc.documentElement.nodeName !== 'hosts') {
     throw new Error(labels().importWrongRootMsg);
@@ -584,7 +596,7 @@ function parseHostsFromXmlString(xmlString) {
 }
 
 function parseHostGroupsFromXmlString(xmlString) {
-  const doc = parseXmlDocument(xmlString, labels().importHostGroupsLabel);
+  const doc = parseXmlDocument(xmlString, labels().importInvalidXmlMsg(labels().importHostGroupsLabel));
 
   const groupNodes = doc.getElementsByTagName('group');
   const groups = [];
@@ -672,7 +684,9 @@ function tryParseNativeJson(input) {
 
 /** @returns {{ hosts, groups }|null} parsed native XML payload, or null if not our native format */
 function tryParseNativeXml(input) {
-  const doc = parseXmlDocument(input, labels().importHostListLabel);
+  // A broken legacy file gets the legacy text, from parseHostsFromXmlString.
+  if (!NATIVE_XML_ROOT.test(input)) return null;
+  const doc = parseXmlDocument(input, labels().importDamagedFileMsg);
   if (doc.documentElement.nodeName !== 'cwm-hosts') {
     return null;
   }
@@ -713,6 +727,8 @@ export function parseHostsImportFile(rawInput) {
   if (input.startsWith('{')) {
     const native = tryParseNativeJson(input);
     if (native) return native;
+    // JSON that does not parse, or not this export's: never a legacy .prefs file, so not the legacy text.
+    throw new Error(labels().importDamagedFileMsg);
   }
 
   if (input.startsWith('<')) {
