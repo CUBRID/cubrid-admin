@@ -1584,7 +1584,7 @@ export const CM = {
   brokerConfig: 'Broker Config',
   // POC (HA slave add wizard, run on the master); not final wording.
   haAddSlave: {
-    menu: 'Add HA nodes (POC)',
+    menu: 'Add HA nodes',
     tab: (host) => `Add HA nodes: ${host}`,
     runLocked: 'An HA node add is running. Changes are blocked until it ends.',
     minimize: 'Minimize',

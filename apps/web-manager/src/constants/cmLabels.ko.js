@@ -1655,7 +1655,7 @@ export const CM_KO = {
   brokerConfig: '브로커 설정',
   // POC(HA Slave 추가 위자드, Master에서 실행), 최종 문구 아님.
   haAddSlave: {
-    menu: 'HA 노드 추가 (POC)',
+    menu: 'HA 노드 추가',
     tab: (host) => `HA 노드 추가: ${host}`,
     runLocked: 'HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.',
     minimize: '접어 두기',
