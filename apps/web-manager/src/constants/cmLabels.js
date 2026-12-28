@@ -258,6 +258,11 @@ export const CM = {
   numCachedPages: 'Number of cached pages',
   estimatedInstances: 'Estimated number of instances',
   selectAtLeastOneScope: 'Please select at least one target scope (Schema or Data) to unload.',
+  unloadNeedsScope: 'Choose schema or data to unload.',
+  unloadNeedsTables: 'Choose at least one table.',
+  unloadTablesLoading: 'Reading the table list.',
+  unloadNoTables: 'There is no table to choose.',
+  unloadNeedsTargetDirectory: 'Enter the target directory.',
   availableClasses: 'Available Classes',
 
   // Load Database (loaddb)
@@ -928,10 +933,6 @@ export const CM = {
   ],
   loadDbLoginRequiredTitle: 'Database Login Required',
   loadDbLoginRequiredMsg: 'This database hasn\'t been logged in yet. Start the database, use "Login Database" to authenticate, then stop it again before loading.',
-  unloadDbGuidance: [
-    'Double-check the database username and password entered.',
-    'Make sure the output directory exists and is writable.',
-  ],
   backupDbGuidance: [
     'Make sure the backup directory exists and is writable.',
     'A backup file with the same name may already exist at that path.',

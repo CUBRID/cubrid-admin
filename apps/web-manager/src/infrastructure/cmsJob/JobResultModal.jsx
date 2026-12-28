@@ -40,9 +40,10 @@ export function JobResultModal({ result, onClose }) {
 
   const rawErr = result.errorMessage || result.error?.message;
   const errText = typeof rawErr === 'string' ? cleanNote(rawErr) : rawErr;
-  // A failed restore shows the engine's text in the body and the -633 note as guidance, as the restore dialog does.
-  const failedRestore = result.type === 'restore' && !result.outcomeUnknown;
-  const errMsg = failedRestore ? undefined : errText;
+  // A failed restore or unload shows the job's text in the body, as its dialog does (a restore's -633 note goes to
+  // guidance).
+  const textInBody = (result.type === 'restore' || result.type === 'unload') && !result.outcomeUnknown;
+  const errMsg = textInBody ? undefined : errText;
   return (
     <Modal
       isOpen
@@ -56,7 +57,7 @@ export function JobResultModal({ result, onClose }) {
     >
       <ModalStatusError
         title={result.outcomeUnknown ? CM.jobOutcomeUnknown : CM.jobNotifyFailed(op, db)}
-        message={result.outcomeUnknown ? CM.jobOutcomeUnknownMessage : (failedRestore ? errText : undefined)}
+        message={result.outcomeUnknown ? CM.jobOutcomeUnknownMessage : (textInBody ? errText : undefined)}
         error={errMsg}
         guidance={result.outcomeUnknown ? undefined : (restoreFailureNote(result, CM) ?? getCmsJobGuidance(result.type, CM))}
         onCancel={onClose}
