@@ -1,7 +1,7 @@
 import { RefreshingOverlay } from '../../../components/ds/feedback/RefreshingOverlay';
 import { isBlankTreeClick } from '../../../components/domain/tree/isBlankTreeClick';
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { useSelector, useDispatch , shallowEqual } from 'react-redux';
+import { useSelector, useDispatch, useStore, shallowEqual } from 'react-redux';
 import {
   setSelectedHost,
   loginHostsBatch,
@@ -106,6 +106,8 @@ import DatabaseTree from '../sidebar/components/DatabaseTree';
 import BrokerTree from '../sidebar/components/BrokerTree';
 import LogTree from '../sidebar/components/LogTree';
 import SidebarEmptyState from '../sidebar/components/SidebarEmptyState';
+import HostLoginOverlay from '../sidebar/components/HostLoginOverlay';
+import { resourcePanelHost, hostToSelectAfterBatch, RESOURCE_PANEL_NONE, RESOURCE_PANEL_SELECTED, RESOURCE_PANEL_NOT_CONNECTED, RESOURCE_PANEL_LOGGING_IN } from '../sidebar/resourcePanelHost';
 import CMSUserManagementModal from '../../host/components/CMSUserManagementModal';
 import { HostStatusDot } from '../../host/components/HostStatusDot';
 import { useHostConnectionStatus } from '../../host/useHostConnectionStatus';
@@ -128,6 +130,7 @@ const keepOnly = (namesText) => (prev) => {
 
 // Stable fallback for a store without reconnectQueue.
 const NO_RECONNECT = [];
+const NO_LOGGING_IN = [];
 // The same empty lists on every render: a new one would remake every callback on them.
 const NO_DATABASES = [];
 const NO_BROKERS = [];
@@ -182,6 +185,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   const [logTabContextMenu, setLogTabContextMenu] = useState(null);
 
   const dispatch = useDispatch();
+  const store = useStore();
   const { 
     startAction, 
     endError, 
@@ -253,6 +257,11 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   const { hosts, hostGroups, selectedHostUid, selectedGroupUid, loading: hostsLoading, authorizedHosts, isLoggingIntoHost, hostAuthErrors, haInfo, reconnectQueue = NO_RECONNECT } = useSelector((state) => state.host, shallowEqual);
   const selectedHostStatus = useHostConnectionStatus(selectedHostUid);
   const { databasesByHost, loggedInDatabases, haDbNamesByHost, navigatorDatabasesByHost, navigatorActiveDatabasesByHost } = useSelector((state) => state.database, shallowEqual);
+  // A click on a host that is not connected highlights it without selecting
+  // it: the Resources panel then shows that host, not the selected one's trees.
+  // (Read from the same host state, compared the same way, as the line above.)
+  const { highlightedHostUid, loggingInHosts = NO_LOGGING_IN } = useSelector((state) => state.host, shallowEqual);
+  const resourcePanel = resourcePanelHost({ selectedHostUid, highlightedHostUid, authorizedHosts, loggingInHosts });
   const { brokersByHost, navigatorBrokersByHost } = useSelector((state) => state.broker, shallowEqual);
   // The lists the trees show; a multi-selection is kept within them.
   const navigatorDbNames = useSelector(
@@ -443,6 +452,13 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   // Login (if needed) + open dashboard — only ever called from an explicit
   // "activate" gesture (double-click), never as a side effect of selection.
   const handleHostLogin = useHostActivation();
+  // A batch login that connected the highlighted host selects it, as a click on it would: the Resources panel
+  // shows the selected host's trees for a connected host. Read after the batch (the highlight may have moved).
+  const selectHighlightedAfterBatch = useCallback((batch) => {
+    const { selectedHostUid: selected, highlightedHostUid: highlighted } = store.getState().host;
+    const uid = hostToSelectAfterBatch({ selectedHostUid: selected, highlightedHostUid: highlighted, results: batch?.results });
+    if (uid) handleHostLogin(uid, { openDashboard: false });
+  }, [store, handleHostLogin]);
 
   const pendingLoginAllUids = getUnauthorizedHostUids(hostGroups, authorizedHosts, null);
   const pendingLoginCount = pendingLoginAllUids.length;
@@ -459,6 +475,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
       .then((batch) => {
         const report = hostLoginResultStatusModal(CM, { title: CM.loginAll, batch });
         if (report) dispatch(showStatusModal(report));
+        selectHighlightedAfterBatch(batch);
       })
       .catch(() => {
         dispatch(showStatusModal({
@@ -467,7 +484,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           message: CM.loginToHostsFailedMsg,
         }));
       });
-  }, [dispatch, hostGroups, authorizedHosts, CM]);
+  }, [dispatch, hostGroups, authorizedHosts, CM, selectHighlightedAfterBatch]);
 
   const handleServiceAction = async (hostUid, action) => {
     if (!hostUid) return;
@@ -636,6 +653,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
       .then((batch) => {
         const report = hostLoginResultStatusModal(CM, { title: CM.loginSelectedHosts, batch });
         if (report) dispatch(showStatusModal(report));
+        selectHighlightedAfterBatch(batch);
       })
       .catch(() => {
         dispatch(showStatusModal({
@@ -1138,8 +1156,10 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           </div>
 
           <div className="h-full flex flex-col overflow-hidden" id="tree-section-container">
-            {selectedHostUid ? (
-              <>
+            {/* The selected host's trees stay mounted while another host's panel is shown (hidden), so their
+                open nodes and lists are kept. */}
+            {selectedHostUid && (
+              <div className={resourcePanel.kind === RESOURCE_PANEL_SELECTED ? 'contents' : 'hidden'} data-testid="resource-panel-trees">
                 <div
                   className={`flex-none px-3 py-2 border-b border-t border-slate-200 dark:border-white/5 flex items-center justify-between cursor-pointer transition-all duration-300 group/tree-header
                     ${!isTreeCollapsed
@@ -1222,13 +1242,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                         />
                       )}
                       
-                      {isLoggingIntoHost && (
-                    <div className="absolute inset-0 bg-white/80 dark:bg-bk-side z-210 flex flex-col items-center justify-center p-6 text-center animate-in fade-in duration-200">
-                      <div className="size-16 border-4 border-bk-yellow/10 border-t-bk-yellow rounded-full animate-spin mb-6 shadow-[0_0_15px_rgba(255,193,7,0.2)]"></div>
-                      <Typography variant="p" className="text-sm font-bold text-slate-900 dark:text-bk-yellow tracking-wide">{CM.hostLoginTitle}</Typography>
-                      <Typography variant="caption" className="text-slate-500 mt-1 dark:text-slate-400">{CM.establishingSession}</Typography>
-                    </div>
-                  )}
+                      {isLoggingIntoHost && <HostLoginOverlay />}
 
                   {!isLoggingIntoHost && hostAuthErrors[selectedHostUid] && (
                     <div className="absolute inset-0 bg-white dark:bg-bk-side z-210 flex flex-col items-center justify-center p-6 text-center animate-in zoom-in-95 duration-200">
@@ -1289,10 +1303,38 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                     </div>
                   </>
                 )}
-              </>
-            ) : (
-              <SidebarEmptyState />
+              </div>
             )}
+            {resourcePanel.kind === RESOURCE_PANEL_NOT_CONNECTED && hostAuthErrors[resourcePanel.hostUid] ? (
+              // Its last login failed: why, and a retry, as for a selected host.
+              <SidebarEmptyState
+                icon="error"
+                title={CM.connectionFailed}
+                message={hostAuthErrors[resourcePanel.hostUid]}
+                action={(
+                  <Button variant="primary" size="sm" onClick={() => handleHostLogin(resourcePanel.hostUid)} className="px-8 h-9 text-15 font-medium">
+                    {CM.tryAgain}
+                  </Button>
+                )}
+              />
+            ) : resourcePanel.kind === RESOURCE_PANEL_NOT_CONNECTED ? (
+              <SidebarEmptyState
+                icon="link_off"
+                title={CM.hostNotConnectedTitle}
+                message={CM.hostNotConnectedMsg}
+                action={(
+                  <Button variant="primary" size="sm" onClick={() => handleHostLogin(resourcePanel.hostUid)} className="px-8 h-9 text-15 font-medium">
+                    {CM.connect}
+                  </Button>
+                )}
+              />
+            ) : resourcePanel.kind === RESOURCE_PANEL_LOGGING_IN ? (
+              <div className="flex-1 relative">
+                <HostLoginOverlay />
+              </div>
+            ) : resourcePanel.kind === RESOURCE_PANEL_NONE ? (
+              <SidebarEmptyState />
+            ) : null}
           </div>
         </SplitPane>
 
