@@ -457,8 +457,10 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
       if (confname === 'cmconf') {
         warnings = this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
       } else if (confname === 'haconf') {
-        // Saved with every problem as a warning (an unknown key, a bad HA value): the user checks them; the
-        // HA group reads the file only when it is restarted.
+        // Saved with every problem as a warning (an unknown key, a bad HA value, a line the engine cannot read):
+        // the user checks them. A running HA group keeps its values until it is restarted, but every
+        // `cubrid heartbeat` command, status and list included, reads the file from the save on
+        // (util_service.c process_heartbeat).
         const replicaListElsewhere = await this.cubridConfMaySetReplicaList(userId, hostUid);
         warnings = validateConfText(paramSchemas.database, confdata, 'haconf', paramSchemas.knownKeys, { replicaListElsewhere });
       } else {

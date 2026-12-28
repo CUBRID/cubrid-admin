@@ -382,6 +382,17 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
       expect(writes()).toHaveLength(1);
     });
 
+    it('saves cubrid_ha.conf with a line the engine cannot read, as a warning (cubrid.conf with it is refused)', async () => {
+      const result = await service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', ['[common]', 'ha_port_id 59901'], []);
+      expect(result).toMatchObject({ success: true });
+      expect((result as { warningProblems: { code: string; lineNo: number }[] }).warningProblems.map(({ code, lineNo }) => [code, lineNo]))
+        .toEqual([['SYNTAX_NOT_KEY_VALUE', 2]]);
+      expect(writes()).toHaveLength(1);
+      await expect(service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cubridconf', ['[common]', 'max_clients 100'], []))
+        .rejects.toMatchObject({ additionalData: expect.objectContaining({ reason: 'INVALID_CONF_TEXT' }) });
+      expect(writes()).toHaveLength(1);
+    });
+
     it('writes cubrid_ha.conf line by line as edited (comments, blank lines and indentation kept)', async () => {
       const confdata = ['# HA group', '[common]', '  ha_port_id=59901', 'ha_node_list=hagrp@hamaster:haslave', '', 'ha_db_list=hadb'];
       await expect(service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'haconf', confdata, [])).resolves.toEqual({ success: true });

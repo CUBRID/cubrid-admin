@@ -170,6 +170,12 @@ describe('confDiagnostics — what stops the save', () => {
     const marks = confDiagnostics(KO, doc(text), 'cubridconf', schemas);
     expect(marks.map((m) => [doc(text).lineAt(m.from).number, m.severity])).toEqual(expect.arrayContaining([[2, 'error'], [3, 'warning']]));
   });
+
+  it('underlines it in cubrid_ha.conf as a warning: that file is saved with it', () => {
+    const text = '[common]\nha_port_id 59901';
+    const marks = confDiagnostics(KO, doc(text), 'haconf', schemas);
+    expect(marks.map((m) => [doc(text).lineAt(m.from).number, m.severity])).toEqual([[2, 'warning']]);
+  });
 });
 
 // Completion is off in the editor (EDITOR_ASSIST); here it is turned on directly.
