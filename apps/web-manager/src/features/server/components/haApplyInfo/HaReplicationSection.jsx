@@ -39,6 +39,8 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
 
   const [withReplicas, setWithReplicas] = useState(false);
   const [answer, setAnswer] = useState(null);
+  // The databases the answer was asked for: one logged in to since is still being read.
+  const [askedFor, setAskedFor] = useState(NONE);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState('apply');
@@ -53,8 +55,24 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
   // What to ask for: read through a ref; askKey restarts the reading when it changes.
   const askKey = `${loggedDbs.join(',')}|${withReplicas}`;
   const askRef = useLatestRef({ dbNames: loggedDbs, includeReplicaPeers: withReplicas });
+  // Every database logged out: nothing of the last answer is shown any longer (host line, master note, tables),
+  // and no reading is left showing as under way.
+  const noneLogged = loggedDbs.length === 0;
+  const [wasNoneLogged, setWasNoneLogged] = useState(noneLogged);
+  if (noneLogged !== wasNoneLogged) {
+    setWasNoneLogged(noneLogged);
+    if (noneLogged) {
+      setAnswer(null);
+      setAskedFor(NONE);
+      setError(null);
+      setEstimates({});
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
+    // The next answer after a logout of every database is not set against the one before it.
+    if (askRef.current.dbNames.length === 0) prevRef.current = null;
     if (!isTabActive || askRef.current.dbNames.length === 0) return undefined;
     let stopped = false;
     let timer = null;
@@ -66,7 +84,8 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
       if (document.visibilityState !== 'visible') { again(); return; }
       setLoading(true);
       try {
-        const res = await monitoringApi.haApplyInfoAll(hostUid, askRef.current, { signal: controller.signal });
+        const ask = askRef.current;
+        const res = await monitoringApi.haApplyInfoAll(hostUid, ask, { signal: controller.signal });
         if (stopped) return;
         const prev = prevRef.current;
         const seconds = prev ? Number(res?.collected_at) - Number(prev.collected_at) : 0;
@@ -80,6 +99,7 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
         prevRef.current = res;
         setEstimates(next);
         setAnswer(res);
+        setAskedFor(ask.dbNames);
         setError(null);
       } catch (err) {
         if (!stopped) setError(err?.response?.data?.message || err?.message || String(err));
@@ -96,6 +116,8 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
       stopped = true;
       clearTimeout(timer);
       controller.abort();
+      // The reading ended here does not end itself (stopped): "reading" goes with it.
+      setLoading(false);
     };
   }, [hostUid, isTabActive, intervalSec, askKey, askRef]);
 
@@ -155,13 +177,18 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
 
   const rows = haDbNames.flatMap((dbname) => {
     if (notLogged.includes(dbname)) return [dbRow(dbname, W.loginFirst, 'text-amber-700 dark:text-amber-300')];
+    // Logged in to since the answer was asked for: being read (the answer's entries and not_logged_in are older).
+    if (answer && !askedFor.includes(dbname)) return [dbRow(dbname, W.reading, 'text-slate-500')];
+    // Asked for, but not logged in to by the server's own check: nothing read.
+    if (answer?.not_logged_in?.includes(dbname)) return [dbRow(dbname, W.loginFirst, 'text-amber-700 dark:text-amber-300')];
     const db = byDb[dbname];
     // Not read by CMS: not an HA database of this host (any longer), with CMS's reason otherwise.
     if (db?.skipped) {
       return [dbRow(dbname, db.skipped.reason === 'not_ha_db' ? W.notHaDb : W.notRead(db.skipped.message || db.skipped.reason || '-'), 'text-amber-700 dark:text-amber-300')];
     }
     const peers = db?.peers ?? [];
-    if (peers.length === 0) return [dbRow(dbname, answer ? W.noPeers : W.reading, 'text-slate-500')];
+    // CMS gives every database asked for an entry, with no pair when it has no peer; none yet: the first reading.
+    if (peers.length === 0) return [dbRow(dbname, db ? W.noPeers : W.reading, 'text-slate-500')];
     return peers.map((peer, i) => {
       const key = pairKey(dbname, peer.node);
       const isOpen = open[tab] === key;

@@ -191,3 +191,46 @@ it('ends the reading still waiting when the section closes', async () => {
   expect(firstSignal.aborted).toBe(true);
   root = createRoot(container);
 });
+
+it('shows a database logged in to since the last answer as being read, not as having no peer', async () => {
+  // The first answer is for hadb only; the reading with hadb2 as well waits (a peer slow to answer).
+  mocks.all.mockResolvedValueOnce(answer(100, 100, 0)).mockImplementationOnce(() => new Promise(() => undefined));
+  await render();
+  await render({ loggedIn: ['h1:hadb', 'h1:hadb2'] });
+  expect(q('ha-repl-apply-db-hadb2').textContent).toBe('hadb2Reading...');
+  expect(q('ha-repl-apply-hadb|hamaster').textContent).toContain('10/2/0/12/0');
+});
+
+it('says "log in first" for a database the server found not logged in to', async () => {
+  const a = answer(100, 100, 0);
+  a.not_logged_in = ['hadb2'];
+  mocks.all.mockResolvedValue(a);
+  await render({ loggedIn: ['h1:hadb', 'h1:hadb2'] });
+  expect(q('ha-repl-apply-db-hadb2').textContent).toContain('Log in first');
+});
+
+it('drops "reading", the host line and the master note when every database is logged out during a reading', async () => {
+  const a = answer(100, 100, 0);
+  a.host.current_node_state = 'master';
+  // The first answer comes; the next reading waits when every database is logged out.
+  mocks.all.mockResolvedValueOnce(a).mockImplementationOnce(() => new Promise(() => undefined));
+  await render();
+  expect(q('ha-repl-master-note')).not.toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_100); });
+  expect(mocks.all).toHaveBeenCalledTimes(2);
+  expect(q('ha-repl-reading')).not.toBeNull();
+  await render({ loggedIn: [] });
+  expect(q('ha-repl-reading')).toBeNull();
+  expect(q('ha-repl-host')).toBeNull();
+  expect(q('ha-repl-master-note')).toBeNull();
+  expect(q('ha-repl-apply-db-hadb').textContent).toContain('Log in first');
+  expect(q('ha-repl-apply-hadb|hamaster')).toBeNull();
+});
+
+it('drops "reading" when the dashboard goes out of view during a reading', async () => {
+  mocks.all.mockImplementationOnce(() => new Promise(() => undefined));
+  await render();
+  expect(q('ha-repl-reading')).not.toBeNull();
+  await render({ isTabActive: false });
+  expect(q('ha-repl-reading')).toBeNull();
+});
