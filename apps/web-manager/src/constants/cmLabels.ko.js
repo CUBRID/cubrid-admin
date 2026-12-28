@@ -1844,6 +1844,7 @@ export const CM_KO = {
     fullRestartIdle: (master, sec) => `${master}가 active가 되지 않고 ${sec}초 동안 상태 변화가 없으면 작업은 거기서 멈추고 다른 노드는 시작하지 않음. 그때 되돌리기를 고를 수 있음`,
     fullRestartRollback: '되돌리면 실행 중인 노드를 모두 다시 중지한 뒤 옛 Master부터 시작하므로 서비스가 한 번 더 중단됨',
     autoRollback: '실패하거나 취소하면 자동으로 되돌리기',
+    autoRollbackDropped: '이 계획에서는 자동 되돌리기를 쓸 수 없어 실행에서 꺼짐',
     autoRollbackGroupNote: '되돌릴 때 서비스가 한 번 더 중단될 수 있음',
     autoRollbackEffect: '되돌릴 때',
     autoRollbackNotUndone: '자동으로 되돌리지 않는 경우',

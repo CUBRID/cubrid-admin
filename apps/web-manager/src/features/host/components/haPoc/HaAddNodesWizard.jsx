@@ -342,6 +342,14 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   ];
   const agreed = [...firstAgreed, ...planAgreed];
   const planReady = planJob?.job_status === 'success' && planJob?.phase !== 'rollback' && planJob?.plan;
+  // The automatic undo only goes with a plan that says CMS has it: one asked again without it turns the choice off
+  // (said under the plan), so a run never asks for an undo its plan does not offer.
+  const autoRollbackUnsupported = Boolean(planReady) && !planJob.plan.auto_rollback?.supported;
+  const [autoRollbackDroppedFor, setAutoRollbackDroppedFor] = useState(null);
+  if (autoRollbackUnsupported && options.autoRollback) {
+    setOptions((prev) => ({ ...prev, autoRollback: false }));
+    setAutoRollbackDroppedFor(planJob.uuid);
+  }
   const required = planReady && Array.isArray(planJob.plan.confirm_required) ? planJob.plan.confirm_required : [];
   // The run goes with the IPs the plan was made with: typed after it, they need a new plan. Not while an earlier
   // node's replication still runs on its records (CMS refuses it: old_records_in_use).
@@ -833,6 +841,9 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               W={W}
               disabled={waiting}
             />
+          )}
+          {autoRollbackUnsupported && autoRollbackDroppedFor === planJob.uuid && (
+            <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-auto-rollback-dropped">{W.autoRollbackDropped}</span>
           )}
           {startLate && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-start-late">{W.startLate}</span>}
           {startError && <span className="text-13 text-rose-500">{startError}</span>}

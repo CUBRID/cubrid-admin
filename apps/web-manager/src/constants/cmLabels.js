@@ -1773,6 +1773,7 @@ export const CM = {
     fullRestartIdle: (master, sec) => `When ${master} does not become active and nothing changes for ${sec} s, the job stops there and starts no other node; you can then undo it.`,
     fullRestartRollback: 'An undo stops every running node again and starts from the old master: a second service interruption.',
     autoRollback: 'Undo automatically on a failure or cancel',
+    autoRollbackDropped: 'This plan does not offer the automatic undo, so it was turned off for the run.',
     autoRollbackGroupNote: 'Undoing may interrupt the service once more.',
     autoRollbackEffect: 'An undo',
     autoRollbackNotUndone: 'Not undone by itself',

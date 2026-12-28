@@ -1122,6 +1122,36 @@ it('sends the service heartbeat choice, and runs the full restart the plan asks 
   }
 });
 
+it('turns the automatic undo off when the plan asked again no longer offers it, and runs without it', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    const planOf = (supported) => ({ local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null,
+      confirm_required: [], changes: [], steps: [], auto_rollback: { supported, rollback_restarts_group: false, not_undone: [] } });
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: planOf(true) });
+    await click(button('Get the plan'));
+    await poll();
+    await click(container.querySelector('[data-testid="ha-auto-rollback-check"]'));
+    expect(container.querySelector('[data-testid="ha-auto-rollback-check"]').checked).toBe(true);
+    expect(container.querySelector('[data-testid="ha-auto-rollback-dropped"]')).toBeNull();
+
+    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '', plan: planOf(false) });
+    await click(button('Get the plan again'));
+    await poll();
+    expect(container.querySelector('[data-testid="ha-auto-rollback"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-auto-rollback-dropped"]').textContent).toBe('This plan does not offer the automatic undo, so it was turned off for the run.');
+
+    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });
+    await click(button('Start'));
+    expect(mocks.start.mock.calls[2][1]).toMatchObject({ action: 'run', autoRollback: false });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('says why a plan is refused when new host names need the full restart but HA is not started', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
