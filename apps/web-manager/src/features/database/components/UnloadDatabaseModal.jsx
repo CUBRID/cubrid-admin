@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { checkIntInRange, UNLOAD_CACHED_PAGES_MIN, UNLOAD_ESTIMATED_SIZE_MIN } from '@api-interfaces';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { closeUnloadDatabaseModal, openUnloadResultModal, fetchDatabaseStartInfo } from '../databaseSlice';
@@ -7,15 +7,17 @@ import { databaseJobApi } from '../databaseJobApi';
 import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 import { useCM } from '../../../constants/useCM';
+import { requestErrorText } from '../../../infrastructure/errors/serverErrorText';
 
 import UnloadConfigSection from './unload/UnloadConfigSection';
 import UnloadContentSection from './unload/UnloadContentSection';
 import UnloadAdvancedOptions from './unload/UnloadAdvancedOptions';
 import { unloadClassFlags } from './unload/unloadClassFlags';
+import { unloadBlockedReason } from './unload/unloadBlockedReason';
 
 import { Modal } from '../../../components/ds/layout/Modal';
 import { Button } from '../../../components/ds/foundation/Button';
-import { Typography } from '../../../components/ds/foundation/Typography';
+import { Icon } from '../../../components/ds/foundation/Icon';
 import { useActionState } from '../../../infrastructure/hooks/useActionState';
 import {
   ModalStatusLoading,
@@ -71,13 +73,20 @@ export default function UnloadDatabaseModal() {
   const [formData, setFormData] = useState(INITIAL_FORM_DATA);
   const [dynamicTables, setDynamicTables] = useState([]);
   const [isTablesLoading, setIsTablesLoading] = useState(false);
+  // Why the table list could not be read; null when it was read (even empty).
+  const [tablesError, setTablesError] = useState(null);
+  // Only the latest read's result counts: one a newer read replaced is dropped.
+  const tablesReadRef = useRef(0);
 
   const fetchTables = useCallback(async () => {
     if (!selectedHostUid || !selectedDatabase) return;
+    const read = ++tablesReadRef.current;
     setIsTablesLoading(true);
+    setTablesError(null);
     try {
       const status = activeDatabases.includes(selectedDatabase) ? 'on' : 'off';
       const res = await databaseApi.getClassInfo(selectedHostUid, selectedDatabase, status);
+      if (read !== tablesReadRef.current) return;
       const userTables = res.userclass?.[0]?.class?.map((c) => c.classname) || [];
       setDynamicTables(userTables);
       setFormData((prev) => ({
@@ -85,9 +94,11 @@ export default function UnloadDatabaseModal() {
         selectedTables: prev.schemaScope === 'all' ? userTables : prev.selectedTables,
       }));
     } catch (err) {
-      console.error('Failed to fetch tables:', err);
+      if (read !== tablesReadRef.current) return;
+      setDynamicTables([]);
+      setTablesError(requestErrorText(err));
     } finally {
-      setIsTablesLoading(false);
+      if (read === tablesReadRef.current) setIsTablesLoading(false);
     }
   }, [selectedHostUid, selectedDatabase, activeDatabases]);
 
@@ -161,17 +172,19 @@ export default function UnloadDatabaseModal() {
     }));
   };
 
-  const hasSelectedScope = formData.schemaScope === 'selected' || formData.dataScope === 'selected';
   // The engine's ranges (db-op-input-limits); an unchecked option is not sent.
   const numberIssues = {
     cachedPages: formData.useCachedPages ? checkIntInRange(formData.cachedPages, UNLOAD_CACHED_PAGES_MIN) : null,
     estimateInstances: formData.useEstimateInstances ? checkIntInRange(formData.estimateInstances, UNLOAD_ESTIMATED_SIZE_MIN) : null,
   };
-  const isFormValid =
-    (formData.schemaScope !== 'none' || formData.dataScope !== 'none') &&
-    (!hasSelectedScope || formData.selectedTables.length > 0) &&
-    Boolean(formData.targetDirectory) &&
-    !numberIssues.cachedPages && !numberIssues.estimateInstances;
+  const blockedReason = unloadBlockedReason(formData, numberIssues, CM, {
+    tablesLoading: isTablesLoading,
+    tablesFailed: Boolean(tablesError),
+    noTables: dynamicTables.length === 0,
+  });
+  // Waiting for the table list is not a mistake: it is not shown as one.
+  const blockedByLoading = blockedReason === CM.unloadTablesLoading;
+  const isFormValid = !blockedReason;
 
   const handleUnloadDatabase = async () => {
     if (!selectedHostUid || !selectedDatabase || !isFormValid) return;
@@ -226,6 +239,7 @@ export default function UnloadDatabaseModal() {
     dispatch(closeUnloadDatabaseModal());
     setFormData(INITIAL_FORM_DATA);
     setDynamicTables([]);
+    setTablesError(null);
     resetAction();
   };
 
@@ -246,8 +260,7 @@ export default function UnloadDatabaseModal() {
       <Modal isOpen title={CM.unloadDatabase} icon="upload_file" iconVariant="danger" onClose={resetAction} maxWidth="700px">
         <ModalStatusError
           title={CM.failure}
-          error={actionError}
-          guidance={CM.unloadDbGuidance}
+          message={actionError}
           onRetry={handleUnloadDatabase}
           onCancel={resetAction}
           cancelText={CM.close}
@@ -268,7 +281,13 @@ export default function UnloadDatabaseModal() {
       onSubmit={handleUnloadDatabase}
       submitDisabled={!isFormValid}
       footer={
-        <div className="flex justify-end gap-2 w-full">
+        <div className="flex items-center justify-end gap-2 w-full">
+          {blockedReason && (
+            <span className={`mr-auto min-w-0 text-12 flex items-center gap-1 font-semibold ${blockedByLoading ? 'text-slate-500 dark:text-slate-400' : 'text-rose-600 dark:text-rose-400'}`}>
+              {!blockedByLoading && <Icon name="error" size="13px" className="shrink-0" />}
+              <span data-testid="unload-database-blocked-reason">{blockedReason}</span>
+            </span>
+          )}
           <Button data-testid="unload-database-cancel-btn" variant="ghost" onClick={handleClose}>{CM.cancel}</Button>
           <Button data-testid="unload-database-run-btn" onClick={handleUnloadDatabase} icon="upload" disabled={!isFormValid}>
             {CM.ok}
@@ -286,6 +305,8 @@ export default function UnloadDatabaseModal() {
           handleSelectAllTables={handleSelectAllTables}
           dynamicTables={dynamicTables}
           isTablesLoading={isTablesLoading}
+          tablesError={tablesError}
+          onRetryTables={fetchTables}
         />
         <UnloadAdvancedOptions formData={formData} handleInputChange={handleInputChange} numberIssues={numberIssues} />
       </div>

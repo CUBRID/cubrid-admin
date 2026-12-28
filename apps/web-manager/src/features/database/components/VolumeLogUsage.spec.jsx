@@ -53,13 +53,13 @@ describe('VolumeInfoMonitor', () => {
     await render(<VolumeInfoMonitor tabId="vol_info:h1:demodb:/data/demodb_lgat" />);
     const text = container.textContent;
     expect(text).not.toContain('100.00%');
-    expect(text).toContain('- / 512 MiB');
+    expect(text).toContain('- / 512 M');
   });
 
   it('still shows a data volume\'s used share', async () => {
     await render(<VolumeInfoMonitor tabId="vol_info:h1:demodb:/data/demodb" />);
     expect(container.textContent).toContain('52.3%');
-    expect(container.textContent).toContain('67 MiB / 128 MiB');
+    expect(container.textContent).toContain('67 M / 128 M');
   });
 });
 

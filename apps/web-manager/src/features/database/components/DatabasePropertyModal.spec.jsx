@@ -256,7 +256,7 @@ it('shows the database\'s own value over [common], unmarked', async () => {
 it('does not flag a [common]-only key as set in the wrong section when it comes from [common]', async () => {
   const schema = [...DATABASE_PARAM_SCHEMA, { key: 'cubrid_port_id', category: 'general', commonOnly: true, guard: { kind: 'int', min: 1 }, default: '1523' }];
   await renderConf(['[common]', 'cubrid_port_id=1523', '[@demodb]', 'max_clients=123'], schema);
-  expect(container.textContent).not.toMatch(/\d+ invalid/);
+  expect(container.textContent).not.toMatch(/\d+ warnings?/);
 });
 
 it('leaves the [common] view as it was: no badge', async () => {
@@ -274,7 +274,7 @@ it('takes a buffer pair from [@db] whole when it sets either key, as the engine 
 
 it('still checks the [@db] side of a buffer pair when [common] sets the other key', async () => {
   await renderConf(['[common]', 'data_buffer_pages=40000', '[@demodb]', 'data_buffer_size=abc']);
-  expect(container.textContent).toMatch(/1 invalid/);
+  expect(container.textContent).toMatch(/1 warning/);
 });
 
 it('keeps the newer database\'s values when an earlier database\'s config answers late', async () => {

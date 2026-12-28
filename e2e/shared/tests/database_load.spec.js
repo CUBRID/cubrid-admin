@@ -92,7 +92,7 @@ test.describe('Feature: Database Load', () => {
 
     await When('no unloaded file is selected in the list', async () => {
       await action('Verify unloaded file selection validation prompt is visible', () => expect(
-        modal.getByText(/Please select the unloaded file|Please check the unloaded files|언로드된 파일을 선택|언로드 파일을 선택/i)
+        modal.getByText(/Select files from the unloads run through CMS|Please check the unloaded files|언로드한 기록에서 파일을 선택|언로드 파일을 선택/i)
       ).toBeVisible(), 'Selection prompt message was not visible in Load Database modal.');
     });
 

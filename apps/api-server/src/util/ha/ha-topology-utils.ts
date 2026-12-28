@@ -107,7 +107,10 @@ export async function readHaDbNames(
 }
 
 /**
- * Database names that explicitly set `ha_mode=off` under a `[@dbname]` section.
+ * Database names whose `[@dbname]` section sets `ha_mode` to an off value,
+ * read with the same keywords the engine uses (off, no, n, 0, false; any
+ * case — HA_MODE_OFF_KEYWORDS). An empty value is not off: the engine refuses
+ * it, so the database may still be an HA one.
  * Section title from CMS lines is the part inside brackets, e.g. `[@mydb]` → section `@mydb`.
  */
 export function getPerDbHaModeOffDbNames(
@@ -124,7 +127,9 @@ export function getPerDbHaModeOffDbNames(
     if (haMode === undefined) {
       continue;
     }
-    if (haMode.trim().toLowerCase() !== 'off') {
+    const value = haMode.trim().toLowerCase();
+    // The engine refuses an empty value, so it does not take the database out of HA.
+    if (value === '' || !HA_MODE_OFF_KEYWORDS.has(value)) {
       continue;
     }
     const dbname = section.slice(1).trim();

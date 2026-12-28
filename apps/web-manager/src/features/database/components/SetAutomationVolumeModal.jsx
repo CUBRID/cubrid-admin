@@ -122,7 +122,7 @@ const PolicyCard = memo(({ title, icon, description, enabled, onToggle, threshol
               error={enabled ? inputIssueText(sizeIssue, CM) : undefined}
               data-testid="auto-volume-size-input"
               size="sm"
-              suffix={<span className="text-11 font-bold text-slate-400">MiB</span>}
+              suffix={<span className="text-11 font-bold text-slate-400">M</span>}
             />
           </div>
             <Input

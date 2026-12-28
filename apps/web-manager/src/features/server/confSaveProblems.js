@@ -14,6 +14,13 @@ export function confSaveProblems(err) {
   return problems.map((problem) => confProblemText(problem));
 }
 
+/**
+ * Whether a save went through with a problem the rules do not accept (its severity is not 'warning': an unknown
+ * key, a value out of range or in the wrong form). The server saves it anyway; the screen asks to check it.
+ */
+export const confSaveUnverified = (result) => Array.isArray(result?.warningProblems)
+  && result.warningProblems.some((problem) => problem?.severity !== 'warning');
+
 /** A successful save's warnings, worded from warningProblems when the server sends them. */
 export const confSaveWarnings = (result) => (Array.isArray(result?.warningProblems)
   ? result.warningProblems.map((problem) => confProblemText(problem))

@@ -1,6 +1,7 @@
 import { LOAD_COUNT_MIN, LOAD_COUNT_MAX } from '@api-interfaces';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Input } from '../../../../components/ds/forms/Input';
+import { Icon } from '../../../../components/ds/foundation/Icon';
 import { useCM } from '../../../../constants/useCM';
 import {
   CaDialogField,
@@ -30,6 +31,12 @@ export default function LoadOptionsSection({ formData, handleCheckBoxChange, han
             onChange={(e) => handleCheckBoxChange('nolog', e.target.checked)}
             label={CM.noLog}
           />
+          {formData.checkBoxes.nolog && (
+            <div role="alert" data-testid="load-nolog-warning" className="mt-2 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center gap-2.5 text-amber-700 dark:text-amber-400 text-xs">
+              <Icon name="warning" size="sm" />
+              <span>{CM.loadNoLogWarning}</span>
+            </div>
+          )}
         </CaDialogField>
 
         {/* Estimated number of instances */}

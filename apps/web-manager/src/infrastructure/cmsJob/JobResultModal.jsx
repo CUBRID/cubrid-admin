@@ -5,6 +5,8 @@ import { ModalStatusSuccess, ModalStatusError } from '../../components/ds/feedba
 import { useCM } from '../../constants/useCM';
 import { getCmsJobTypeLabel, getCmsJobGuidance } from './cmsJobLabels';
 import { MaintenanceDetails } from './MaintenanceDetails';
+import { restoreFailureNote } from '../../features/database/restoreFailure';
+import { cleanNote } from '../errors/serverErrorText';
 
 export function JobResultModal({ result, onClose }) {
   const CM = useCM();
@@ -36,7 +38,12 @@ export function JobResultModal({ result, onClose }) {
     );
   }
 
-  const errMsg = result.errorMessage || result.error?.message;
+  const rawErr = result.errorMessage || result.error?.message;
+  const errText = typeof rawErr === 'string' ? cleanNote(rawErr) : rawErr;
+  // A failed restore or unload shows the job's text in the body, as its dialog does (a restore's -633 note goes to
+  // guidance).
+  const textInBody = (result.type === 'restore' || result.type === 'unload') && !result.outcomeUnknown;
+  const errMsg = textInBody ? undefined : errText;
   return (
     <Modal
       isOpen
@@ -50,9 +57,9 @@ export function JobResultModal({ result, onClose }) {
     >
       <ModalStatusError
         title={result.outcomeUnknown ? CM.jobOutcomeUnknown : CM.jobNotifyFailed(op, db)}
-        message={result.outcomeUnknown ? CM.jobOutcomeUnknownMessage : undefined}
+        message={result.outcomeUnknown ? CM.jobOutcomeUnknownMessage : (textInBody ? errText : undefined)}
         error={errMsg}
-        guidance={result.outcomeUnknown ? undefined : getCmsJobGuidance(result.type, CM)}
+        guidance={result.outcomeUnknown ? undefined : (restoreFailureNote(result, CM) ?? ((result.failureGuidanceKey && CM[result.failureGuidanceKey]) || getCmsJobGuidance(result.type, CM)))}
         onCancel={onClose}
         cancelText={CM.dismiss}
       >
