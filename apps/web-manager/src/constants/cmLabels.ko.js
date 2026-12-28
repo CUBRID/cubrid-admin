@@ -1657,14 +1657,15 @@ export const CM_KO = {
   haAddSlave: {
     menu: 'HA 노드 추가',
     tab: (host) => `HA 노드 추가: ${host}`,
-    runLocked: 'HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.',
     minimize: '접어 두기',
-    runningBar: (host) => `${host}에서 HA 노드 추가 실행 중. 끝날 때까지 변경할 수 없습니다.`,
+    runningBar: (host) => `${host}에서 HA 노드 추가 실행 중.`,
     showRun: '보기',
-    pendingBar: (host) => `${host}의 HA 작업이 아직 실행 중일 수 있습니다. 끝난 것이 확인될 때까지 변경할 수 없습니다.`,
+    lastResultBar: (host) => `${host}의 최근 HA 작업 결과:`,
+    pendingBar: (host) => `${host}의 HA 작업이 아직 실행 중일 수 있습니다.`,
     pendingUnknown: 'CMS에서 상태를 읽지 못했습니다.',
-    goneToast: (host) => `${host}의 HA 작업이 CMS에 없습니다(지워졌거나 CMS가 바뀜). 실행 표시를 정리하고 변경 잠금을 풀었습니다.`,
+    goneToast: (host) => `${host}의 HA 작업이 CMS에 없습니다(지워졌거나 CMS가 바뀜). 실행 표시를 정리했습니다.`,
     goneDropped: (n) => `CMS에 없는 작업 ${n}건을 목록에서 정리했습니다(지워졌거나 CMS가 바뀜).`,
+    statesUnread: (n) => `작업 ${n}건의 상태를 CMS에서 읽지 못했습니다.`,
     heldJobsFailed: (msg) => `CMS의 HA 작업 목록을 읽지 못함: ${msg}`,
     recordsFailed: (msg) => `NCA가 이 호스트에 남긴 작업 기록을 읽지 못함: ${msg}`,
     startLate: '응답이 제때 오지 않음: CMS의 HA 작업 목록에서 작업을 찾는 중',
@@ -2013,10 +2014,10 @@ export const CM_KO = {
   // POC(HA Slave 구성 시연용), 최종 문구 아님.
   haSlavePoc: {
     pollFailing: (n, error) => `작업 상태를 ${n}번 연속 읽지 못했습니다${error ? `: ${error}` : ''}.`,
-    pollFailingHint: 'CMS 호스트에서는 작업이 계속되고 있을 수 있습니다. 호스트 연결을 확인하거나 화면을 새로 고침하세요. 더 기다리지 않으려면 그만 보기를 누르세요(이 창은 닫을 수 있고, 작업이 끝난 것이 확인될 때까지 변경은 막혀 있음).',
+    pollFailingHint: 'CMS 호스트에서는 작업이 계속되고 있을 수 있습니다. 호스트 연결을 확인하거나 화면을 새로 고침하세요. 더 기다리지 않으려면 그만 보기를 누르세요(이 창은 닫을 수 있음).',
     registryError: (error) => `작업은 진행되지만 이 서버에 기록하지 못했습니다(${error}). 이 창이나 브라우저를 닫으면 작업 목록에 나오지 않습니다.`,
     stopWatching: '그만 보기',
-    stopWatchingConfirm: '작업이 아직 실행 중일 수 있습니다. 여기서 그만 볼까요? 작업이 끝난 것이 확인될 때까지 변경은 막혀 있습니다(아래 막대에서 다시 확인).',
+    stopWatchingConfirm: '작업이 아직 실행 중일 수 있습니다. 여기서 그만 볼까요? 아래 막대에서 다시 확인할 수 있습니다.',
     stopWatchingYes: '그래도 그만 보기',
     keepWatching: '계속 보기',
     goneNote: 'CMS에 이 작업이 없습니다(지워졌거나 CMS가 바뀜). 상태 조회를 멈추고, 이 작업의 실행 표시와 기록을 정리했습니다.',
@@ -2578,7 +2579,7 @@ export const CM_KO = {
     // cm_server_interface.cpp: a task above the CMS account's authority (ha_add_nodes needs admin).
     [/^The user don't have authority to execute the task: (\S+)$/, (m) => `이 CMS 계정에는 이 작업(${m[1]}) 권한이 없습니다. admin 권한 계정으로 로그인하세요`],
   ],
-  // HA node add and settings apply (cm_ha_add_nodes.cpp): CMS's text without a code, said by its cause; the text
+  // HA node add (cm_ha_add_nodes.cpp): CMS's text without a code, said by its cause; the text
   // follows in parentheses (serverErrorText). Checked in order: the first match.
   cmsNoteCauses: [
     [/^invalid host, ssh_port, os_user or hostkey_sha256$/, () => '노드의 호스트·ssh 포트·OS 아이디·호스트 키 값이 잘못됨'],

@@ -57,7 +57,7 @@ export default function HaJobProgress({
   const [stallUndoAgreed, setStallUndoAgreed] = useState(false);
   // An undo request on its way: its buttons are off until it is answered.
   const [undoing, setUndoing] = useState(false);
-  // Stop watching asked once: confirmed before the run is let go (its lock stays, see useHaRunHint).
+  // Stop watching asked once: confirmed before the run is let go (it stays kept, see useHaRunHint).
   const [stopAsked, setStopAsked] = useState(false);
   // A node gone for good the user is asked about leaving out of the undo, and the nodes the next undo leaves out.
   const [abandonAsk, setAbandonAsk] = useState(null);
@@ -112,7 +112,11 @@ export default function HaJobProgress({
   };
   // A cancel during the undo is asked again first: the undo stops where it is, and what it has not undone stays.
   const [cancelUndoAsk, setCancelUndoAsk] = useState(false);
+  // A cancel request on its way: its button is off until it is answered.
+  const [cancelling, setCancelling] = useState(false);
   const cancel = async () => {
+    if (cancelling) return;
+    setCancelling(true);
     setCancelUndoAsk(false);
     try {
       const res = await hostApi.haAddNodesCancel(hostUid, job.uuid);
@@ -120,6 +124,8 @@ export default function HaJobProgress({
       setJob((prev) => ({ ...prev, phase: res?.phase ?? prev.phase }));
     } catch (err) {
       setJob((prev) => ({ ...prev, requestError: errorText(err) }));
+    } finally {
+      setCancelling(false);
     }
   };
   // The force unlock window: the other nodes of the job, by their host in NCA; a node whose CMS lists no line of the
@@ -382,7 +388,7 @@ export default function HaJobProgress({
         {RS && heldLock && (
           <Button size="sm" variant="secondary" onClick={openForceUnlock} disabled={forcing || undoing} data-testid="ha-job-force-unlock">{L.forceUnlockButton}</Button>
         )}
-        {PW && <Button size="sm" variant="secondary" onClick={() => (job.phase === 'rollback' ? setCancelUndoAsk(true) : cancel())} disabled={!live || cancelUndoAsk} data-testid="ha-job-cancel">{L.cancel}</Button>}
+        {PW && <Button size="sm" variant="secondary" onClick={() => (job.phase === 'rollback' ? setCancelUndoAsk(true) : cancel())} disabled={!live || cancelUndoAsk || cancelling} data-testid="ha-job-cancel">{L.cancel}</Button>}
         {RS && canUndo && !blocked && !stalled && (
           <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || Boolean(undoLate) || (lostOwnerUndo && !takeOverAgreed) || (changedFiles.length > 0 && !overwriteAgreed)} data-testid="ha-job-undo">
             {busyUndo || undoBusy ? L.undoAgainLater : L.rollback}

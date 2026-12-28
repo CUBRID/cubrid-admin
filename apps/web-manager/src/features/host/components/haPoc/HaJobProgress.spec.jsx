@@ -1080,13 +1080,20 @@ it('takes a cancel during the undo, after asking again, and can be kept undoing'
   expect(q('ha-job-cancel-undo-ask')).toBeNull();
 });
 
-it('cancels a run (not an undo) at once, as before', async () => {
-  mocks.cancel.mockReset().mockResolvedValue({ phase: 'run' });
+it('cancels a run (not an undo) at once, as before, and not again until the cancel is answered', async () => {
+  let answer;
+  mocks.cancel.mockReset().mockReturnValue(new Promise((resolve) => { answer = resolve; }));
   const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 2, step_count: 5, steps: [], log: '' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
-  await act(async () => container.querySelector('[data-testid="ha-job-cancel"]').click());
+  const cancelButton = () => container.querySelector('[data-testid="ha-job-cancel"]');
+  await act(async () => cancelButton().click());
   expect(mocks.cancel).toHaveBeenCalledWith('h1', 'u1');
   expect(container.querySelector('[data-testid="ha-job-cancel-undo-ask"]')).toBeNull();
+  expect(cancelButton().disabled).toBe(true);
+  await act(async () => cancelButton().click());
+  expect(mocks.cancel).toHaveBeenCalledTimes(1);
+  await act(async () => answer({ phase: 'run' }));
+  expect(cancelButton().disabled).toBe(false);
 });
 
 it('after an undo was cancelled: where it stopped, what it left, and the processes that were starting', async () => {

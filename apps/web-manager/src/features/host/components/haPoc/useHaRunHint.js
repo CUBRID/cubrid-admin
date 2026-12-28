@@ -23,20 +23,20 @@ const writeHint = (key, hint) => {
 /**
  * POC (HA node add job): the run kept in this browser (`key` in localStorage:
  * { hostUid, uuid }), so that a reload, the app opened again, or another tab of it knows of a run that
- * may still go on. While one is kept and this tab does not watch it (`running` empty), it is locked
- * (`pending`) until CMS says it ended; it is dropped only then, or when the tab that ran it forgets it
+ * may still go on. While one is kept and this tab does not watch it (`running` empty), it is told
+ * (`pending`: the bar) until CMS says it ended; it is dropped only then, or when the tab that ran it forgets it
  * (a storage event). Its host must be one of this user's; its status is asked once that host is
  * connected: at mounting (a run going on then is shown: `onLive`), and again on request (`recheck`).
  * A status that cannot be read is asked again a few times (HINT_RETRY_MS), then only on request; the
- * lock stays meanwhile. A run kept by another tab is locked and offered (the bar), not opened by itself.
+ * run stays kept meanwhile. A run kept by another tab is offered (the bar), not opened by itself.
  * A run CMS no longer has (gone) is dropped like an ended one and told once (`onGone`, here only: the
- * other tabs drop it with the storage event).
+ * other tabs drop it with the storage event). One found ended is given with its state (`onEnded`).
  */
-export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
+export function useHaRunHint({ key, running, fetchStatus, onLive, onGone, onEnded }) {
   const hosts = useSelector((state) => state.host.hosts);
   const authorizedHosts = useSelector((state) => state.host.authorizedHosts);
   const [hint, setHint] = useState(() => readHint(key));
-  // How the next status answer is taken: open the run when it goes on (at mounting, on request) or only keep the lock.
+  // How the next status answer is taken: open the run when it goes on (at mounting, on request) or only keep it.
   const [ask, setAsk] = useState({ seq: 1, open: true });
   const [checking, setChecking] = useState(false);
   const [failed, setFailed] = useState(0);
@@ -49,7 +49,7 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
   useEffect(() => { onGoneRef.current = onGone; }, [onGone]);
 
   // Another tab started a run or forgot one: the same key, seen here at once. CMS is asked about it (that tab may
-  // close before the run ends), only to keep or drop the lock: a run kept by another tab is not opened here.
+  // close before the run ends), only to keep or drop it: a run kept by another tab is not opened here.
   useEffect(() => {
     const onStorage = (e) => {
       if (e.key !== key && e.key !== null) return;
@@ -96,8 +96,12 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
           toldGone.current = uuid;
           onGoneRef.current?.({ hostUid, uuid });
         }
-        if (!isJobLive({ ...status, uuid })) remember(null);
-        else if (open) onLive({ hostUid, uuid });
+        if (isJobLive({ ...status, uuid })) {
+          if (open) onLive({ hostUid, uuid });
+          return;
+        }
+        onEnded?.(hostUid, { ...status, uuid });
+        remember(null);
       })
       .catch(() => {
         if (cancelled) return;
@@ -111,9 +115,9 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
       cancelled = true;
       if (!answered) asked.current = before;
     };
-  }, [pending, connected, ask, fetchStatus, onLive, remember]);
+  }, [pending, connected, ask, fetchStatus, onLive, onEnded, remember]);
 
-  // A status that could not be read: asked again after a while, a few times (the lock stays).
+  // A status that could not be read: asked again after a while, a few times (the run stays kept).
   useEffect(() => {
     if (!failed || failed > HINT_RETRY_MS.length || !pending) return undefined;
     const timer = setTimeout(() => setAsk((prev) => ({ seq: prev.seq + 1, open: prev.open })), HINT_RETRY_MS[failed - 1]);

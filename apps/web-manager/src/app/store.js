@@ -45,7 +45,7 @@ const rootReducer = (state, action) => {
     if (state) {
       const { auth, host, layout, appBar, haAddNodes } = state;
       // All other resource slices (database, broker, user, monitoring, etc.) will be reset.
-      // haAddNodes stays: a run on another host goes on (and its lock with it).
+      // haAddNodes stays: a run on another host goes on.
       state = { auth, host, layout, appBar, haAddNodes };
     }
   }

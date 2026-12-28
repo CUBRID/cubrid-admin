@@ -195,7 +195,8 @@ export const endedAtMs = (st) => {
 const RECENT_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * This NCA's runs (`records`, newest first) with their state, apart from the ones listed already (`items`):
- * { record, status } each, `fetchStatus(uuid)` asked for at most `limit` (a state that cannot be read is left out).
+ * `found` ({ record, status } each), `fetchStatus(uuid)` asked for at most `limit`, and `unread`, how many of
+ * those states could not be read.
  */
 export const recordStates = (records, items, fetchStatus, limit) => {
   const shown = new Set((Array.isArray(items) ? items : []).map((u) => u.record.uuid));
@@ -205,7 +206,10 @@ export const recordStates = (records, items, fetchStatus, limit) => {
   return Promise.all(asked.map((record) => fetchStatus(record.uuid)
     .then((status) => ({ record, status }))
     .catch(() => null)))
-    .then((found) => found.filter(Boolean));
+    .then((all) => {
+      const found = all.filter(Boolean);
+      return { found, unread: all.length - found.length };
+    });
 };
 /** Those of them that ended unwell with no undo left in the last day. */
 export const recentEndedOf = (found) => {
@@ -348,9 +352,8 @@ export const otherJobNodes = (job, recordNodes) => {
 export const spaceItems = (v) => (typeof v === 'string' ? v.split(' ').filter(Boolean) : []);
 
 /**
- * Whether the job still needs polling (and holds the app's changes back): only while CMS says
- * running (an undo is running too). Any other state, known or not, ends it, so a state this
- * screen does not know never keeps the lock.
+ * Whether the job still needs polling: only while CMS says running (an undo is running too).
+ * Any other state, known or not, ends it, so a state this screen does not know is never waited for.
  */
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
 

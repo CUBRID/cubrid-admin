@@ -22,6 +22,8 @@ let recovery = false;
 // The window's callback: the live run's uuid, or null; and a run to show at once.
 let onRunChange;
 let resumeUuid;
+// The host's last ended job as the browser kept it, to show as its result.
+let savedJob;
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,6 +34,7 @@ beforeEach(() => {
   recovery = false;
   onRunChange = vi.fn();
   resumeUuid = undefined;
+  savedJob = undefined;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -50,7 +53,7 @@ const render = (database) => act(async () => {
     database,
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
-  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" recovery={recovery} onRunChange={onRunChange} resumeUuid={resumeUuid} /></Provider>);
+  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" recovery={recovery} onRunChange={onRunChange} resumeUuid={resumeUuid} savedJob={savedJob} /></Provider>);
 });
 
 const text = () => container.textContent;
@@ -381,11 +384,11 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
     await poll();
     expect(current()).toBe('progress');
     expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this serverrunning');
-    // The plan did not lock anything; the run does, until it ends.
+    // The plan is not told as a run; the run is, until it ends, then with the job as it ended.
     expect(onRunChange.mock.calls.map((c) => c[0])).toEqual(['r1']);
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '' });
     await poll();
-    expect(onRunChange).toHaveBeenLastCalledWith(null, undefined);
+    expect(onRunChange).toHaveBeenLastCalledWith(null, { ended: expect.objectContaining({ uuid: 'r1', job_status: 'success' }) });
   } finally {
     vi.useRealTimers();
   }
@@ -723,7 +726,11 @@ it('lists the jobs CMS says hold the HA lock with NCA\'s record for the undo, a 
     f2: { action: 'rollback', job_status: 'rollback_failed', lock_held: false, undone: 'partly', changes, unrestored: [{ node: 'hamaster', kind: 'file', path: '/c/cubrid_ha.conf' }] },
     f3: { action: 'run', job_status: 'rollback_failed', lock_held: false, undone: 'partly', changes, unrestored: [] },
   };
-  mocks.status.mockImplementation(async (_host, uuid) => ({ uuid, ...(ended[uuid] ?? { action: 'run', job_status: 'success', phase: 'done' }) }));
+  // One whose state cannot be read ('old'): counted, not listed.
+  mocks.status.mockImplementation(async (_host, uuid) => {
+    if (uuid === 'old') throw new Error('no answer');
+    return { uuid, ...ended[uuid] };
+  });
   mocks.held.mockResolvedValue({
     jobs: [
       { uuid: 'j1', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'interrupted', group_down: true, started_at: 1765414800 },
@@ -740,6 +747,7 @@ it('lists the jobs CMS says hold the HA lock with NCA\'s record for the undo, a 
   expect(row('j1').textContent).toContain('ns1');
   expect(row('j1').textContent).toContain('HA group stopped');
   expect(row('old')).toBeNull();
+  expect(tid('ha-unfinished-unread').textContent).toBe('The state of 1 job(s) could not be read from CMS.');
   expect(tid('ha-unfinished-j1-left')).toBeNull();
   expect(tid('ha-unfinished-f1-left').textContent).toBe('Changes left on: ns1, hamaster');
   expect(tid('ha-unfinished-f1-open')).not.toBeNull();
@@ -1051,7 +1059,7 @@ it('shows at once a run found going on when the app opened, by its own state, an
   mocks.jobs.mockResolvedValue([]);
   mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'failure', phase: 'done', error: 'not_started', steps: [], output: '' });
   await render(haOne);
-  expect(onRunChange).toHaveBeenLastCalledWith(null);
+  expect(onRunChange).toHaveBeenLastCalledWith(null, { ended: expect.objectContaining({ uuid: 'r9', job_status: 'failure', error: 'not_started' }) });
   expect(container.querySelector('[data-testid="ha-job-steps"]')).toBeNull();
 });
 
@@ -1069,8 +1077,8 @@ it('keeps a resumed run whose state cannot be read, says so after a few tries, a
     const notice = container.querySelector('[data-testid="ha-job-poll-failing"]');
     expect(notice.textContent).toContain("The job's state could not be read 5 times in a row: no such job: r9");
     await click([...notice.querySelectorAll('button')].find((b) => b.textContent === 'Stop watching'));
-    // Asked first: it may still run, and changes stay blocked; kept watching when the user says so.
-    expect(notice.querySelector('[data-testid="ha-job-stop-confirm"]').textContent).toContain('Changes stay blocked until it is known to have ended');
+    // Asked first: it may still run; kept watching when the user says so.
+    expect(notice.querySelector('[data-testid="ha-job-stop-confirm"]').textContent).toContain('The job may still be running. Stop watching it here?');
     expect(onRunChange).not.toHaveBeenCalled();
     await click([...notice.querySelectorAll('button')].find((b) => b.textContent === 'Keep watching'));
     expect(notice.querySelector('[data-testid="ha-job-stop-confirm"]')).toBeNull();
@@ -1102,8 +1110,8 @@ it('stops asking about a run CMS no longer has, says so once, and releases it wi
     mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: r9' });
     await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
     expect(container.querySelectorAll('[data-testid="ha-job-gone"]')).toHaveLength(1);
-    // Ended, not only unwatched: the window forgets it and drops the lock.
-    expect(onRunChange).toHaveBeenLastCalledWith(null, undefined);
+    // Ended, not only unwatched: the window forgets it.
+    expect(onRunChange).toHaveBeenLastCalledWith(null, { ended: expect.objectContaining({ uuid: 'r9', job_status: 'gone' }) });
     // The steps seen so far stay, in the progress; no undo, and no more asking.
     expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
     await act(async () => container.querySelector('[data-testid="ha-wizard-view-progress"]').click());
@@ -1471,4 +1479,23 @@ it('asks to get the plan again when its answer came late, and looks for a run wh
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('shows a kept job as its result without asking CMS, and offers no undo from it', async () => {
+  recovery = true;
+  savedJob = {
+    uuid: 'k1', action: 'run', job_status: 'fail', phase: 'done', error: 'ssh_failed', undone: 'no',
+    changes: [{ node: 'ns1', kind: 'file', path: '/c/cubrid_ha.conf' }],
+    steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'failed' }],
+    log: 'the end of its log', offset: 4000,
+  };
+  await render(haOne);
+  expect(current()).toBe('result');
+  expect(tid('ha-job-status').getAttribute('data-status')).toBe('fail');
+  expect(tid('ha-job-undo')).toBeNull();
+  expect(tid('ha-no-record')).toBeNull();
+  await click(tid('ha-wizard-view-progress'));
+  expect(tid('ha-job-steps').textContent).toContain('Check this server');
+  for (const call of [mocks.status, mocks.held, mocks.jobs, mocks.heartbeat]) expect(call).not.toHaveBeenCalled();
+  expect(onRunChange).not.toHaveBeenCalled();
 });

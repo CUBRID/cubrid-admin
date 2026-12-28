@@ -80,7 +80,7 @@ const roleOf = (node) => {
   return state === 'replica' || state === 'master' ? state : 'slave';
 };
 
-export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onRunChange, resumeUuid }) {
+export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onRunChange, resumeUuid, savedJob }) {
   const CM = useCM();
   const L = CM.haSlavePoc;
   const W = CM.haAddSlave;
@@ -93,7 +93,10 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const haKnown = haDbNames !== undefined;
   const isHaDb = haKnown && haDbNames.length > 0;
 
-  const [step, setStep] = useState(STEP_TARGET);
+  // `savedJob`: this host's last ended job as this browser kept it, shown as its result only (nothing is asked
+  // of CMS for it, and its undo is not offered: what CMS has now may differ).
+  const saved = Boolean(savedJob);
+  const [step, setStep] = useState(saved ? STEP_PROGRESS : STEP_TARGET);
   // This node's name and role, the group's other nodes with theirs, and each HA database's state (heartbeat list).
   const [ha, setHa] = useState({ done: false, self: '', role: null, nodes: [], modes: {}, error: null });
   // Single server: the databases to put in HA, and the restarts agreed for exactly that pick.
@@ -116,7 +119,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // The plan job, then the run's; and the confirmations given on the plan.
   const [planJob, setPlanJob] = useState(null);
   const [planAgreed, setPlanAgreed] = useState([]);
-  const [runJob, setRunJob] = useState(null);
+  const [runJob, setRunJob] = useState(savedJob ?? null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(null);
   // A run whose start answer came late: looked for in CMS's list of HA jobs ({ action, optionsNow }).
@@ -141,11 +144,13 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [groupLock, setGroupLock] = useState(null);
   // Runs of this host's records CMS no longer has, found by the list (told once: their records are marked so).
   const [goneDropped, setGoneDropped] = useState(0);
+  // Runs of this host's records whose state could not be read: they may have something left to undo.
+  const [statesUnread, setStatesUnread] = useState(0);
   // CMS could not give its list of held jobs (its jobs folder unreadable): its words, not an empty list.
   const [heldError, setHeldError] = useState(null);
   // NCA's records of this host's runs could not be read (shown, not taken as none).
   const [recordsError, setRecordsError] = useState(null);
-  const [resumed, setResumed] = useState(null);
+  const [resumed, setResumed] = useState(saved ? { uuid: savedJob.uuid, newNodes: [], existingNodes: [], saved: true } : null);
   // This host's jobs looked up (CMS's held jobs, NCA's records): until then the jobs screen may still come.
   const [jobsRead, setJobsRead] = useState(false);
   // The jobs to go on with were looked at and left (Next): the target shows.
@@ -161,7 +166,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // The plan already moved on to once it came (going back to the request keeps it there).
   const [planShownFor, setPlanShownFor] = useState(null);
 
-  // The window around it learns when a run (or its undo) goes on and when it ends: changes are refused meanwhile.
+  // The window around it learns when a run (or its undo) goes on and when it ends (`ended`: the job as it ended).
   // Only changes are told (a resumed run is already known as going on). A run no longer watched is
   // told as such: it may still go on in CMS, so its window keeps it for the next look.
   const runLiveUuid = isJobLive(runJob) ? runJob.uuid : null;
@@ -179,13 +184,14 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   useEffect(() => {
     if (runLiveUuid === reportedRun.current) return;
     reportedRun.current = runLiveUuid;
-    onRunChange?.(runLiveUuid, !runLiveUuid && notWatched ? { stillRunning: true } : undefined);
-  }, [runLiveUuid, notWatched, onRunChange]);
+    onRunChange?.(runLiveUuid, runLiveUuid ? undefined : notWatched ? { stillRunning: true } : { ended: runJob });
+  }, [runLiveUuid, notWatched, onRunChange, runJob]);
 
   // CMS lists the jobs that hold the HA lock (running, or killed without finishing) and the group lock of another
   // node's job. A job that ended lets its lock go, so one that ended with what it changed left is found by this NCA's
   // records and each one's state (as are all of them without CMS's list).
   useEffect(() => {
+    if (saved) return undefined;
     let cancelled = false;
     const heldCall = hostApi.haHeldJobs(hostUid).catch((err) => {
       if (!cancelled) setHeldError(causeOnlyText(err));
@@ -200,8 +206,9 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       .then(async ([held, records]) => {
         const listed = held && Array.isArray(held.jobs) ? unfinishedFromHeld(held, records) : [];
         // The state only (offset past the log's end: no log).
-        const found = await recordStates(records, listed, (uuid) => hostApi.haAddNodesStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER), RESUME_LOOKUP);
+        const { found, unread } = await recordStates(records, listed, (uuid) => hostApi.haAddNodesStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER), RESUME_LOOKUP);
         if (cancelled) return;
+        setStatesUnread(unread);
         // A run CMS no longer has is marked gone and not asked again.
         const gone = found.filter((f) => isJobGone(f.status)).length;
         if (gone > 0) setGoneDropped(gone);
@@ -214,13 +221,13 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       .catch(() => { /* none to show */ })
       .finally(() => { if (!cancelled) setJobsRead(true); });
     return () => { cancelled = true; };
-  }, [hostUid]);
+  }, [hostUid, saved]);
   // A job CMS names as another kind is listed, not opened here.
   const canOpenItem = (u) => !u.job || u.job === 'add_nodes';
 
   // The run found going on when the app opened (or this window mounted again): shown at once, its log
   // coming with the polling. Its own state decides; this host's list of runs only adds the nodes an undo
-  // needs. A state that cannot be read keeps it shown (and the changes held back): the polling tries
+  // needs. A state that cannot be read keeps it shown: the polling tries
   // again and the screen offers to stop watching.
   useEffect(() => {
     if (!resumeUuid) return undefined;
@@ -240,7 +247,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     ])
       .then(([status, records]) => {
         if (cancelled) return;
-        // CMS no longer has it: shown ended (its note), which also drops the mark and the lock.
+        // CMS no longer has it: shown ended (its note), which also drops the mark.
         if (isJobGone(status)) {
           show(status, (Array.isArray(records) ? records : []).find((r) => r?.uuid === resumeUuid));
           // Never live here, so the report above does not see it end: told now.
@@ -248,8 +255,9 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
           onRunChange?.(null);
           return;
         }
+        // Ended meanwhile: told with its state as asked here (no log).
         if (!isJobLive({ ...status, uuid: resumeUuid })) {
-          onRunChange?.(null);
+          onRunChange?.(null, { ended: { ...status, uuid: resumeUuid } });
           return;
         }
         show(status, (Array.isArray(records) ? records : []).find((r) => r?.uuid === resumeUuid));
@@ -274,7 +282,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   };
 
   useEffect(() => {
-    if (!isHaDb) return undefined;
+    if (!isHaDb || saved) return undefined;
     let cancelled = false;
     monitoringApi.getHaHeartbeatList(hostUid)
       .then((res) => {
@@ -297,7 +305,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       })
       .catch((err) => { if (!cancelled) setHa({ done: true, self: '', role: null, nodes: [], modes: {}, error: errorText(err) }); });
     return () => { cancelled = true; };
-  }, [hostUid, isHaDb]);
+  }, [hostUid, isHaDb, saved]);
 
   const patchIn = (setter, id) => (patch) => setter((prev) => prev.map((node) => (node.id === id ? { ...node, ...patch } : node)));
 
@@ -592,6 +600,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       {heldError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-held-error">{W.heldJobsFailed(heldError)}</span>}
       {recordsError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-records-error">{W.recordsFailed(recordsError)}</span>}
       {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
+      {statesUnread > 0 && <span className="text-13 text-rose-600 dark:text-rose-300" data-testid="ha-unfinished-unread">{W.statesUnread(statesUnread)}</span>}
     </>
   );
   const blockedText = {
@@ -1009,7 +1018,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
             causes={W.sshCauses}
             sshLabels={W.sshLabels}
             cleanupNodes={resumed ? [] : jobNodes.newNodes}
-            rollbackNodes={resumed ? (resumed.noRecord ? null : { newNodes: resumed.newNodes, existingNodes: resumed.existingNodes }) : jobNodes}
+            rollbackNodes={resumed ? (resumed.noRecord || resumed.saved ? null : { newNodes: resumed.newNodes, existingNodes: resumed.existingNodes }) : jobNodes}
             passwordsKnown={!resumed}
             recovery={recovery}
             view={shownStep === STEP_RESULT ? resultShown : progressShown}

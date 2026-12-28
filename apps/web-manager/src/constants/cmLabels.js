@@ -1586,14 +1586,15 @@ export const CM = {
   haAddSlave: {
     menu: 'Add HA nodes',
     tab: (host) => `Add HA nodes: ${host}`,
-    runLocked: 'An HA node add is running. Changes are blocked until it ends.',
     minimize: 'Minimize',
-    runningBar: (host) => `HA node add running on ${host}. Changes are blocked until it ends.`,
+    runningBar: (host) => `HA node add running on ${host}.`,
     showRun: 'Show',
-    pendingBar: (host) => `An HA job on ${host} may still be running. Changes are blocked until it is known to have ended.`,
+    lastResultBar: (host) => `Last HA job on ${host}:`,
+    pendingBar: (host) => `An HA job on ${host} may still be running.`,
     pendingUnknown: 'Its state could not be read from CMS.',
-    goneToast: (host) => `The HA job on ${host} is no longer in CMS (deleted, or another CMS now). Its run mark was cleared and changes are no longer blocked.`,
+    goneToast: (host) => `The HA job on ${host} is no longer in CMS (deleted, or another CMS now). Its run mark was cleared.`,
     goneDropped: (n) => `${n} job(s) no longer in CMS (deleted, or another CMS now) were cleared from the list.`,
+    statesUnread: (n) => `The state of ${n} job(s) could not be read from CMS.`,
     heldJobsFailed: (msg) => `Cannot read CMS's list of HA jobs: ${msg}`,
     recordsFailed: (msg) => `Cannot read the job records NCA keeps for this host: ${msg}`,
     startLate: 'No answer in time: looking for the job in CMS\'s list of HA jobs',
@@ -1942,10 +1943,10 @@ export const CM = {
   // POC (HA slave setup demo); not final wording.
   haSlavePoc: {
     pollFailing: (n, error) => `The job's state could not be read ${n} times in a row${error ? `: ${error}` : ''}.`,
-    pollFailingHint: 'The job may still be running on the CMS host. Check the host connection or reload the page; to stop waiting, stop watching it (this window can be closed; changes stay blocked until the job is known to have ended).',
+    pollFailingHint: 'The job may still be running on the CMS host. Check the host connection or reload the page; to stop waiting, stop watching it (this window can be closed).',
     registryError: (error) => `The job runs, but this server could not keep it (${error}): once this window or the browser is closed, the job list does not show it.`,
     stopWatching: 'Stop watching',
-    stopWatchingConfirm: 'The job may still be running. Stop watching it here? Changes stay blocked until it is known to have ended (the bar at the bottom checks again).',
+    stopWatchingConfirm: 'The job may still be running. Stop watching it here? The bar at the bottom checks again.',
     stopWatchingYes: 'Stop watching anyway',
     keepWatching: 'Keep watching',
     goneNote: 'CMS has no such job (deleted, or another CMS now). Its status is no longer asked; its run mark and record were cleared.',
@@ -2424,7 +2425,7 @@ export const CM = {
   requestFailedWithDetail: (detail) => detail,
   networkErrorMsg: 'Could not reach the server.',
   cmsFailedWithNote: (note) => note,
-  // HA node add and settings apply (cm_ha_add_nodes.cpp): CMS's text without a code, said by its cause; the text
+  // HA node add (cm_ha_add_nodes.cpp): CMS's text without a code, said by its cause; the text
   // follows in parentheses (serverErrorText). Checked in order: the first match.
   cmsNoteCauses: [
     [/^invalid host, ssh_port, os_user or hostkey_sha256$/, () => 'A node\'s host, ssh port, OS user or host key is invalid'],
