@@ -69,3 +69,18 @@ it('starts the log again when CMS has started its log again', async () => {
   expect(hostApi.haAddNodesStatus).toHaveBeenLastCalledWith('h1', 'u1', 0);
   expect(seen.job.log).toBe('new');
 });
+
+it('drops a field CMS no longer gives, and keeps the screen\'s own fields', async () => {
+  hostApi.haAddNodesStatus
+    .mockResolvedValueOnce({ ...running('a', 1), phase: 'rollback', waiting_for: 'ha_start', waiting_node: 'nodeA', waiting_sec: 60, rollback_not_started: 'busy' })
+    .mockResolvedValueOnce({ ...running('b', 2), phase: 'rollback' });
+  await render({ uuid: 'u1', job_status: 'running', steps: [], log: '', offset: 0, requestError: 'refused', registryError: 'disk full' });
+  await tick(1000);
+  expect(seen.job).toMatchObject({ waiting_for: 'ha_start', rollback_not_started: 'busy' });
+  await tick(1000);
+  // The wait ended and the rollback started: CMS left both out, so they are gone here too.
+  expect(seen.job).not.toHaveProperty('waiting_for');
+  expect(seen.job).not.toHaveProperty('waiting_node');
+  expect(seen.job).not.toHaveProperty('rollback_not_started');
+  expect(seen.job).toMatchObject({ uuid: 'u1', phase: 'rollback', log: 'ab', offset: 2, requestError: 'refused', registryError: 'disk full' });
+});
