@@ -12,7 +12,9 @@ import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 import SshTargetCard from './SshTargetCard';
-import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, causeOnlyText, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, jobNotes, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
+import SshNodePager from './SshNodePager';
+import HaSubViewTabs from './HaSubViewTabs';
+import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, causeOnlyText, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, jobNotes, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, rowsOf, stepTitle } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -33,24 +35,32 @@ import { buildAddNodesRequest, convertPlan, hostsEntriesFrom, newNodesProblem, s
 // one-node master with the databases the user picks (which restarts every
 // running database). Every database in ha_db_list goes to the new nodes, and
 // every existing node (slaves, replicas, the master when run on a slave)
-// gets the new ones registered. A wizard: target, nodes to add, existing
-// nodes, options, the plan to review, progress, result. Each step's checks
-// must pass before Next; passwords stay in this state and go only into the
-// requests. Once the run starts, the job's state picks the step: progress
-// while it (or its undo) goes on, the result once it ends, where the
-// progress can be looked at again. The steps before it are not gone back to.
+// gets the new ones registered. A wizard, one thing per screen: the jobs to
+// go on with (only when there are some), target, nodes to add (one node's
+// login at a time), existing nodes, options, the request (and getting the
+// plan), the plan to read (one part at a time), what to agree before the
+// start, progress, result. Each step's checks must pass before Next;
+// passwords stay in this state and go only into the requests. Once the run
+// starts, the job's state picks the step: progress while it (or its undo)
+// goes on, the result once it ends, where the progress can be looked at
+// again. The steps before it are not gone back to.
 // CMS (ha_task, job add_nodes: a script and the API that runs it) first makes a plan
 // (every node checked, the roles, what changes, the databases that restart,
-// the steps), changing nothing; the summary shows it with the confirmations
-// it asks for, and only then the run starts.
+// the steps), changing nothing; it is read, the confirmations it asks for
+// are given, and only then the run starts.
 
 const STEP_TARGET = 0;
 const STEP_NEW_NODES = 1;
 const STEP_EXISTING = 2;
 const STEP_OPTIONS = 3;
-const STEP_SUMMARY = 4;
-const STEP_PROGRESS = 5;
-const STEP_RESULT = 6;
+const STEP_REQUEST = 4;
+const STEP_PLAN = 5;
+const STEP_AGREE = 6;
+const STEP_PROGRESS = 7;
+const STEP_RESULT = 8;
+// Each step's name in the test ids (ha-wizard-step-<key>; the progress of an undo is 'undo-progress').
+const STEP_KEYS = ['target', 'new-nodes', 'existing', 'options', 'request', 'plan', 'agree', 'progress', 'result'];
+const PLAN_TABS = ['overview', 'hosts', 'changes', 'paths', 'restart', 'steps', 'checks'];
 // How many of this host's latest runs are looked at for one still going or to undo.
 const RESUME_LOOKUP = 5;
 // registryError: the run started but this server could not keep it (the API server's registry_error).
@@ -137,6 +147,18 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // NCA's records of this host's runs could not be read (shown, not taken as none).
   const [recordsError, setRecordsError] = useState(null);
   const [resumed, setResumed] = useState(null);
+  // The jobs to go on with were looked at and left (Next): the target shows.
+  const [jobsPassed, setJobsPassed] = useState(false);
+  // The node whose login is shown (its id, or 'bulk' for every node at once), on the new and the existing nodes' steps.
+  const [selNew, setSelNew] = useState(null);
+  const [selPeer, setSelPeer] = useState(null);
+  // The part shown of the plan, of a plan that failed, of the progress and of the result.
+  const [planTab, setPlanTab] = useState(PLAN_TABS[0]);
+  const [planFailTab, setPlanFailTab] = useState(null);
+  const [progressTab, setProgressTab] = useState('steps');
+  const [resultTab, setResultTab] = useState('summary');
+  // The plan already moved on to once it came (going back to the request keeps it there).
+  const [planShownFor, setPlanShownFor] = useState(null);
 
   // The window around it learns when a run (or its undo) goes on and when it ends: changes are refused meanwhile.
   // Only changes are told (a resumed run is already known as going on). A run no longer watched is
@@ -358,6 +380,22 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const canRun = Boolean(planReady) && required.every((key) => agreed.includes(key)) && !runJob && !planStale && hosts.invalid.length === 0
     && !oldRecordsInUse(planJob.plan.old_records);
   const dbaNeeded = planReady && Array.isArray(planJob.plan.dba_password_needed) ? planJob.plan.dba_password_needed : [];
+  stepOk[STEP_REQUEST] = Boolean(planReady) && !isJobLive(planJob);
+  stepOk[STEP_PLAN] = Boolean(planReady);
+  // A plan that came is read at once; without one (asked again, refused) the request shows again.
+  if (planReady && step === STEP_REQUEST && planShownFor !== planJob.uuid) {
+    setPlanShownFor(planJob.uuid);
+    setStep(STEP_PLAN);
+  }
+  if (!planReady && !runJob && (step === STEP_PLAN || step === STEP_AGREE)) setStep(STEP_REQUEST);
+  // Why the start is off, beside it: the agreements, IPs typed after the plan (said in the table), an IP not valid,
+  // an earlier node's replication still on its records.
+  const startBlocked = !planReady || runJob ? [] : [
+    ...(required.some((key) => !agreed.includes(key)) ? ['agree'] : []),
+    ...(planStale ? ['stale'] : []),
+    ...(hosts.invalid.length > 0 ? ['hosts'] : []),
+    ...(oldRecordsInUse(planJob.plan.old_records) ? ['old-records'] : []),
+  ];
   const planFailures = planJob && !isJobLive(planJob) && !planReady
     ? (planJob.steps ?? []).filter((s) => s.state === 'failed')
     : [];
@@ -458,9 +496,17 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // The nodes' logins the run's cleanup and undo need again.
   const { newNodes: jobNewNodes, existingNodes: jobExistingNodes } = buildAddNodesRequest(request);
   const jobNodes = { newNodes: jobNewNodes, existingNodes: jobExistingNodes };
+  // The jobs to go on with: a screen before the target, when there are any. What could not be read about them is
+  // said there, or on the target without one.
+  const hasJobs = unfinished.length > 0 || recentEnded.length > 0 || Boolean(groupLock);
+  const showJobs = step === STEP_TARGET && !runJob && !jobsPassed && hasJobs;
   const back = () => {
+    if (step === STEP_TARGET) {
+      setJobsPassed(false);
+      return;
+    }
     // Inputs may change on the way back: the plan no longer applies.
-    if (step === STEP_SUMMARY) {
+    if (step === STEP_REQUEST) {
       setPlanJob(null);
       setPlanAgreed([]);
       setHostsEdits({});
@@ -475,49 +521,124 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
 
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
   const nodeList = (nodes) => (nodes.length ? nodes.map((node) => `${node.ssh.host.trim()} (${roleName[node.role]})`).join(', ') : W.none);
-  const stepNames = [W.stepTarget, W.stepNewNodes, W.stepReplicas, W.stepOptions, W.stepSummary, W.stepProgress, W.stepResult];
+  const undoing = runJob && (runJob.phase === 'rollback' || runJob.action === 'rollback');
+  const stepNames = [W.stepTarget, W.stepNewNodes, W.stepReplicas, W.stepOptions, W.stepRequest, W.stepPlan, W.stepAgree,
+    undoing ? W.stepUndoProgress : W.stepProgress, W.stepResult];
+  const barNames = hasJobs ? [W.stepJobs, ...stepNames] : stepNames;
+  const barIndex = showJobs ? 0 : shownStep + (hasJobs ? 1 : 0);
+  const currentKey = showJobs ? 'jobs' : shownStep === STEP_PROGRESS && undoing ? 'undo-progress' : STEP_KEYS[shownStep];
+  const stepProps = (key, index) => ({ 'data-testid': `ha-wizard-step-${key}`, 'data-step': index });
+  // The node picked on the new and the existing nodes' steps (every node at once first, for more than one existing node).
+  const selNewId = selNew === 'bulk' && newNodes.length > 1 ? 'bulk' : newNodes.some((n) => n.id === selNew) ? selNew : newNodes[0]?.id;
+  const selPeerId = selPeer === 'bulk' && peers.length > 1 ? 'bulk'
+    : peers.some((n) => n.id === selPeer) ? selPeer : peers.length > 1 ? 'bulk' : peers[0]?.id;
+  const addNewNode = () => {
+    const node = { ...newSshNode(), role: 'slave' };
+    setNewNodes((prev) => [...prev, node]);
+    setSelNew(node.id);
+  };
   const sshLabels = (hostLabel) => ({
     host: hostLabel, sshPort: L.sshPort, osUser: L.osUser, osPassword: L.osPassword, acceptFingerprint: W.acceptNodeFingerprint,
     ip: W.nodeIp, ipHint: W.nodeIpHint, ipInvalid: W.ipInvalid,
   });
 
+  // What a start (of the plan or of the run) was refused or answered with: on the screen its button is on.
+  const startNotes = (
+    <>
+      <BusyOwner busy={busy} W={W} />
+      {loginFailure && (
+        <NodeLoginFailure failure={loginFailure} causes={W.sshCauses} labels={W.sshLabels} title={W.loginFailedTitle} testId="ha-login-failed" />
+      )}
+      {startRefused && (
+        <div className="p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid="ha-start-refused">
+          <SshProblem code={startRefused.error} message={startRefused.message} hint={startRefused.error_action} causes={W.sshCauses} labels={W.sshLabels} />
+        </div>
+      )}
+      {startLate && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-start-late">{W.startLate}</span>}
+      {startError && <span className="text-13 text-rose-500" data-testid="ha-start-error">{startError}</span>}
+    </>
+  );
+
+  // A plan that failed: its cause first, the node checks, the paths and ports, the differences and the host name
+  // table each a part of their own (shown one at a time when there are more than one).
+  const planFailed = planJob && !isJobLive(planJob) && !planReady;
+  const oldRecordRows = rowsOf(planJob?.plan?.old_records ?? planJob?.old_records);
+  const hostsFailed = planFailed && String(planJob.error ?? '').startsWith('hosts_') && hostsRows.length > 0;
+  const failParts = !planFailed ? [] : [
+    ...(planJob.error === 'busy' || jobRefusal || oldRecordRows.length > 0 || saUtilities.length > 0
+      || (preflight.length === 0 && nodeChecks.length === 0 && planFailures.length > 0) ? ['cause'] : []),
+    ...(nodeChecks.length > 0 ? ['nodes'] : []),
+    ...(preflight.length > 0 ? ['paths'] : []),
+    ...(envMismatch.length > 0 ? ['env'] : []),
+    ...(hostsFailed ? ['hosts'] : []),
+  ];
+  const failPart = failParts.includes(planFailTab) ? planFailTab : failParts[0];
+  const failShown = (part) => failPart === part;
+  const planTabs = planReady ? PLAN_TABS.filter((tab) => (tab !== 'paths' || rowsOf(planJob.plan.node_paths).length > 0)
+    && (tab !== 'restart' || Boolean(planJob.plan.full_restart?.needed))
+    && (tab !== 'hosts' || rowsOf(planJob.plan.hosts_table).length > 0)) : PLAN_TABS;
+  const planShown = planTabs.includes(planTab) ? planTab : planTabs[0];
+  const planViewProps = planReady ? {
+    plan: planJob.plan,
+    W,
+    L,
+    agreed,
+    onAgree: (key, on) => setPlanAgreed((prev) => (on ? [...prev, key] : prev.filter((k) => k !== key))),
+    hostsEdits,
+    onEditHost: editHost,
+    hostsStale,
+    dbaPasswords,
+    onDbaPassword: (db, value) => setDbaPasswords((prev) => ({ ...prev, [db]: value })),
+  } : null;
+  const jobsNotes = (
+    <>
+      {heldError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-held-error">{W.heldJobsFailed(heldError)}</span>}
+      {recordsError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-records-error">{W.recordsFailed(recordsError)}</span>}
+      {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
+    </>
+  );
+  const blockedText = {
+    agree: W.startBlockedAgree,
+    stale: W.hostsEdited,
+    hosts: W.startBlockedHosts,
+    'old-records': L.oldRecordsInUse,
+  };
+
   return (
-    <div className="flex flex-col gap-8">
-      <div className="pb-6">
-        <Steps steps={stepNames} currentStep={shownStep} />
+    <div className="flex flex-col gap-6">
+      <div className="pb-6 px-8" data-testid="ha-wizard-steps" data-current={currentKey} data-index={barIndex}>
+        <Steps steps={barNames} currentStep={barIndex} />
       </div>
 
-      {step === STEP_TARGET && !runJob && (
-        <>
+      {showJobs && (
+        <section className="flex flex-col gap-3" {...stepProps('jobs', barIndex)}>
           <UnfinishedJobs items={unfinished} onOpen={openItem} canOpen={canOpenItem} W={W} L={L} nodesOf={(r) => r.newNodes} error={startError} />
           <UnfinishedJobs
             items={recentEnded} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.newNodes} testId="ha-recent-ended"
             title={W.recentEndedTitle} note={W.recentEndedNote} openLabel={W.recentEndedOpen}
           />
-          {heldError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-held-error">{W.heldJobsFailed(heldError)}</span>}
-          {recordsError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-records-error">{W.recordsFailed(recordsError)}</span>}
-          {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
+          {jobsNotes}
           {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-group-lock" />}
-        </>
+        </section>
       )}
 
-      {step === STEP_TARGET && (
-        <section className="flex flex-col gap-3 text-13">
-          <Typography variant="h3">{W.stepTarget}</Typography>
+      {step === STEP_TARGET && !showJobs && (
+        <section className="flex flex-col gap-3 text-13" {...stepProps('target', barIndex)}>
+          {!hasJobs && !runJob && jobsNotes}
           <span>{W.host}: <b>{host?.alias || host?.address}</b> ({host?.address}:{host?.port})</span>
-          {!haKnown && <span className="text-slate-500">{W.readingHa}</span>}
-          {haKnown && !isHaDb && <span>{W.mode}: {W.modeSingle}</span>}
+          {!haKnown && <span className="text-slate-500" data-testid="ha-reading">{W.readingHa}</span>}
+          {haKnown && !isHaDb && <span data-testid="ha-target-mode" data-mode="single">{W.mode}: {W.modeSingle}</span>}
           {isHaDb && (
-            !ha.done ? <span className="text-slate-500">{W.readingHa}</span>
-              : ha.error ? <span className="text-rose-500">{ha.error}</span>
+            !ha.done ? <span className="text-slate-500" data-testid="ha-reading">{W.readingHa}</span>
+              : ha.error ? <span className="text-rose-500" data-testid="ha-target-error">{ha.error}</span>
                 : (
                   <>
-                    <span>{W.mode}: {W.modeHa} · {W.haRole}: {ha.role || '-'}</span>
+                    <span data-testid="ha-target-mode" data-mode="ha" data-role={ha.role || ''}>{W.mode}: {W.modeHa} · {W.haRole}: {ha.role || '-'}</span>
                     {runsOnHa && fromStandby && (
                       <span data-testid="ha-backup-source">{W.backupSourceNote(ha.self, masterName)}</span>
                     )}
                     {!runsOnHa && (
-                      <span className="text-rose-500">{fromStandby ? W.masterNotFound : W.roleNotAllowed}</span>
+                      <span className="text-rose-500" data-testid="ha-target-not-allowed">{fromStandby ? W.masterNotFound : W.roleNotAllowed}</span>
                     )}
                     <Typography variant="h4">{W.haNodes}</Typography>
                     <NodeTable
@@ -556,8 +677,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                   <span>{W.restartList} <b>{listText(promo.restartDatabases, W.none)}</b></span>
                   {hasOthers && <span>{W.otherRestartList} <b>{promo.otherRunningDatabases.join(', ')}</b></span>}
                   <span>{W.singleStayList} {listText(promo.singleDatabases, W.none)}</span>
-                  <Checkbox label={W.singleConfirm} checked={switchConfirmed} onChange={(e) => setSwitchConfirmed(e.target.checked)} />
-                  {hasOthers && <Checkbox label={W.otherConfirm} checked={otherConfirmed} onChange={(e) => setOtherConfirmed(e.target.checked)} />}
+                  <Checkbox label={W.singleConfirm} checked={switchConfirmed} onChange={(e) => setSwitchConfirmed(e.target.checked)} data-testid="ha-convert-confirm" />
+                  {hasOthers && <Checkbox label={W.otherConfirm} checked={otherConfirmed} onChange={(e) => setOtherConfirmed(e.target.checked)} data-testid="ha-convert-other-confirm" />}
                 </div>
               )}
               {notLoggedIn.length > 0 && <span className="text-slate-500" data-testid="ha-pk-login-hint">{W.pkLoginHint(notLoggedIn.join(', '))}</span>}
@@ -567,76 +688,89 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       )}
 
       {step === STEP_NEW_NODES && (
-        <section className="flex flex-col gap-4">
-          <Typography variant="h3">{W.stepNewNodes}</Typography>
+        <section className="flex flex-col gap-3" {...stepProps('new-nodes', barIndex)}>
           <span className="text-13 text-slate-500">{W.newNodesHint}</span>
-          {newNodes.length > 1 && <BulkSshTools hostUid={hostUid} nodes={newNodes} setNodes={setNewNodes} W={W} L={L} testId="ha-bulk-new" />}
-          {newNodes.map((node, index) => (
-            <div key={node.id} className="flex flex-col gap-2 p-3 rounded border border-slate-200 dark:border-white/10" data-testid={`ha-new-node-${index + 1}`}>
-              <div className="flex items-center gap-2 text-13">
-                <span>{W.role}:</span>
-                {ROLES.map((role) => (
-                  <Button
-                    key={role}
-                    size="sm"
-                    variant={node.role === role ? 'primary' : 'secondary'}
-                    onClick={() => patchIn(setNewNodes, node.id)({ role })}
-                  >
-                    {roleName[role]}
-                  </Button>
-                ))}
+          <SshNodePager
+            nodes={newNodes}
+            selected={selNewId}
+            onSelect={setSelNew}
+            testId="ha-new-nodes"
+            itemKey={(node, index) => String(index + 1)}
+            itemLabel={(node, index) => node.ssh.host.trim() || W.newNodeTitle(index + 1)}
+            bulk={newNodes.length > 1 ? <BulkSshTools hostUid={hostUid} nodes={newNodes} setNodes={setNewNodes} W={W} L={L} testId="ha-bulk-new" /> : null}
+            renderCard={(node, index) => (
+              <div className="flex flex-col gap-2" data-testid={`ha-new-node-${index + 1}`}>
+                <div className="flex items-center gap-2 text-13">
+                  <span>{W.role}:</span>
+                  {ROLES.map((role) => (
+                    <Button
+                      key={role}
+                      size="sm"
+                      variant={node.role === role ? 'primary' : 'secondary'}
+                      onClick={() => patchIn(setNewNodes, node.id)({ role })}
+                      aria-pressed={node.role === role}
+                      data-testid={`ha-new-node-${index + 1}-role-${role}`}
+                    >
+                      {roleName[role]}
+                    </Button>
+                  ))}
+                </div>
+                <SshTargetCard
+                  hostUid={hostUid}
+                  node={node}
+                  onChange={patchIn(setNewNodes, node.id)}
+                  onRemove={newNodes.length > 1 ? () => setNewNodes((prev) => prev.filter((n) => n.id !== node.id)) : undefined}
+                  L={L}
+                  labels={sshLabels(W.newNodeHost)}
+                  causes={W.sshCauses}
+                  sshLabels={W.sshLabels}
+                  testId={`ha-new-node-${index + 1}-ssh`}
+                />
+                {nameMismatch(node) && <span className="text-13 text-rose-500" data-testid={`ha-new-node-${index + 1}-name-mismatch`}>{W.slaveNameMismatch(node.check.remote_hostname)}</span>}
               </div>
-              <SshTargetCard
-                hostUid={hostUid}
-                title={W.newNodeTitle(index + 1)}
-                node={node}
-                onChange={patchIn(setNewNodes, node.id)}
-                onRemove={newNodes.length > 1 ? () => setNewNodes((prev) => prev.filter((n) => n.id !== node.id)) : undefined}
-                L={L}
-                labels={sshLabels(W.newNodeHost)}
-                causes={W.sshCauses}
-                sshLabels={W.sshLabels}
-              />
-              {nameMismatch(node) && <span className="text-13 text-rose-500">{W.slaveNameMismatch(node.check.remote_hostname)}</span>}
-            </div>
-          ))}
-          {problem === 'duplicate' && <span className="text-13 text-rose-500">{W.problemDuplicate}</span>}
-          {problem === 'taken' && <span className="text-13 text-rose-500">{W.problemTaken}</span>}
-          <div>
-            <Button variant="secondary" onClick={() => setNewNodes((prev) => [...prev, { ...newSshNode(), role: 'slave' }])}>{W.addNewNode}</Button>
-          </div>
+            )}
+            listFooter={<Button variant="secondary" onClick={addNewNode} data-testid="ha-new-node-add">{W.addNewNode}</Button>}
+          />
+          {problem === 'duplicate' && <span className="text-13 text-rose-500" data-testid="ha-new-nodes-duplicate">{W.problemDuplicate}</span>}
+          {problem === 'taken' && <span className="text-13 text-rose-500" data-testid="ha-new-nodes-taken">{W.problemTaken}</span>}
         </section>
       )}
 
       {step === STEP_EXISTING && (
-        <section className="flex flex-col gap-4">
-          <Typography variant="h3">{W.stepReplicas}</Typography>
+        <section className="flex flex-col gap-3" {...stepProps('existing', barIndex)}>
           <span className="text-13 text-slate-500">{W.peerHint}</span>
           {peers.length === 0 && <span className="text-13 text-slate-500">{W.noPeers}</span>}
-          {peers.length > 1 && <BulkSshTools hostUid={hostUid} nodes={peers} setNodes={setPeers} W={W} L={L} testId="ha-bulk-existing" />}
-          {peers.map((node) => (
-            <SshTargetCard
-              key={node.id}
-              hostUid={hostUid}
-              title={W.peerTitle(roleName[node.role])}
-              node={node}
-              onChange={patchIn(setPeers, node.id)}
-              hostLocked={node.locked}
-              L={L}
-              labels={sshLabels(W.peerHost)}
-              causes={W.sshCauses}
-              sshLabels={W.sshLabels}
+          {peers.length > 0 && (
+            <SshNodePager
+              nodes={peers}
+              selected={selPeerId}
+              onSelect={setSelPeer}
+              testId="ha-peers"
+              bulk={peers.length > 1 ? <BulkSshTools hostUid={hostUid} nodes={peers} setNodes={setPeers} W={W} L={L} testId="ha-bulk-existing" /> : null}
+              renderCard={(node) => (
+                <SshTargetCard
+                  hostUid={hostUid}
+                  title={W.peerTitle(roleName[node.role])}
+                  node={node}
+                  onChange={patchIn(setPeers, node.id)}
+                  hostLocked={node.locked}
+                  L={L}
+                  labels={sshLabels(W.peerHost)}
+                  causes={W.sshCauses}
+                  sshLabels={W.sshLabels}
+                  testId={`ha-peer-${node.ssh.host.trim()}`}
+                />
+              )}
             />
-          ))}
+          )}
         </section>
       )}
 
       {step === STEP_OPTIONS && (
-        <section className="flex flex-col gap-3">
-          <Typography variant="h3">{W.stepOptions}</Typography>
-          <Checkbox label={L.startHa} checked={options.startHa} onChange={(e) => setOptions((prev) => ({ ...prev, startHa: e.target.checked }))} />
+        <section className="flex flex-col gap-3" {...stepProps('options', barIndex)}>
+          <Checkbox label={L.startHa} checked={options.startHa} onChange={(e) => setOptions((prev) => ({ ...prev, startHa: e.target.checked }))} data-testid="ha-option-start-ha" />
           {!isHaDb && (
-            <Checkbox label={W.rollbackConvert} checked={options.rollbackConvert} onChange={(e) => setOptions((prev) => ({ ...prev, rollbackConvert: e.target.checked }))} />
+            <Checkbox label={W.rollbackConvert} checked={options.rollbackConvert} onChange={(e) => setOptions((prev) => ({ ...prev, rollbackConvert: e.target.checked }))} data-testid="ha-option-rollback-convert" />
           )}
           <div className="flex flex-col gap-2 text-13" data-testid="ha-name-resolution">
             <Typography variant="h4">{W.nameResTitle}</Typography>
@@ -647,6 +781,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                   size="sm"
                   variant={options.nameResolution === key ? 'primary' : 'secondary'}
                   onClick={() => setOptions((prev) => ({ ...prev, nameResolution: key }))}
+                  aria-pressed={options.nameResolution === key}
+                  data-testid={`ha-name-resolution-${key}`}
                 >
                   {W.nameResOption[key]}
                 </Button>
@@ -664,6 +800,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                   size="sm"
                   variant={options.serviceHeartbeat === on ? 'primary' : 'secondary'}
                   onClick={() => setOptions((prev) => ({ ...prev, serviceHeartbeat: on }))}
+                  aria-pressed={options.serviceHeartbeat === on}
                   data-testid={`ha-service-heartbeat-${on ? 'yes' : 'no'}`}
                 >
                   {W.serviceHbOption[on ? 'yes' : 'no']}
@@ -680,14 +817,18 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               onChange={(e) => setOptions((prev) => ({ ...prev, transferLimit: e.target.value }))}
               inputMode="numeric"
               error={transferLimitOk(options.transferLimit) ? undefined : W.transferLimitInvalid}
+              data-testid="ha-transfer-limit-input"
             />
           </div>
         </section>
       )}
 
-      {step === STEP_SUMMARY && (
-        <section className="flex flex-col gap-3">
-          <Typography variant="h3">{W.stepSummary}</Typography>
+      {step === STEP_REQUEST && (
+        <section
+          className="flex flex-col gap-3"
+          {...stepProps('request', barIndex)}
+          data-plan={!planJob ? 'none' : isJobLive(planJob) ? 'running' : planReady ? 'ready' : 'failed'}
+        >
           <span className="text-13">{W.summaryNew(nodeList(newNodes))}</span>
           <span className="text-13">{W.summaryPeers(nodeList(peers))}</span>
           <span className="text-13">
@@ -697,9 +838,9 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
           {!isHaDb && (
             <span className="text-13 text-amber-700 dark:text-amber-300">{W.promoteTitle}: {W.singleWarning} {W.restartList} {listText(promo.restartDatabases, W.none)}</span>
           )}
-          <details className="text-13">
+          <details className="text-13" data-testid="ha-request-preview">
             <summary className="cursor-pointer text-slate-500">{W.requestPreview}</summary>
-            <pre className="font-mono text-12 bg-slate-100 dark:bg-white/5 p-3 rounded overflow-auto">
+            <pre className="font-mono text-12 bg-slate-100 dark:bg-white/5 p-3 rounded overflow-auto max-h-64">
               {JSON.stringify(summarizeRequest(request), null, 2)}
             </pre>
           </details>
@@ -709,34 +850,82 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               {W.planRunning}{planJob.step_no && planJob.step_count ? ` (${L.stepOf(planJob.step_no, planJob.step_count)})` : ''}
             </span>
           )}
-          {planJob && !isJobLive(planJob) && !planReady && (
-            <div className="flex flex-col gap-1 text-13 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid="ha-plan-failed">
+          {planFailed && (
+            <div className="flex flex-col gap-2 text-13 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid="ha-plan-failed" data-error={planJob.error ?? ''}>
               <span className="text-rose-600 dark:text-rose-300">
                 {W.planFailed}: {planJob.error || planJob.job_status}
                 {/* The failed step's own detail says it per node below; the message only when no step does. */}
                 {planFailures.length === 0 && envMismatch.length === 0 && !jobRefusal && planJob.message ? `: ${planJob.message}` : ''}
               </span>
-              {planJob.error === 'busy' && <BusyOwner busy={planJob} W={W} testId="ha-plan-busy" />}
-              {jobRefusal && (
-                <SshProblem code={jobRefusal.error} message={jobRefusal.message} hint={jobRefusal.error_action} causes={W.sshCauses} labels={W.sshLabels} testId="ha-plan-refusal" />
+              {failParts.length > 1 && (
+                <HaSubViewTabs view={failPart} onView={setPlanFailTab} views={failParts} labels={W.planFailTabs} testId="ha-plan-failed-view" />
               )}
-              {String(planJob.error ?? '').startsWith('hosts_') && hostsRows.length > 0 && (
-                <div className="flex flex-col gap-2 pt-2" data-testid="ha-plan-failed-hosts">
-                  <span className="text-amber-700 dark:text-amber-300">{W.hostsFailedNote}</span>
-                  <HostsTable rows={hostsRows} W={W} edits={hostsEdits} onEdit={editHost} stale={hostsStale} testId="ha-plan-failed-hosts-table" />
-                </div>
+              {failShown('cause') && (
+                <>
+                  {planJob.error === 'busy' && <BusyOwner busy={planJob} W={W} testId="ha-plan-busy" />}
+                  {jobRefusal && (
+                    <SshProblem code={jobRefusal.error} message={jobRefusal.message} hint={jobRefusal.error_action} causes={W.sshCauses} labels={W.sshLabels} testId="ha-plan-refusal" />
+                  )}
+                  <OldRecords rows={planJob.plan?.old_records ?? planJob.old_records} L={L} testId="ha-plan-old-records" />
+                  {saUtilities.length > 0 && (
+                    <div className="flex flex-col gap-0.5" data-testid="ha-plan-sa-utilities">
+                      <span className="font-medium">{L.saUtilitiesTitle}</span>
+                      {saUtilities.map((x) => <span key={x} className="font-mono break-all">{x}</span>)}
+                    </div>
+                  )}
+                  {preflight.length === 0 && nodeChecks.length === 0 && planFailures.map((f) => {
+                    // A node check that failed on ssh: the cause and what to do, for that node.
+                    const sshCode = f.error || planJob.error;
+                    if (f.id === 'node_check' && W.sshCauses[sshCode]) {
+                      return (
+                        <SshProblem
+                          key={f.no}
+                          node={f.node}
+                          code={sshCode}
+                          message={f.detail}
+                          hint={planJob.error_action}
+                          causes={W.sshCauses}
+                          labels={W.sshLabels}
+                          testId={`ha-plan-failed-${f.node || 'local'}`}
+                        />
+                      );
+                    }
+                    const problems = pathProblems(f.detail);
+                    return (
+                      <div key={f.no} className="flex flex-col gap-1" data-testid={`ha-plan-failed-${f.node || 'local'}`}>
+                        <span><b className="font-mono">{f.node || host?.alias || '-'}</b> · {stepTitle(f, L.stepTitles)}</span>
+                        {problems ? (
+                          <table className="w-fit border-collapse">
+                            <tbody>
+                              {problems.map((p) => (
+                                <tr key={p.path}>
+                                  <td className="py-0.5 pr-6 font-mono">{p.path}</td>
+                                  <td className={`py-0.5 pr-6 ${STATE_STYLE.failed}`}>{p.why}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        ) : (
+                          <span className={`font-mono break-all ${STATE_STYLE.failed}`}>{f.detail || f.state}</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </>
               )}
-              <DiffTable
-                rows={envMismatch}
-                title={W.envMismatchTitle}
-                keyLabel={W.colItem}
-                note={W.envMismatchNote}
-                W={W}
-                tone="rose"
-                testId="ha-plan-env-mismatch"
-              />
-              <OldRecords rows={planJob.plan?.old_records ?? planJob.old_records} L={L} testId="ha-plan-old-records" />
-              {preflight.length > 0 && (
+              {failShown('nodes') && nodeChecks.map((c) => (
+                <SshProblem
+                  key={c.node}
+                  node={c.node}
+                  code={c.code}
+                  message={c.message}
+                  hint={c.action}
+                  causes={W.sshCauses}
+                  labels={W.sshLabels}
+                  testId={`ha-plan-node-check-${c.node}`}
+                />
+              ))}
+              {failShown('paths') && (
                 <table className="w-fit border-collapse" data-testid="ha-plan-preflight">
                   <tbody>
                     {preflight.map((p) => (
@@ -754,110 +943,56 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                   </tbody>
                 </table>
               )}
-              {saUtilities.length > 0 && (
-                <div className="flex flex-col gap-0.5" data-testid="ha-plan-sa-utilities">
-                  <span className="font-medium">{L.saUtilitiesTitle}</span>
-                  {saUtilities.map((x) => <span key={x} className="font-mono break-all">{x}</span>)}
+              {failShown('env') && (
+                <DiffTable
+                  rows={envMismatch}
+                  title={W.envMismatchTitle}
+                  keyLabel={W.colItem}
+                  note={W.envMismatchNote}
+                  W={W}
+                  tone="rose"
+                  testId="ha-plan-env-mismatch"
+                />
+              )}
+              {failShown('hosts') && (
+                <div className="flex flex-col gap-2 pt-2" data-testid="ha-plan-failed-hosts">
+                  <span className="text-amber-700 dark:text-amber-300">{W.hostsFailedNote}</span>
+                  <HostsTable rows={hostsRows} W={W} edits={hostsEdits} onEdit={editHost} stale={hostsStale} testId="ha-plan-failed-hosts-table" />
                 </div>
               )}
-              {nodeChecks.map((c) => (
-                <SshProblem
-                  key={c.node}
-                  node={c.node}
-                  code={c.code}
-                  message={c.message}
-                  hint={c.action}
-                  causes={W.sshCauses}
-                  labels={W.sshLabels}
-                  testId={`ha-plan-node-check-${c.node}`}
-                />
-              ))}
-              {preflight.length === 0 && nodeChecks.length === 0 && planFailures.map((f) => {
-                // A node check that failed on ssh: the cause and what to do, for that node.
-                const sshCode = f.error || planJob.error;
-                if (f.id === 'node_check' && W.sshCauses[sshCode]) {
-                  return (
-                    <SshProblem
-                      key={f.no}
-                      node={f.node}
-                      code={sshCode}
-                      message={f.detail}
-                      hint={planJob.error_action}
-                      causes={W.sshCauses}
-                      labels={W.sshLabels}
-                      testId={`ha-plan-failed-${f.node || 'local'}`}
-                    />
-                  );
-                }
-                const problems = pathProblems(f.detail);
-                return (
-                  <div key={f.no} className="flex flex-col gap-1" data-testid={`ha-plan-failed-${f.node || 'local'}`}>
-                    <span><b className="font-mono">{f.node || host?.alias || '-'}</b> · {stepTitle(f, L.stepTitles)}</span>
-                    {problems ? (
-                      <table className="w-fit border-collapse">
-                        <tbody>
-                          {problems.map((p) => (
-                            <tr key={p.path}>
-                              <td className="py-0.5 pr-6 font-mono">{p.path}</td>
-                              <td className={`py-0.5 pr-6 ${STATE_STYLE.failed}`}>{p.why}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    ) : (
-                      <span className={`font-mono break-all ${STATE_STYLE.failed}`}>{f.detail || f.state}</span>
-                    )}
-                  </div>
-                );
-              })}
             </div>
           )}
-          <BusyOwner busy={busy} W={W} />
-          {loginFailure && (
-            <NodeLoginFailure failure={loginFailure} causes={W.sshCauses} labels={W.sshLabels} title={W.loginFailedTitle} testId="ha-login-failed" />
-          )}
-          {startRefused && (
-            <div className="p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid="ha-start-refused">
-              <SshProblem code={startRefused.error} message={startRefused.message} hint={startRefused.error_action} causes={W.sshCauses} labels={W.sshLabels} />
-            </div>
-          )}
-          {planReady && (
-            <PlanView
-              plan={planJob.plan}
-              W={W}
-              L={L}
-              agreed={agreed}
-              onAgree={(key, on) => setPlanAgreed((prev) => (on ? [...prev, key] : prev.filter((k) => k !== key)))}
-              hostsEdits={hostsEdits}
-              onEditHost={editHost}
-              hostsStale={hostsStale}
-              dbaPasswords={dbaPasswords}
-              onDbaPassword={(db, value) => setDbaPasswords((prev) => ({ ...prev, [db]: value }))}
-            />
-          )}
-          {planReady && (
-            <AutoRollbackOption
-              info={planJob.plan.auto_rollback}
-              checked={options.autoRollback}
-              onChange={(on) => setOptions((prev) => ({ ...prev, autoRollback: on }))}
-              W={W}
-              disabled={waiting}
-            />
-          )}
+          {startNotes}
+        </section>
+      )}
+
+      {step === STEP_PLAN && planReady && (
+        <section className="flex flex-col gap-3" {...stepProps('plan', barIndex)} data-tab={planShown}>
+          <HaSubViewTabs view={planShown} onView={setPlanTab} views={planTabs} labels={W.planTabs} testId="ha-plan-view" />
+          <PlanView {...planViewProps} section={planShown} />
+        </section>
+      )}
+
+      {step === STEP_AGREE && planReady && (
+        <section className="flex flex-col gap-3" {...stepProps('agree', barIndex)}>
+          <PlanView {...planViewProps} section="agree" />
+          <AutoRollbackOption
+            info={planJob.plan.auto_rollback}
+            checked={options.autoRollback}
+            onChange={(on) => setOptions((prev) => ({ ...prev, autoRollback: on }))}
+            W={W}
+            disabled={waiting}
+          />
           {autoRollbackUnsupported && autoRollbackDroppedFor === planJob.uuid && (
             <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-auto-rollback-dropped">{W.autoRollbackDropped}</span>
           )}
-          {startLate && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-start-late">{W.startLate}</span>}
-          {startError && <span className="text-13 text-rose-500">{startError}</span>}
+          {startNotes}
         </section>
       )}
 
       {/* One progress for both steps: its state (an undo's agreements, a request on its way) stays when the step changes. */}
       {shownStep >= STEP_PROGRESS && runJob && (
-        <section className="flex flex-col gap-3">
-          <Typography variant="h3">
-            {shownStep === STEP_RESULT ? W.stepResult : runJob.phase === 'rollback' || runJob.action === 'rollback' ? W.stepUndoProgress : W.stepProgress}
-          </Typography>
+        <section className="flex flex-col gap-3" {...stepProps(currentKey, barIndex)}>
           {resumed?.noRecord && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-no-record">{W.unfinishedNoRecordNote}</span>}
           {resumed && recordsError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-records-error-progress">{W.recordsFailed(recordsError)}</span>}
           <HaJobProgress
@@ -873,31 +1008,66 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
             rollbackNodes={resumed ? (resumed.noRecord ? null : { newNodes: resumed.newNodes, existingNodes: resumed.existingNodes }) : jobNodes}
             passwordsKnown={!resumed}
             recovery={recovery}
-            view={shownStep === STEP_RESULT ? 'result' : 'progress'}
+            view={shownStep === STEP_RESULT ? resultTab : progressTab}
+            lead={shownStep === STEP_RESULT ? (
+              <>
+                <HaSubViewTabs view={resultTab} onView={setResultTab} views={['summary', 'details']} />
+                <Button size="sm" variant="secondary" onClick={() => setProgressViewOf(endKey)} data-testid="ha-wizard-view-progress">{W.viewProgress}</Button>
+              </>
+            ) : (
+              <>
+                <HaSubViewTabs view={progressTab} onView={setProgressTab} views={['steps', 'log']} />
+                {endKey && <Button size="sm" variant="secondary" onClick={() => setProgressViewOf(null)} data-testid="ha-wizard-view-result">{W.viewResult}</Button>}
+              </>
+            )}
           />
-          {shownStep === STEP_RESULT && (
-            <div>
-              <Button variant="secondary" onClick={() => setProgressViewOf(endKey)} data-testid="ha-wizard-view-progress">{W.viewProgress}</Button>
-            </div>
-          )}
-          {shownStep === STEP_PROGRESS && endKey && (
-            <div>
-              <Button variant="secondary" onClick={() => setProgressViewOf(null)} data-testid="ha-wizard-view-result">{W.viewResult}</Button>
-            </div>
-          )}
         </section>
       )}
 
       {shownStep < STEP_PROGRESS && (
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={back} disabled={step === STEP_TARGET || waiting || isJobLive(planJob)}>{W.prev}</Button>
-          {step < STEP_SUMMARY && <Button onClick={() => setStep((s) => s + 1)} disabled={!stepOk[step]}>{W.next}</Button>}
-          {step === STEP_SUMMARY && (
+        <div className="flex items-start gap-2">
+          <Button
+            variant="secondary"
+            onClick={back}
+            disabled={showJobs || (step === STEP_TARGET && !hasJobs) || waiting || isJobLive(planJob)}
+            data-testid="ha-wizard-prev"
+          >
+            {W.prev}
+          </Button>
+          {(showJobs || step < STEP_AGREE) && (
+            <Button
+              onClick={() => (showJobs ? setJobsPassed(true) : setStep((s) => s + 1))}
+              disabled={!showJobs && !stepOk[step]}
+              data-testid="ha-wizard-next"
+            >
+              {W.next}
+            </Button>
+          )}
+          {step === STEP_REQUEST && (
+            <Button variant="secondary" onClick={() => startJob('plan')} disabled={waiting || isJobLive(planJob) || hosts.invalid.length > 0} data-testid="ha-wizard-get-plan">
+              {planJob ? W.planAgain : W.getPlan}
+            </Button>
+          )}
+          {(step === STEP_PLAN || step === STEP_AGREE) && (
+            <Button
+              variant="secondary"
+              onClick={() => { setStep(STEP_REQUEST); startJob('plan'); }}
+              disabled={waiting || isJobLive(planJob) || hosts.invalid.length > 0}
+              data-testid="ha-wizard-plan-again"
+            >
+              {W.planAgain}
+            </Button>
+          )}
+          {step === STEP_AGREE && (
             <>
-              <Button variant="secondary" onClick={() => startJob('plan')} disabled={waiting || isJobLive(planJob) || hosts.invalid.length > 0}>
-                {planJob ? W.planAgain : W.getPlan}
-              </Button>
-              <Button onClick={() => startJob('run')} disabled={waiting || !canRun}>{L.run}</Button>
+              <Button onClick={() => startJob('run')} disabled={waiting || !canRun} data-testid="ha-wizard-start">{L.run}</Button>
+              {startBlocked.length > 0 && (
+                <div className="flex flex-col gap-0.5 text-13 text-amber-700 dark:text-amber-300 self-center" data-testid="ha-wizard-start-blocked" data-reasons={startBlocked.join(' ')}>
+                  {startBlocked.filter((reason) => blockedText[reason]).map((reason) => (
+                    <span key={reason} data-testid={`ha-wizard-start-blocked-${reason}`}>{blockedText[reason]}</span>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -952,7 +1122,7 @@ function DbTable({ W, rows, haState = false, picked, onPick, empty }) {
           <tr key={row.name} className="border-t border-slate-100 dark:border-white/5" data-testid={`ha-target-db-${row.name}`}>
             <td className={`${cell} font-mono`}>
               {onPick
-                ? <Checkbox label={row.name} checked={picked.includes(row.name)} onChange={onPick(row.name)} />
+                ? <Checkbox label={row.name} checked={picked.includes(row.name)} onChange={onPick(row.name)} data-testid={`ha-target-db-${row.name}-pick`} />
                 : row.name}
             </td>
             <td className={`${cell} ${row.running ? 'text-emerald-600' : 'text-slate-400'}`}>{row.running ? W.running : W.stopped}</td>

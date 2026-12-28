@@ -254,3 +254,34 @@ it('says when existing nodes switch from /etc/hosts, and shows the service value
   expect(container.querySelector('[data-testid="ha-plan-name-switch"]')).toBeNull();
   expect(container.querySelector('[data-testid="ha-plan-full-restart"]')).toBeNull();
 });
+
+it('shows one part at a time: the overview, the changes, the paths, the steps, the checks, and what is agreed', async () => {
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const show = (section) => act(async () => root.render(
+    <PlanView plan={plan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} section={section} />,
+  ));
+  await show('overview');
+  expect(q('ha-plan').getAttribute('data-section')).toBe('overview');
+  expect(q('ha-plan-node-nodeA')).not.toBeNull();
+  expect(q('ha-plan-convert')).not.toBeNull();
+  expect(q('ha-plan-changes')).toBeNull();
+  expect(q('ha-plan-confirm')).toBeNull();
+  await show('changes');
+  expect(q('ha-plan-changes').textContent).toContain('cubrid@nodeA:nodeX1');
+  expect(q('ha-plan-node-nodeA')).toBeNull();
+  await show('paths');
+  expect(q('ha-plan-paths')).not.toBeNull();
+  expect(q('ha-plan-changes')).toBeNull();
+  await show('steps');
+  expect(q('ha-plan-steps')).not.toBeNull();
+  expect(q('ha-plan-paths')).toBeNull();
+  await show('checks');
+  expect(container.textContent).toContain('log_max_archives is 0 on nodeA');
+  expect(container.textContent).toContain('Backup at most 64.0 MB, transfer at most 64.0 MB');
+  expect(q('ha-plan-steps')).toBeNull();
+  await show('agree');
+  expect(q('ha-plan-confirm-confirm_master_restart')).not.toBeNull();
+  expect(q('ha-plan-pk-hadb')).not.toBeNull();
+  expect(q('ha-plan-convert')).toBeNull();
+  expect(container.textContent).not.toContain('log_max_archives is 0 on nodeA');
+});

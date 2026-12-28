@@ -1624,7 +1624,6 @@ export const CM = {
     stepNewNodes: 'Nodes to add',
     stepReplicas: 'Existing nodes',
     stepOptions: 'Options',
-    stepSummary: 'Review the plan',
     stepJobs: 'Unfinished jobs',
     stepRequest: 'Request',
     stepPlan: 'Plan',

@@ -1695,7 +1695,6 @@ export const CM_KO = {
     stepNewNodes: '추가할 노드',
     stepReplicas: '기존 노드 접속 정보',
     stepOptions: '옵션',
-    stepSummary: '계획 확인',
     stepJobs: '이어 하기',
     stepRequest: '요청 확인',
     stepPlan: '계획 보기',

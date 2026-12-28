@@ -57,6 +57,17 @@ const text = () => container.textContent;
 const nextButton = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Next');
 const row = (name) => container.querySelector(`[data-testid="ha-target-db-${name}"]`);
 const click = (el) => act(async () => el.click());
+const tid = (id) => container.querySelector(`[data-testid="${id}"]`);
+// The screen shown (its key: target, new-nodes, existing, options, request, plan, agree, progress, undo-progress, result, jobs).
+const current = () => tid('ha-wizard-steps').getAttribute('data-current');
+// Each existing node's key confirmed on its own card (picked in the list one at a time).
+const confirmPeers = async () => {
+  const items = [...container.querySelectorAll('[data-testid^="ha-peers-item-"]')].filter((b) => b.getAttribute('data-testid') !== 'ha-peers-item-bulk');
+  for (const item of items) {
+    await click(item);
+    await click(container.querySelector('[data-testid^="ha-peer-"][data-testid$="-accept-key"]'));
+  }
+};
 const heartbeat = (role) => ({
   currentnode: 'hamaster',
   currentnodestate: role,
@@ -211,9 +222,14 @@ it('adds several new nodes, each with its role, and fills the existing nodes fro
   await click(nextButton());
 
   expect(text()).toContain('Needed to register the new nodes on every existing node');
-  const hosts = [...container.querySelectorAll('input')].filter((i) => ['hasl1', 'hareplica'].includes(i.value));
-  expect(hosts.map((i) => [i.value, i.disabled])).toEqual([['hasl1', true], ['hareplica', true]]);
+  // The existing nodes from the HA settings, each card with its host fixed; every node at once first.
+  expect(tid('ha-peers-item-bulk').getAttribute('data-selected')).toBe('true');
+  expect(tid('ha-peers-item-hasl1').getAttribute('data-state')).toBe('todo');
+  await click(tid('ha-peers-item-hasl1'));
+  expect([tid('ha-peer-hasl1-host').value, tid('ha-peer-hasl1-host').disabled]).toEqual(['hasl1', true]);
   expect(text()).toContain('Existing slave');
+  await click(tid('ha-peers-item-hareplica'));
+  expect([tid('ha-peer-hareplica-host').value, tid('ha-peer-hareplica-host').disabled]).toEqual(['hareplica', true]);
   expect(text()).toContain('Existing replica');
   expect(nextButton().disabled).toBe(true);
 });
@@ -267,9 +283,10 @@ it('with ten existing nodes, puts one account into all and checks them all, each
   expect(mocks.check.mock.calls.every(([, b]) => !b.osPassword && !b.hostKeyFingerprint)).toBe(true);
   expect(nextButton().disabled).toBe(true);
 
-  const keys = [...container.querySelectorAll('input[type=checkbox]')].filter((i) => i.closest('label')?.textContent.includes('server\'s key'));
-  expect(keys).toHaveLength(10);
-  for (const key of keys) await click(key);
+  // Each key on its own node's card.
+  expect(container.querySelectorAll('[data-testid^="ha-peers-item-"][data-state="todo"]')).toHaveLength(10);
+  await confirmPeers();
+  expect(container.querySelectorAll('[data-testid^="ha-peers-item-"][data-state="confirmed"]')).toHaveLength(10);
   expect(bulk.textContent).toContain('Confirmed 10 / 10');
   expect(nextButton().disabled).toBe(false);
 });
@@ -287,10 +304,12 @@ const toSummary = async (database, beat = heartbeat('master')) => {
   await type(labelled(bulk, 'OS password'), 'pw');
   await click([...bulk.querySelectorAll('button')].find((b) => b.textContent === 'Put into all'));
   await click([...bulk.querySelectorAll('button')].find((b) => b.textContent === 'Check all'));
-  for (const key of [...container.querySelectorAll('input[type=checkbox]')].filter((i) => i.closest('label')?.textContent.includes('server\'s key'))) await click(key);
+  await confirmPeers();
   await click(nextButton());
   await click(nextButton());
 };
+// The plan read (its screen comes once it is ready), then the agreements and the start.
+const toAgree = () => click(tid('ha-wizard-next'));
 const button = (name) => [...container.querySelectorAll('button')].find((b) => b.textContent === name);
 const poll = () => act(async () => { await vi.advanceTimersByTimeAsync(1100); });
 const haDb = { haDbNamesByHost: { h1: ['hadb', 'hadb2'] }, databasesByHost: { h1: [{ dbname: 'hadb' }, { dbname: 'hadb2' }] }, activeDatabasesByHost: { h1: ['hadb', 'hadb2'] }, loggedInDatabases: ['h1:hadb'] };
@@ -299,8 +318,10 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     await toSummary(haDb);
+    expect(current()).toBe('request');
     expect(text()).toContain('Get the plan');
-    expect(button('Start').disabled).toBe(true);
+    expect(nextButton().disabled).toBe(true);
+    expect(button('Start')).toBeUndefined();
 
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running', step_no: 2, step_count: 3, steps: [], output: '' });
@@ -323,12 +344,18 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
       },
     });
     await poll();
-    expect(container.querySelector('[data-testid="ha-plan"]')).not.toBeNull();
+    // The plan is read part by part; its warnings with the checks.
+    expect(current()).toBe('plan');
+    expect(tid('ha-plan').getAttribute('data-section')).toBe('overview');
+    await click(tid('ha-plan-view-checks'));
     expect(text()).toContain('hadb2 not checked');
+    await toAgree();
+    expect(current()).toBe('agree');
     expect(button('Start').disabled).toBe(true);
-    const agree = [...container.querySelectorAll('[data-testid="ha-plan-confirm"] input')][0];
-    await click(agree);
+    expect(tid('ha-wizard-start-blocked').getAttribute('data-reasons')).toBe('agree');
+    await click(tid('ha-plan-confirm-confirm_new_node_db_restart'));
     expect(button('Start').disabled).toBe(false);
+    expect(tid('ha-wizard-start-blocked')).toBeNull();
 
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', step_no: 1, step_count: 1, steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'running' }], output: 'go\n' });
@@ -338,6 +365,7 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
     expect(runReq).not.toHaveProperty('confirmMasterRestart');
     expect(runReq).not.toHaveProperty('checkDbNames');
     await poll();
+    expect(current()).toBe('progress');
     expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this serverrunning');
     // The plan did not lock anything; the run does, until it ends.
     expect(onRunChange.mock.calls.map((c) => c[0])).toEqual(['r1']);
@@ -351,11 +379,11 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
 
 it('shows a run as its progress while it goes on, then as its result, its progress looked at again, and an undo as its own progress', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  const title = () => container.querySelector('h3')?.textContent;
-  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const title = current;
+  const q = tid;
   try {
     await toSummary(haDb);
-    expect(title()).toBe('Review the plan');
+    expect(title()).toBe('request');
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({
       uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
@@ -363,15 +391,18 @@ it('shows a run as its progress while it goes on, then as its result, its progre
     });
     await click(button('Get the plan'));
     await poll();
+    await toAgree();
 
     const step = { no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '' };
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'r1', action: 'run', job_status: 'running', phase: 'run', step_no: 1, step_count: 1, steps: [{ ...step, state: 'running' }], output: 'go\n' });
     await click(button('Start'));
     await poll();
-    // Progress: the steps, the log and Cancel; no undo, and no way back to the steps before.
-    expect(title()).toBe('Progress');
+    // Progress: the steps (the log beside them) and Cancel; no undo, and no way back to the steps before.
+    expect(title()).toBe('progress');
     expect(q('ha-job-steps')).not.toBeNull();
+    expect(q('ha-job-log')).toBeNull();
+    await click(q('ha-job-view-log'));
     expect(q('ha-job-log').textContent).toContain('go');
     expect(q('ha-job-cancel').disabled).toBe(false);
     expect(q('ha-job-undo')).toBeNull();
@@ -381,7 +412,8 @@ it('shows a run as its progress while it goes on, then as its result, its progre
     // It stops mid-way: the result, with the undo, without the steps and the log.
     mocks.status.mockResolvedValue({ uuid: 'r1', action: 'run', job_status: 'interrupted', phase: 'done', steps: [{ ...step, state: 'failed' }], output: 'go\nboom\n' });
     await poll();
-    expect(title()).toBe('Result');
+    expect(title()).toBe('result');
+    expect(q('ha-job-status').getAttribute('data-status')).toBe('interrupted');
     expect(q('ha-job-steps')).toBeNull();
     expect(q('ha-job-log')).toBeNull();
     expect(q('ha-job-cancel')).toBeNull();
@@ -389,24 +421,25 @@ it('shows a run as its progress while it goes on, then as its result, its progre
 
     // Its progress looked at again: the steps and the whole log, Cancel off; then back to the result.
     await click(q('ha-wizard-view-progress'));
-    expect(title()).toBe('Progress');
+    expect(title()).toBe('progress');
     expect(q('ha-job-log').textContent).toContain('boom');
     expect(q('ha-job-cancel').disabled).toBe(true);
     expect(q('ha-job-undo')).toBeNull();
     await click(q('ha-wizard-view-result'));
-    expect(title()).toBe('Result');
+    expect(title()).toBe('result');
 
     // The undo goes on as a progress of its own, and ends on the result again.
     mocks.rollback.mockResolvedValue({ uuid: 'r1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'r1', action: 'rollback', job_status: 'running', phase: 'rollback', steps: [{ ...step, title: 'Undo', state: 'running' }], output: 'go\nboom\nundo\n' });
     await click(q('ha-job-undo'));
-    expect(title()).toBe('Undo progress');
+    expect(title()).toBe('undo-progress');
+    expect(q('ha-wizard-step-undo-progress')).not.toBeNull();
     expect(q('ha-job-cancel').disabled).toBe(false);
     await poll();
     expect(q('ha-job-log').textContent).toContain('undo');
     mocks.status.mockResolvedValue({ uuid: 'r1', action: 'rollback', job_status: 'rolled_back', phase: 'done', steps: [{ ...step, title: 'Undo', state: 'done' }], output: 'go\nboom\nundo\n' });
     await poll();
-    expect(title()).toBe('Result');
+    expect(title()).toBe('result');
     expect(q('ha-job-steps')).toBeNull();
   } finally {
     vi.useRealTimers();
@@ -430,7 +463,8 @@ it('shows on which node and path the plan failed', async () => {
     expect(container.querySelector('[data-testid="ha-plan-failed"] span').textContent).toBe('The plan failed: precheck_failed');
     expect(container.querySelector('[data-testid="ha-plan-failed-ns1"]').textContent)
       .toBe('ns1 · Try a transfer and the folders the restore writes/data/x/data/x is not writable');
-    expect(button('Start').disabled).toBe(true);
+    expect(current()).toBe('request');
+    expect(nextButton().disabled).toBe(true);
   } finally {
     vi.useRealTimers();
   }
@@ -456,7 +490,8 @@ it('lists the records an earlier node of the same name left when the plan refuse
     expect(table.querySelector('[data-testid="ha-plan-old-records-in-use"]')).not.toBeNull();
     // Only listed here: nothing to agree to or type.
     expect(table.querySelector('input')).toBeNull();
-    expect(button('Start').disabled).toBe(true);
+    expect(current()).toBe('request');
+    expect(nextButton().disabled).toBe(true);
   } finally {
     vi.useRealTimers();
   }
@@ -477,10 +512,12 @@ it('asks to agree to remove an earlier node\'s records and for each dba password
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan });
     await click(button('Get the plan'));
     await poll();
+    await click(tid('ha-plan-view-steps'));
+    expect(tid('ha-plan-steps').textContent).toContain('Earlier node of the same name: clean up');
+    await toAgree();
     const box = container.querySelector('[data-testid="ha-plan-old-records"]');
     expect(box.querySelector('[data-testid="ha-plan-old-records-in-use"]')).toBeNull();
     expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
-    expect(container.querySelector('[data-testid="ha-plan-steps"]')?.textContent ?? container.textContent).toContain('Earlier node of the same name: clean up');
     expect(button('Start').disabled).toBe(true);
     await type(box.querySelector('input[data-testid="ha-plan-old-records-dba-hadb"]'), 'dbapw');
     await click(box.querySelector('[data-testid="ha-plan-old-records-confirm"]').closest('label') ?? box.querySelector('[data-testid="ha-plan-old-records-confirm"]'));
@@ -515,6 +552,10 @@ it('lists the failed plan checks by node, path and reason when CMS gives them', 
     });
     await click(button('Get the plan'));
     await poll();
+    // The cause (the utilities that refused it) and the paths and ports, one part at a time.
+    expect([...tid('ha-plan-failed-views').querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))).toEqual(['ha-plan-failed-view-cause', 'ha-plan-failed-view-paths']);
+    expect(tid('ha-plan-preflight')).toBeNull();
+    await click(tid('ha-plan-failed-view-paths'));
     const rows = [...container.querySelectorAll('[data-testid="ha-plan-preflight-ns1"]')].map((r) => r.textContent);
     expect(rows).toEqual([
       'ns1/d/hadbnot writable/d is not writable',
@@ -525,6 +566,7 @@ it('lists the failed plan checks by node, path and reason when CMS gives them', 
     const ports = container.querySelectorAll('[data-testid="ha-plan-preflight-ns1"]')[2].querySelectorAll('td')[3].querySelectorAll('span');
     expect([...ports].map((x) => x.textContent)).toEqual(['hamaster -> ns1 UDP 59901 (nothing arrived)', 'ns1 -> hamaster TCP 1523 (refused)']);
     // The stand-alone utilities that refused it, one per line.
+    await click(tid('ha-plan-failed-view-cause'));
     expect([...container.querySelectorAll('[data-testid="ha-plan-sa-utilities"] span')].map((x) => x.textContent))
       .toEqual(['Utilities running in stand-alone mode', 'ns1: hadb (pid 42: loaddb -S hadb)']);
     expect(container.querySelector('[data-testid="ha-plan-failed-ns1"]')).toBeNull();
@@ -601,6 +643,7 @@ it('finds a run left unfinished on this host and undoes it, asking the passwords
   // An ended run opens on its result; its log is in the progress, looked at again from there.
   expect(container.querySelector('[data-testid="ha-job-log"]')).toBeNull();
   await click(button('See the progress again'));
+  await click(tid('ha-job-view-log'));
   expect(text()).toContain('log so far');
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
   await click(button('Back to the result'));
@@ -680,6 +723,73 @@ it('lists the jobs CMS says hold the HA lock, with NCA\'s record for the undo, t
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
 });
 
+it('shows the jobs to go on with on a screen of their own before the target, and goes back to it from the target', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.jobs.mockResolvedValue([]);
+  mocks.held.mockResolvedValue({ jobs: [], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'restart', since: 1765414000 }, lock: '' });
+  await render(haDb);
+  expect(current()).toBe('jobs');
+  expect(tid('ha-wizard-step-jobs')).not.toBeNull();
+  expect(tid('ha-group-lock')).not.toBeNull();
+  expect(tid('ha-wizard-prev').disabled).toBe(true);
+  // The step bar names it first.
+  expect(tid('ha-wizard-steps').getAttribute('data-index')).toBe('0');
+  await click(tid('ha-wizard-next'));
+  expect(current()).toBe('target');
+  expect(tid('ha-wizard-steps').getAttribute('data-index')).toBe('1');
+  expect(tid('ha-group-lock')).toBeNull();
+  await click(tid('ha-wizard-prev'));
+  expect(current()).toBe('jobs');
+});
+
+it('says on the target, without a screen of jobs, that CMS could not list its held jobs', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.held.mockRejectedValue(new Error('cannot read the jobs folder'));
+  await render(haDb);
+  expect(current()).toBe('target');
+  expect(tid('ha-held-error')).not.toBeNull();
+  expect(tid('ha-wizard-prev').disabled).toBe(true);
+});
+
+it('reads the plan once it comes, keeps it going back to the request, and asks it again from the agreements', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('none');
+    const plan = { local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null, confirm_required: [], node_paths: [], changes: [], warnings: [], steps: [] };
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan });
+    await click(tid('ha-wizard-get-plan'));
+    await poll();
+    expect(current()).toBe('plan');
+    // No node paths in this plan: no part for them.
+    expect(tid('ha-plan-view-paths')).toBeNull();
+    await click(tid('ha-wizard-prev'));
+    expect(current()).toBe('request');
+    expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('ready');
+    expect(tid('ha-wizard-next').disabled).toBe(false);
+    await click(tid('ha-wizard-next'));
+    await toAgree();
+    expect(current()).toBe('agree');
+    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'running', steps: [], output: '' });
+    await click(tid('ha-wizard-plan-again'));
+    expect(current()).toBe('request');
+    expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('running');
+    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '', plan });
+    await poll();
+    expect(current()).toBe('plan');
+    // Leaving the request backwards drops the plan (its inputs may change).
+    await click(tid('ha-wizard-prev'));
+    await click(tid('ha-wizard-prev'));
+    expect(current()).toBe('options');
+    await click(tid('ha-wizard-next'));
+    expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('none');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('lists this NCA\'s recently ended runs CMS no longer holds (lock forced off, undone with warnings) and opens their result', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   const now = Date.now();
@@ -719,7 +829,7 @@ it('lists a run whose lock was just forced off when CMS holds no job, while the 
   mocks.held.mockResolvedValue({ jobs: [], lock: '' });
   mocks.status.mockResolvedValue({ uuid: 'f2', job_status: 'force_unlocked', force_unlocked_from: 'interrupted', force_unlocked_at: Math.floor(now / 1000) - 60, steps: [], output: '' });
   await render(haDb);
-  expect(container.textContent).toContain('Reading the HA nodes...');
+  expect(current()).toBe('jobs');
   expect(container.querySelector('[data-testid="ha-unfinished"]')).toBeNull();
   const row = container.querySelector('[data-testid="ha-recent-ended-f2"]');
   expect(row.textContent).toContain('force_unlocked');
@@ -780,6 +890,7 @@ it('agrees to take the stale group locks over in their own box, and sends it wit
     } });
     await click(button('Get the plan'));
     await poll();
+    await toAgree();
     expect(container.querySelector('[data-testid="ha-plan-stale-lock-hasl1"]').textContent).toBe('hasl1nodeZx1HA node addfail');
     expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
     expect(button('Start').disabled).toBe(true);
@@ -809,6 +920,7 @@ it('shows a lost host\'s group lock as such, and takes it over only with its own
     } });
     await click(button('Get the plan'));
     await poll();
+    await toAgree();
     expect(container.querySelector('[data-testid="ha-plan-stale-lock-hareplica"]').textContent).toBe('hareplicanodeYx2HA restartOwner host not answering');
     expect(container.querySelector('[data-testid="ha-plan-lost-owner-note"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
@@ -846,7 +958,8 @@ it('shows per node why CMS could not log in, when the plan does not start', asyn
     .toBe('hareplica · Cause: The host key differs from the one confirmedTo do: Check why the key changedDetail: hareplica: host key differs');
   expect(container.querySelector('[data-testid="ha-login-failed-ns1"]')).toBeNull();
   expect(mocks.status).not.toHaveBeenCalled();
-  expect(button('Start').disabled).toBe(true);
+  expect(current()).toBe('request');
+  expect(nextButton().disabled).toBe(true);
 });
 
 it('shows why CMS refused the plan before the node logins, with CMS\'s fix', async () => {
@@ -856,7 +969,8 @@ it('shows why CMS refused the plan before the node logins, with CMS\'s fix', asy
   expect(container.querySelector('[data-testid="ha-start-refused"]').textContent)
     .toBe('Cause: CMS cannot write the job folder on this hostTo do: Check the free spaceDetail: cannot open /cubrid/tmp/ha_add_nodes/lock: No space left on device');
   expect(mocks.status).not.toHaveBeenCalled();
-  expect(button('Start').disabled).toBe(true);
+  expect(current()).toBe('request');
+  expect(nextButton().disabled).toBe(true);
   // The next try starts clean.
   mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running', phase: 'plan', steps: [] });
   await click(button('Get the plan'));
@@ -913,7 +1027,7 @@ it('keeps a resumed run whose state cannot be read, says so after a few tries, a
     expect(onRunChange).toHaveBeenLastCalledWith(null, { stillRunning: true });
     expect(container.querySelector('[data-testid="ha-job-not-watched"]')).not.toBeNull();
     // Not ended: it stays on its progress, not shown as a result.
-    expect(container.querySelector('h3').textContent).toBe('Progress');
+    expect(current()).toBe('progress');
     expect(container.querySelector('[data-testid="ha-wizard-view-result"]')).toBeNull();
     expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
     expect(container.querySelector('[data-testid="ha-job-poll-failing"]')).toBeNull();
@@ -1039,14 +1153,22 @@ it('sends the host name handling and the transfer limit, and plans again with th
     await click(button('Get the plan again'));
     expect(mocks.start.mock.calls[1][1].hostsEntries).toEqual([{ name: 'ns1', ip: '10.0.0.21' }]);
     await poll();
+    expect(current()).toBe('plan');
+    await toAgree();
     expect(button('Start').disabled).toBe(false);
 
-    // A change after the plan holds the run back until the plan is asked again with it.
-    const planIp = container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]');
-    await type(planIp, '10.0.0.22');
-    expect(button('Start').disabled).toBe(true);
+    // A change after the plan (in its host name table) holds the run back until the plan is asked again with it.
+    await click(button('Previous'));
+    await click(tid('ha-plan-view-hosts'));
+    await type(container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]'), '10.0.0.22');
     expect(container.querySelector('[data-testid="ha-plan-hosts-edited"]')).not.toBeNull();
-    await type(planIp, '10.0.0.21');
+    await toAgree();
+    expect(button('Start').disabled).toBe(true);
+    expect(tid('ha-wizard-start-blocked').getAttribute('data-reasons')).toBe('stale');
+    expect(tid('ha-wizard-start-blocked-stale').textContent).toBe('IPs changed: get the plan again before running.');
+    await click(button('Previous'));
+    await type(container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]'), '10.0.0.21');
+    await toAgree();
     expect(button('Start').disabled).toBe(false);
 
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
@@ -1089,6 +1211,14 @@ it('sends the service heartbeat choice, and runs the full restart the plan asks 
     expect(mocks.start.mock.calls[0][1]).toMatchObject({ action: 'plan', serviceHeartbeat: false });
     expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('restartLater');
     await poll();
+    // How it goes on its own part of the plan; what is agreed with the start.
+    await click(tid('ha-plan-view-restart'));
+    expect(tid('ha-plan-full-restart').getAttribute('data-part')).toBe('details');
+    expect(tid('ha-full-restart-stop').textContent).toContain('hareplica, hasl1, hamaster');
+    expect(tid('ha-full-restart-confirm')).toBeNull();
+    await toAgree();
+    expect(tid('ha-plan-full-restart').getAttribute('data-part')).toBe('agree');
+    expect(tid('ha-full-restart-stop')).toBeNull();
     expect(button('Start').disabled).toBe(true);
     await click(container.querySelector('[data-testid="ha-plan-full-restart"] input[type="checkbox"]'));
     expect(button('Start').disabled).toBe(false);
@@ -1132,6 +1262,7 @@ it('turns the automatic undo off when the plan asked again no longer offers it, 
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: planOf(true) });
     await click(button('Get the plan'));
     await poll();
+    await toAgree();
     await click(container.querySelector('[data-testid="ha-auto-rollback-check"]'));
     expect(container.querySelector('[data-testid="ha-auto-rollback-check"]').checked).toBe(true);
     expect(container.querySelector('[data-testid="ha-auto-rollback-dropped"]')).toBeNull();
@@ -1140,6 +1271,7 @@ it('turns the automatic undo off when the plan asked again no longer offers it, 
     mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '', plan: planOf(false) });
     await click(button('Get the plan again'));
     await poll();
+    await toAgree();
     expect(container.querySelector('[data-testid="ha-auto-rollback"]')).toBeNull();
     expect(container.querySelector('[data-testid="ha-auto-rollback-dropped"]').textContent).toBe('This plan does not offer the automatic undo, so it was turned off for the run.');
 
@@ -1168,7 +1300,8 @@ it('says why a plan is refused when new host names need the full restart but HA 
     expect(refusal.textContent).toContain('To do: Run again with HA started and without restart_later');
     expect(refusal.textContent).toContain('Detail: the existing nodes hamaster get new host names');
     expect(container.querySelector('[data-testid="ha-plan-failed"]').firstChild.textContent).toBe('The plan failed: restart_needed_for_names');
-    expect(button('Start').disabled).toBe(true);
+    expect(current()).toBe('request');
+    expect(nextButton().disabled).toBe(true);
   } finally {
     vi.useRealTimers();
   }
@@ -1215,6 +1348,7 @@ it('asks to get the plan again when its answer came late, and looks for a run wh
     });
     await click(button('Get the plan'));
     await poll();
+    await toAgree();
     expect(button('Start').disabled).toBe(false);
 
     // The run: not in the list at first, then running there.
