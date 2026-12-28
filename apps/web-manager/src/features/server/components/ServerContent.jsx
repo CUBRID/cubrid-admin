@@ -303,7 +303,7 @@ const Component = function ServerContent({ hostUid }) {
       <div className="flex-1 overflow-y-auto p-6 space-y-4">
         <HostReadErrorBanner hostUid={hostUid} startInfoError={startInfoError} statusReadActive={isHA || isSystemStatusExpanded} />
         <HaClusterStatusSection hostUid={hostUid} />
-        {/* POC (HA applyinfo): copy and apply state of the HA databases logged in to. */}
+        {/* HA copy and apply state of the HA databases logged in to. */}
         <HaReplicationSection hostUid={hostUid} isTabActive={isTabActive} intervalSec={preferences.dashboardInterval} />
         <DatabaseVolumes hostUid={hostUid} activeDatabases={activeDatabases} dbListStatus={dbListStatus} refreshKey={volumesRefreshKey} isShown={activeMainTab === `host:${hostUid}`} />
         <Brokers hostUid={hostUid} isSection={true} />

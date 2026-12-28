@@ -4,7 +4,7 @@ import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.servic
 import { DatabaseUserService } from '@database/user/database-user.service';
 import { APPLYINFO_TIMEOUT_MS, HaApplyInfoService, pairsByDatabase } from './ha-applyinfo.service';
 
-describe('HaApplyInfoService (POC)', () => {
+describe('HaApplyInfoService', () => {
   let service: HaApplyInfoService;
   let post: jest.Mock;
   let isDbLoginActive: jest.Mock;

@@ -1,4 +1,4 @@
-// POC (HA applyinfo): values worked out from CMS's gethaapplyinfo all answers.
+// Values worked out from CMS's gethaapplyinfo all answers.
 // The engine gives no estimated delay from a single run (design 3.3, 5.4):
 // it is worked out here from two answers, as the engine does with -i:
 // rate = pages moved / seconds between the two, estimate = pages behind / rate.

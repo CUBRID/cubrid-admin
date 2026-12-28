@@ -5,7 +5,7 @@ import { DatabaseUserModule } from '@database/user/database-user.module';
 import { HaApplyInfoController } from './ha-applyinfo.controller';
 import { HaApplyInfoService } from './ha-applyinfo.service';
 
-/** POC (HA applyinfo): kept apart from HaModule so the two HA POCs merge without touching the same files. */
+/** HA copy and apply state (gethaapplyinfo), kept apart from HaModule. */
 @Module({
   imports: [HostModule, CmsHttpsClientModule, DatabaseUserModule],
   controllers: [HaApplyInfoController],

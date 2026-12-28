@@ -55,7 +55,7 @@ export function withSkipped(databases: Database[], skipped: unknown): Database[]
 }
 
 /**
- * POC (HA applyinfo): HA copy and apply state (cubrid applyinfo -v) of this
+ * HA copy and apply state (cubrid applyinfo -v) of this
  * host's HA databases against each peer node, from CMS. Only the databases
  * the user is logged in to now are asked for; the others come back as
  * not_logged_in and nothing is read from them.
