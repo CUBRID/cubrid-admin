@@ -232,7 +232,11 @@ export default function HaJobProgress({
   // Why it stopped (CMS blocked_reason): the node's connection gone (the job cannot log in again), no answer (a command
   // may still run), or a command still running. None (a job file from before CMS said why): no answer. A value not
   // known here: the general words.
-  const blockedWhy = blocked ? L.blockedBy?.[job?.blocked_reason || 'no_answer'] : null;
+  // Nothing of the job undone yet (CMS undone no: an automatic undo held back before it began, or an undo that
+  // undid nothing): said as not undone yet, and its button is the undo, not one again. Undone in part, or a job
+  // file without the value: the undo stopped.
+  const notYetUndone = blocked && job?.undone === 'no';
+  const blockedWhy = blocked ? (notYetUndone ? L.notYetUndoneBy : L.blockedBy)?.[job?.blocked_reason || 'no_answer'] : null;
   // The undo, without the nodes given (gone for good): their passwords are not asked, nor sent.
   const startUndo = (abandon = []) => {
     setAbandoning(abandon);
@@ -544,16 +548,16 @@ export default function HaJobProgress({
       {RS && interrupted && rollbackNodes && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-interrupted">{L.interruptedNote}</span>}
       {RS && blocked && (
         <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-blocked">
-          <Typography variant="h4">{blockedWhy?.title ?? L.blockedTitle}</Typography>
+          <Typography variant="h4">{blockedWhy?.title ?? (notYetUndone ? L.notYetUndoneTitle : L.blockedTitle)}</Typography>
           {(job.blocked_node || job.blocked_command) && (
             <span data-testid="ha-job-blocked-where">
               <b className="font-mono">{job.blocked_node || '-'}</b>{job.blocked_command ? <> · <code className="font-mono break-all">{job.blocked_command}</code></> : null}
             </span>
           )}
-          <span className="text-amber-700 dark:text-amber-300" data-testid="ha-job-blocked-todo">{blockedWhy?.todo ?? L.blockedTodo}</span>
+          <span className="text-amber-700 dark:text-amber-300" data-testid="ha-job-blocked-todo">{blockedWhy?.todo ?? (notYetUndone ? L.notYetUndoneTodo : L.blockedTodo)}</span>
           {rollbackNodes && (
             <div>
-              <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={live || undoing} data-testid="ha-job-blocked-undo">{L.blockedRetry}</Button>
+              <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={live || undoing} data-testid="ha-job-blocked-undo">{notYetUndone ? L.rollback : L.blockedRetry}</Button>
             </div>
           )}
         </div>

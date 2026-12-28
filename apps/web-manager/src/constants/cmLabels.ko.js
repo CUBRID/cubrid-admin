@@ -2205,6 +2205,27 @@ export const CM_KO = {
         todo: '그 노드와 네트워크를 확인함. 보낸 명령이 그 노드에서 아직 실행 중일 수 있으니 끝난 뒤(그 노드에서 ps -ef로 확인) 다시 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음',
       },
     },
+    // The same box when nothing of the job was undone yet (CMS undone no); its button is rollback.
+    notYetUndoneTitle: '아직 되돌리지 않음: 노드에서 명령이 아직 실행 중일 수 있음',
+    notYetUndoneTodo: '그 노드에서 명령이 끝난 뒤(그 노드에서 ps -ef로 확인) 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음',
+    notYetUndoneBy: {
+      check_failed: {
+        title: '아직 되돌리지 않음: 노드 확인이 실패함',
+        todo: '메시지를 보고 그 노드의 원인을 고친 뒤 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음',
+      },
+      connection_gone: {
+        title: '아직 되돌리지 않음: 노드에 연결할 수 없음',
+        todo: '네트워크와 노드를 확인한 뒤 되돌리기를 누름(그 노드의 OS 비밀번호를 다시 넣음). 그때까지 다른 HA 작업은 막혀 있음',
+      },
+      still_running: {
+        title: '아직 되돌리지 않음: 노드에서 명령이 아직 실행 중임',
+        todo: '그 노드에서 명령이 끝난 뒤(그 노드에서 ps -ef로 확인) 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음',
+      },
+      no_answer: {
+        title: '아직 되돌리지 않음: 노드가 답하지 않음',
+        todo: '그 노드와 네트워크를 확인함. 보낸 명령이 그 노드에서 아직 실행 중일 수 있으니 끝난 뒤(그 노드에서 ps -ef로 확인) 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음',
+      },
+    },
     interruptedNote: '작업이 중간에 멈춤(스크립트가 끝나지 않음). 되돌리기를 누르면 기록대로 바꾼 것을 되돌림.',
     nodes: '노드',
     newNode: '새 노드',

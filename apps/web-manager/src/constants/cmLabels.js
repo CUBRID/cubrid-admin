@@ -2101,6 +2101,27 @@ export const CM = {
         todo: 'Check the node and the network. The command sent may still run there: once it has ended (ps -ef on that node), undo again. Other HA jobs stay blocked until then.',
       },
     },
+    // The same box when nothing of the job was undone yet (CMS undone no); its button is rollback.
+    notYetUndoneTitle: 'Not undone yet: a command may still run on a node',
+    notYetUndoneTodo: 'Wait until that command ends on the node (ps -ef there), then undo. Other HA jobs stay blocked until then.',
+    notYetUndoneBy: {
+      check_failed: {
+        title: 'Not undone yet: the check on the node failed',
+        todo: 'See the message, fix the cause on the node, then undo. Other HA jobs stay blocked until then.',
+      },
+      connection_gone: {
+        title: 'Not undone yet: the node cannot be reached',
+        todo: 'Check the network and the node, then undo (its OS password is asked again). Other HA jobs stay blocked until then.',
+      },
+      still_running: {
+        title: 'Not undone yet: a command still runs on the node',
+        todo: 'Wait until that command ends on the node (ps -ef there), then undo. Other HA jobs stay blocked until then.',
+      },
+      no_answer: {
+        title: 'Not undone yet: the node did not answer',
+        todo: 'Check the node and the network. The command sent may still run there: once it has ended (ps -ef on that node), undo. Other HA jobs stay blocked until then.',
+      },
+    },
     interruptedNote: 'The job stopped mid-way (its script did not finish). Undo reverts what it changed, from its record.',
     nodes: 'Nodes',
     newNode: 'new',
