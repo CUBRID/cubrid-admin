@@ -528,6 +528,26 @@ it('shows the nodes that could not be logged in to, and nothing started', async 
   expect(q('ha-restart-start').disabled).toBe(true);
 });
 
+it('keeps the nodes that could not be logged in to on the logins step, until the next check', async () => {
+  mocks.heartbeat.mockResolvedValue(beat);
+  mocks.check.mockImplementation(okCheck);
+  await render();
+  await confirmPeer();
+  mocks.start.mockResolvedValueOnce({ login_failed: true, error: 'login_failed', node_checks: [{ node: 'nodeB', code: 'auth_failed', message: 'nodeB: password refused' }] });
+  await next();
+  await click(button('Check'));
+  // Back at the logins, where they are fixed: still told which node.
+  await click(q('ha-restart-prev'));
+  expect(labelled('OS user')).not.toBeNull();
+  expect(q('ha-restart-login-failed').textContent).toContain('nodeB');
+  // The next check asks anew.
+  await next();
+  expect(q('ha-restart-login-failed').textContent).toContain('nodeB');
+  mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+  await click(button('Check'));
+  expect(q('ha-restart-login-failed')).toBeNull();
+});
+
 it('lists the jobs CMS says hold the HA lock, a restart here and a node add in its own window', async () => {
   mocks.heartbeat.mockResolvedValue(beat);
   const record = { uuid: 'a5', action: 'run', startedAt: '2026-12-11T01:00:00Z', newNodes: [], existingNodes: [{ host: 'nodeB', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:nodeB' }] };

@@ -173,7 +173,7 @@ export class HaController {
   @LogAction('ha.restart')
   @Post('restart/start')
   async restartGroup(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaRestartDto) {
-    this.logger.log(`HA restart POC: ${body.action} on host ${hostUid}`);
+    this.logger.log(`HA restart: ${body.action} on host ${hostUid}`);
     return await this.haService.restartGroup(req.user.sub, hostUid, body);
   }
 
@@ -207,7 +207,7 @@ export class HaController {
   @LogAction('ha.force_unlock')
   @Post('restart/force-unlock')
   async forceUnlockRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA restart POC: force unlock on host ${hostUid}`);
+    this.logger.log(`HA restart: force unlock on host ${hostUid}`);
     return await this.haService.forceUnlock(req.user.sub, hostUid, body, 'restart');
   }
 
@@ -220,7 +220,7 @@ export class HaController {
   @LogAction('ha.force_unlock_line')
   @Post('restart/force-unlock-line')
   async forceUnlockLineRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA restart POC: force unlock line on host ${hostUid}`);
+    this.logger.log(`HA restart: force unlock line on host ${hostUid}`);
     return await this.haService.forceUnlockLine(req.user.sub, hostUid, body, 'restart');
   }
 
@@ -232,7 +232,7 @@ export class HaController {
   @LogAction('ha.cancel_restart')
   @Post('restart/cancel')
   async cancelRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA restart POC: cancel on host ${hostUid}`);
+    this.logger.log(`HA restart: cancel on host ${hostUid}`);
     return await this.haService.cancelRestart(req.user.sub, hostUid, body);
   }
 
@@ -244,7 +244,7 @@ export class HaController {
   @LogAction('ha.rollback_restart')
   @Post('restart/rollback')
   async rollbackRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaRestartRollbackDto) {
-    this.logger.log(`HA restart POC: rollback on host ${hostUid}`);
+    this.logger.log(`HA restart: rollback on host ${hostUid}`);
     return await this.haService.rollbackRestart(req.user.sub, hostUid, body);
   }
 }

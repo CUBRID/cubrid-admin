@@ -329,12 +329,12 @@ export default function HaRestartPanel({ hostUid, onRunChange, resumeUuid }) {
     ip: W.nodeIp, ipHint: W.nodeIpHint, ipInvalid: W.ipInvalid,
   };
   const onAgree = (key, on) => setAgreed((prev) => (on ? [...prev.filter((k) => k !== key), key] : prev.filter((k) => k !== key)));
-  // The logins may change on the way back: the check no longer applies.
+  // The logins may change on the way back: the check no longer applies. The nodes that could not be logged in to
+  // stay told there, where their logins are fixed, until the next check.
   const back = () => {
     setPlanJob(null);
     setAgreed([]);
     setStartError(null);
-    setLoginFailure(null);
     setBusy(null);
     setStartRefused(null);
     setStep(STEP_LOGINS);
@@ -430,6 +430,7 @@ export default function HaRestartPanel({ hostUid, onRunChange, resumeUuid }) {
               ))}
             </>
           )}
+          {isHa && loginFailure && <NodeLoginFailure failure={loginFailure} causes={W.sshCauses} labels={W.sshLabels} title={W.loginFailedTitle} testId="ha-restart-login-failed" />}
           {isHa && startError && <span className="text-rose-500">{startError}</span>}
           {isHa && (
             <div className="flex gap-2">
