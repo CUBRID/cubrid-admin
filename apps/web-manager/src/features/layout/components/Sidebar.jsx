@@ -1496,6 +1496,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           <MenuItem
             icon="content_copy"
             label={CM.haAddSlave.menu}
+            testId="host-menu-ha-add-nodes"
             disabled={!authorizedHosts.includes(contextMenu.hostUid)}
             title={hostOffReason(contextMenu.hostUid)}
             onClick={() => {

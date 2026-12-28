@@ -23,7 +23,7 @@ export default function ForceUnlockModal({ L, lines = [], onCancel, onConfirm })
       testId="ha-force-unlock"
       footer={(
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onCancel}>{L.relogCancel}</Button>
+          <Button variant="ghost" onClick={onCancel} data-testid="ha-force-unlock-cancel">{L.relogCancel}</Button>
           <Button onClick={go} disabled={!ready} data-testid="ha-force-unlock-go">{L.forceUnlockGo}</Button>
         </div>
       )}

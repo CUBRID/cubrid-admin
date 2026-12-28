@@ -55,7 +55,7 @@ export default function HostsTable({ rows: given, W, edits = {}, onEdit, editabl
                         data-testid={`${testId}-ip-${row.name}`}
                       />
                       {typed !== undefined && (
-                        <Button size="sm" variant="ghost" onClick={() => onEdit?.(row.name, null)}>{W.hostUndo}</Button>
+                        <Button size="sm" variant="ghost" onClick={() => onEdit?.(row.name, null)} data-testid={`${testId}-undo-${row.name}`}>{W.hostUndo}</Button>
                       )}
                     </div>
                   ) : (row.ip || '-')}

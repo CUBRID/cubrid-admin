@@ -448,3 +448,17 @@ export const warningsBesideTables = (plan) => {
   ]);
   return (Array.isArray(plan.warnings) ? plan.warnings : []).filter((text) => typeof text === 'string' && !shown.has(text));
 };
+
+/**
+ * The parts of a job shown on their own beside its steps and its details (HaJobProgress views 'replication' and
+ * 'after'): `replication` the replication checks; `after` the processes still to restart, what the end left and the
+ * old databases kept.
+ */
+export const jobAfterParts = (job) => {
+  const replication = rowsOf(job?.replication_checks).length > 0;
+  const left = isJobLive(job) ? NO_LEFTOVERS : endLeftovers(job);
+  const after = (Array.isArray(job?.restart_pending) && job.restart_pending.some((r) => r?.host))
+    || Object.values(left).some((items) => items.length > 0)
+    || (Array.isArray(job?.kept_db_paths) && job.kept_db_paths.length > 0);
+  return { replication, after };
+};

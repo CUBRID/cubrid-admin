@@ -24,7 +24,7 @@ export default function AbandonNodeModal({ node, items = [], master = false, L, 
       testId="ha-abandon"
       footer={(
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onCancel}>{L.relogCancel}</Button>
+          <Button variant="ghost" onClick={onCancel} data-testid="ha-abandon-cancel">{L.relogCancel}</Button>
           <Button onClick={go} disabled={!agreed} data-testid="ha-abandon-go">{L.abandonGo}</Button>
         </div>
       )}
