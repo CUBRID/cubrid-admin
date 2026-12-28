@@ -7,10 +7,11 @@ import { ToastContext } from '../../../../infrastructure/context/toastContextVal
 import { closeHaAddNodes, haRunChanged, haRunResumed, minimizeHaAddNodes, openHaAddNodes, openHaResult } from '../../haAddNodesSlice';
 import { hostApi } from '../../hostApi';
 import HaAddNodesWizard from './HaAddNodesWizard';
-import { STATE_STYLE, isJobGone } from './haPocShared';
+import { STATE_STYLE, isJobGone, isPlanJob } from './haPocShared';
 import { useHaRunHint } from './useHaRunHint';
 
-// The run going on, kept in this browser so that a reload, the app opened again or another tab finds it: { hostUid, uuid }.
+// The runs going on, kept in this browser so that a reload, the app opened again or another tab finds them:
+// { hostUid: uuid }, one per host.
 export const HA_RUN_HINT_KEY = 'cwm-ha-add-nodes-run';
 // Each host's last ended job, kept in this browser until the user clears it: { [hostUid]: job }, the job as CMS's
 // status gave it at its end with the end of its log (nothing of the request: no node login).
@@ -31,7 +32,7 @@ const BAR = 'flex items-center gap-3 px-4 py-2 rounded-lg border border-amber-30
 
 /**
  * POC (HA node add): the wizard in a window over the app. While its run goes
- * on the window cannot be closed. It can be put aside meanwhile: the wizard
+ * on, or its start is on its way, the window cannot be closed. It can be put aside meanwhile: the wizard
  * stays mounted (its polling goes on) and a bar at the bottom, which says the
  * run goes on on its host, brings it back. A run kept in this browser
  * (useHaRunHint: opened again, another tab, stopped watching) has a bar that
@@ -57,9 +58,10 @@ export default function HaAddNodesModal() {
     toast?.warning(CM.haAddSlave.goneToast(h?.alias || h?.address || goneHost));
   }, [toast, hosts, CM]);
   const [results, setResults] = useState(readResults);
-  // A host's job as it ended (kept over the one before), or null to clear it. One CMS no longer has is not a result.
+  // A host's job as it ended (kept over the one before), or null to clear it. One CMS no longer has is not a result,
+  // nor is a plan.
   const keepResult = useCallback((uid, job) => {
-    if (job && isJobGone(job)) return;
+    if (job && (isJobGone(job) || isPlanJob(job))) return;
     const next = { ...readResults() };
     delete next[uid];
     if (job) {
@@ -86,12 +88,16 @@ export default function HaAddNodesModal() {
   const hostUid = session?.hostUid;
   // A run that ended is forgotten; one only no longer watched ({ stillRunning }) stays kept.
   const onRunChange = useCallback((uuid, { stillRunning = false, ended } = {}) => {
-    if (uuid) remember({ hostUid, uuid });
-    else if (!stillRunning) remember(null);
+    if (uuid) remember(hostUid, uuid);
+    else if (!stillRunning) remember(hostUid, null);
     if (ended) keepResult(hostUid, ended);
     dispatch(haRunChanged(uuid ? { hostUid, uuid } : null));
   }, [dispatch, hostUid, remember, keepResult]);
-  const onClose = useCallback(() => dispatch(closeHaAddNodes()), [dispatch]);
+  // A run's start on its way (asked, its answer not here yet): the window stays, as during the run.
+  const [startingRun, setStartingRun] = useState(false);
+  const onClose = useCallback(() => {
+    if (!startingRun) dispatch(closeHaAddNodes());
+  }, [dispatch, startingRun]);
 
   const W = CM.haAddSlave;
   // A run kept but not watched here: said so, with a way to look again (and show it if it goes on).
@@ -130,7 +136,7 @@ export default function HaAddNodesModal() {
         title={W.tab(hostName)}
         icon="content_copy"
         maxWidth="max-w-5xl"
-        showCloseButton={!running}
+        showCloseButton={!running && !startingRun}
         footer={running ? <Button variant="secondary" onClick={() => dispatch(minimizeHaAddNodes())}>{W.minimize}</Button> : null}
         testId="ha-add-nodes"
       >
@@ -138,6 +144,7 @@ export default function HaAddNodesModal() {
           key={`${hostUid}:${session.seq}`}
           hostUid={hostUid}
           onRunChange={onRunChange}
+          onStartingRun={setStartingRun}
           resumeUuid={session.resumeUuid}
           savedJob={session.saved ? results[hostUid] : undefined}
         />

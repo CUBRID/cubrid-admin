@@ -3,7 +3,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, NO_LEFTOVERS, hasUndoLeft, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, jobRunNotes, stepTitle, takeCmsAnswer } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POLL_FAILURE_NOTICE, STATE_STYLE, NO_LEFTOVERS, hasUndoLeft, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, jobRunNotes, stepTitle, takeCmsAnswer } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -18,11 +18,8 @@ import ReplicationChecks from './ReplicationChecks';
 const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_needed', 'dba_login_failed', 'old_records_in_use', 'old_records_failed', 'no_pty_tool']);
 
 /**
- * A run's state, its steps under their stage groups, the log and cancel; for
- * a finished run, the cleanup of the old database folders it moved aside on
- * the new nodes (`cleanupNodes`: their logins, which that request needs
- * again). `promoting`: a single server's promotion is part of the run.
- * `recovery`: the cleanup shown (off in the POC, see POC_RECOVERY).
+ * A run's state, its steps under their stage groups, the log and cancel.
+ * `promoting`: a single server's promotion is part of the run.
  * `view`: what is shown of the job, all of it by default. A wizard shows its
  * progress ('progress': steps, log, cancel) and its result ('result': failure,
  * undo, what is left) as two steps, with this one component (and its state)
@@ -41,10 +38,9 @@ const REPLICATION_VIEWS = new Set(['all', 'progress', 'result', 'replication']);
 const RESULT_VIEWS = new Set(['all', 'result', 'summary', 'details', 'after']);
 
 export default function HaJobProgress({
-  hostUid, job, setJob, L, W, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
-  recovery = POC_RECOVERY, view = 'all', lead: leadNode = null,
+  hostUid, job, setJob, L, W, rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
+  view = 'all', lead: leadNode = null,
 }) {
-  const [cleanup, setCleanup] = useState(null);
   const [relogOpen, setRelogOpen] = useState(false);
   // CMS could not log in to every node for the undo: shown per node, and the passwords asked again.
   const [undoLoginFailure, setUndoLoginFailure] = useState(null);
@@ -102,6 +98,10 @@ export default function HaJobProgress({
   const [cancelUndoAsk, setCancelUndoAsk] = useState(false);
   // A cancel request on its way: its button is off until it is answered.
   const [cancelling, setCancelling] = useState(false);
+  // The cancel of an undo asked about, and the stop of watching asked about, go with what they were asked on: an undo
+  // that ended, polls that came through again.
+  if (cancelUndoAsk && !(live && job.phase === 'rollback')) setCancelUndoAsk(false);
+  if (stopAsked && !(live && (job.pollFailures || 0) >= POLL_FAILURE_NOTICE)) setStopAsked(false);
   const cancel = async () => {
     if (cancelling) return;
     setCancelling(true);
@@ -114,18 +114,6 @@ export default function HaJobProgress({
       setJob((prev) => ({ ...prev, requestError: errorText(err) }));
     } finally {
       setCancelling(false);
-    }
-  };
-  const cleanupOld = async () => {
-    try {
-      const res = await hostApi.haAddNodesCleanup(hostUid, job.uuid, cleanupNodes);
-      if (tookAnswer(res)) {
-        setCleanup(null);
-        return;
-      }
-      setCleanup(res?.login_failed ? { loginFailed: res } : { done: true, res });
-    } catch (err) {
-      setCleanup({ error: errorText(err) });
     }
   };
 
@@ -656,16 +644,6 @@ export default function HaJobProgress({
         <div className="flex flex-col gap-1 text-13">
           <Typography variant="label">{L.keptDbPaths}</Typography>
           {keptPaths.map((path) => <code key={path} className="font-mono">{path}</code>)}
-          {recovery && job.job_status === 'success' && (
-            <div className="flex items-center gap-2">
-              <Button size="sm" variant="secondary" onClick={cleanupOld} disabled={Boolean(cleanup?.done) || cleanupNodes.length === 0} data-testid="ha-job-cleanup">{L.cleanup}</Button>
-              {cleanup?.done && <span className="text-emerald-600">{L.cleanedUp}</span>}
-              {cleanup?.error && <span className="text-rose-500">{cleanup.error}</span>}
-              {cleanup?.loginFailed && sshLabels && (
-                <NodeLoginFailure failure={cleanup.loginFailed} causes={causes} labels={sshLabels} title={L.loginFailedTitle} testId="ha-cleanup-login-failed" />
-              )}
-            </div>
-          )}
         </div>
       )}
 

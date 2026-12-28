@@ -16,7 +16,11 @@ export default function BulkSshTools({ hostUid, nodes, setNodes, W, L, testId })
   const [osPassword, setOsPassword] = useState('');
   const [checking, setChecking] = useState(false);
 
-  const patch = (id, change) => setNodes((prev) => prev.map((node) => (node.id === id ? { ...node, ...change } : node)));
+  // `ssh`: the inputs a check was sent with; its answer is dropped when they changed meanwhile.
+  const patch = (id, change, ssh) => setNodes((prev) => prev.map((node) => {
+    if (node.id !== id) return node;
+    return ssh && node.ssh !== ssh ? { ...node, checking: false } : { ...node, ...change };
+  }));
 
   const fillAll = () => setNodes((prev) => prev.map((node) => ({
     ...node,
@@ -34,9 +38,9 @@ export default function BulkSshTools({ hostUid, nodes, setNodes, W, L, testId })
       patch(node.id, { checking: true, accepted: false });
       try {
         const res = await hostApi.haAddNodesCheck(hostUid, sshTarget(node.ssh));
-        patch(node.id, { checking: false, check: res ?? {} });
+        patch(node.id, { checking: false, check: res ?? {} }, node.ssh);
       } catch (err) {
-        patch(node.id, { checking: false, check: { error: errorText(err) } });
+        patch(node.id, { checking: false, check: { error: errorText(err) } }, node.ssh);
       }
     }
     setChecking(false);

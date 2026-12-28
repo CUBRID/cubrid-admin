@@ -26,8 +26,7 @@ export default function SshProblem({ node, code, message, hint, causes, labels, 
 }
 
 /**
- * CMS could not log in to every node, so the request (plan, run, undo,
- * cleanup) did not start: the nodes that failed, each with its cause and what
+ * CMS could not log in to every node, so the request (plan, run, undo) did not start: the nodes that failed, each with its cause and what
  * to do. `failure`: { error, message, error_action, node_checks } (each node check has its own `action`).
  */
 export function NodeLoginFailure({ failure, causes, labels, title, testId }) {

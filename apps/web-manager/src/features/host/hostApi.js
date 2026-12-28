@@ -15,7 +15,6 @@ export const hostApi = {
     uuid, ...nodes, ...(abandonNodes.length ? { abandonNodes } : {}),
     ...(overwriteChanged ? { overwriteChanged: true } : {}), ...(confirmAbandonUnchecked && abandonNodes.length ? { confirmAbandonUnchecked: true } : {}),
   }),
-  haAddNodesCleanup: (hostUid, uuid, newNodes) => apiClient.post(`/${hostUid}/ha/add-nodes/cleanup`, { uuid, newNodes }),
   getHosts: () => {
     return apiClient.get('/host');
   },

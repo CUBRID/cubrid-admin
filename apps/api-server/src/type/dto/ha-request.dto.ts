@@ -164,16 +164,11 @@ export class HaAddNodesDto {
 
   /**
    * Adding to a running group with new host names restarts every node (stop, then start from the old master).
-   * run only: the user agreed to that now (confirmFullRestart), or the job leaves it to the user (restartLater,
-   * which also goes with the plan so its steps match the run).
+   * run only: the user agreed to that now.
    */
   @IsOptional()
   @IsBoolean()
   confirmFullRestart?: boolean;
-
-  @IsOptional()
-  @IsBoolean()
-  restartLater?: boolean;
 
   /** On a failure or cancel the run undoes what it changed (off: it stops there and reports); the plan says what that does. */
   @IsOptional()
@@ -289,18 +284,4 @@ export class HaAddNodesRollbackDto {
   @IsOptional()
   @IsBoolean()
   confirmAbandonUnchecked?: boolean;
-}
-
-/** POC: deletes the old database folders a successful job moved aside on the new nodes; needs their logins again. */
-export class HaAddNodesCleanupDto {
-  @IsString()
-  @IsNotEmpty()
-  uuid: string;
-
-  @IsArray()
-  @ArrayNotEmpty()
-  @ArrayMaxSize(32)
-  @ValidateNested({ each: true })
-  @Type(() => HaNewNodeDto)
-  newNodes: HaNewNodeDto[];
 }

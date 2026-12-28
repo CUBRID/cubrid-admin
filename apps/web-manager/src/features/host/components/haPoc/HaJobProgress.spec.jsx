@@ -95,7 +95,7 @@ it('undoes an interrupted job with every node\'s login, then polls it again', as
   let job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
   const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
   const nodes = { newNodes: [{ role: 'slave', host: 'nx1', osPassword: 'pw' }], existingNodes: [{ host: 'hasl1', osPassword: 'pw' }] };
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
   expect(container.textContent).toContain('The job stopped mid-way');
   await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Undo').click());
   expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes, []);
@@ -114,7 +114,7 @@ it('reads the job again when the undo\'s answer came late, instead of failing it
     let job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
     const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
     const nodes = { newNodes: [], existingNodes: [] };
-    await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
+    await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
     await act(async () => container.querySelector('[data-testid="ha-job-undo"]').click());
     expect(container.querySelector('[data-testid="ha-job-undo-late"]').textContent).toBe('No answer in time: reading the job\'s state again');
     expect(container.querySelector('[data-testid="ha-job-undo"]').disabled).toBe(true);
@@ -127,7 +127,7 @@ it('reads the job again when the undo\'s answer came late, instead of failing it
     // Still as it was when the time is up: the undo did not start.
     job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
     mocks.status.mockResolvedValue({ uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [] });
-    await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
+    await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
     await act(async () => container.querySelector('[data-testid="ha-job-undo"]').click());
     await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60 * 1000 + 3100); });
     expect(job).toMatchObject({ job_status: 'interrupted', requestError: 'The undo did not start' });
@@ -201,7 +201,7 @@ it('says a rollback that did not start, keeps the job as it was, and offers the 
 
 it('takes an undone job as ended, and offers Undo again after a blocked one', async () => {
   const nodes = { newNodes: [], existingNodes: [] };
-  const render = (job) => act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
+  const render = (job) => act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={nodes} />));
   const buttons = () => [...container.querySelectorAll('button')].map((b) => [b.textContent, b.disabled]);
   await render({ uuid: 'u1', job_status: 'rolled_back', phase: 'done', steps: [], log: '' });
   expect(buttons()).toEqual([['Cancel', true]]);
@@ -210,7 +210,7 @@ it('takes an undone job as ended, and offers Undo again after a blocked one', as
   expect(container.textContent).toContain('The undo stopped');
 });
 
-it('names the node and command an undo stopped on, says to undo again after it ends, and undoes again in the POC too', async () => {
+it('names the node and command an undo stopped on, says to undo again after it ends, and undoes again', async () => {
   mocks.rollback.mockResolvedValue({ uuid: 'u1', job_status: 'running' });
   let job = { uuid: 'u1', job_status: 'rollback_blocked', phase: 'done', steps: [], log: '', error: 'rollback_incomplete',
     error_action: 'A command may still run on nodeB (restoreslave): wait until it ends there (ps -ef on that node), then roll this job back again',
@@ -435,7 +435,7 @@ it('says what the automatic undo did, without the change list or a cancel\'s "no
   expect(await show({ action: 'rollback', job_status: 'rolled_back', error: '', undone: 'no' })).toMatchObject({ undone: null });
 });
 
-it('offers the undo of an interrupted run in the POC too, once at a time', async () => {
+it('offers the undo of an interrupted run, once at a time', async () => {
   let job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
   const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
   let answer;
@@ -465,7 +465,7 @@ it('asks again only for the passwords of the nodes it lost before undoing, and k
   const { Provider } = await import('react-redux');
   const { configureStore } = await import('@reduxjs/toolkit');
   const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
-  await act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery /></Provider>));
+  await act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} /></Provider>));
   await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Undo').click());
   const dialog = document.querySelector('[data-testid="ha-relog-modal"]');
   expect(dialog.textContent).toContain('haxs1 OS password');
@@ -499,7 +499,7 @@ it('shows a failed node login on undo per node and asks those passwords again', 
   const { configureStore } = await import('@reduxjs/toolkit');
   const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
   const W = CM.haAddSlave;
-  await act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} causes={W.sshCauses} sshLabels={W.sshLabels} recovery /></Provider>));
+  await act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} causes={W.sshCauses} sshLabels={W.sshLabels} /></Provider>));
   await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Undo').click());
   expect(container.querySelector('[data-testid="ha-undo-login-failed-hasl1"]').textContent)
     .toBe('hasl1 · Cause: Wrong user or passwordTo do: Check the passwordDetail: hasl1: Permission denied');
@@ -941,6 +941,25 @@ it('takes a cancel during the undo, after asking again, and can be kept undoing'
   await act(async () => q('ha-job-cancel-undo-go').click());
   expect(mocks.cancel).toHaveBeenCalledWith('h1', 'u1');
   expect(q('ha-job-cancel-undo-ask')).toBeNull();
+
+  // An ask left open goes with the undo it was asked on: the next undo starts without it.
+  await act(async () => q('ha-job-cancel').click());
+  expect(q('ha-job-cancel-undo-ask')).not.toBeNull();
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, job_status: 'rolled_back', phase: 'done' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-cancel-undo-ask')).toBeNull();
+  expect(q('ha-job-cancel').disabled).toBe(false);
+});
+
+it('drops the ask to stop watching once the job\'s state is read again', async () => {
+  const failing = { uuid: 'u1', job_status: 'running', phase: 'run', steps: [], log: '', pollFailures: 5, pollError: 'no answer' };
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={failing} setJob={() => {}} L={CM.haSlavePoc} />));
+  await act(async () => q('ha-job-stop').click());
+  expect(q('ha-job-stop-confirm')).not.toBeNull();
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...failing, pollFailures: 0, pollError: null }} setJob={() => {}} L={CM.haSlavePoc} />));
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={failing} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-stop-confirm')).toBeNull();
 });
 
 it('cancels a run (not an undo) at once, as before, and not again until the cancel is answered', async () => {
@@ -997,7 +1016,7 @@ it('drops what CMS said of the failed undo once the undo runs again and when its
   let job = failedUndo;
   const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
   const nodes = { newNodes: [], existingNodes: [] };
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
   await act(async () => container.querySelector('[data-testid="ha-job-undo"]').click());
   expect(job).toMatchObject({ uuid: 'u1', action: 'rollback', job_status: 'running', phase: 'rollback', log: 'L1\n', offset: 3, requestError: null, steps: failedUndo.steps });
   // Until the undo's first answer, its nodes, databases and plan stay shown.
@@ -1007,7 +1026,7 @@ it('drops what CMS said of the failed undo once the undo runs again and when its
   // CMS no longer has the job: its answer takes the place of the failed undo too.
   mocks.rollback.mockReset().mockResolvedValue({ uuid: 'u1', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job' });
   job = failedUndo;
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
   await act(async () => container.querySelector('[data-testid="ha-job-undo"]').click());
   expect(job).toMatchObject({ uuid: 'u1', job_status: 'gone', error: 'no_such_job', log: 'L1\n', requestError: null });
   for (const k of ['failure', 'rollback_failed_node', 'rollback_not_started']) expect(job).not.toHaveProperty(k);
@@ -1020,7 +1039,7 @@ it('takes a late undo\'s state in place of the failed one', async () => {
     mocks.status.mockReset().mockResolvedValue({ uuid: 'u1', action: 'rollback', job_status: 'running', phase: 'rollback', steps: [] });
     let job = { uuid: 'u1', job_status: 'rollback_failed', phase: 'done', failure: { step: 'S12' }, rollback_failed_node: 'ns1', unrestored: [{ node: 'ns1', kind: 'config', path: '/c/x' }], steps: [], log: '' };
     const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
-    await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} recovery />));
+    await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} />));
     await act(async () => container.querySelector('[data-testid="ha-job-undo"]').click());
     await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
     expect(job).toMatchObject({ job_status: 'running', phase: 'rollback', action: 'rollback' });
