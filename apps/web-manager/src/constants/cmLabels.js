@@ -1220,14 +1220,11 @@ export const CM = {
   fiveMinAvg: '5 min Avg',
   resume: 'Resume',
   haClusterStatus: 'HA Cluster Status',
-  // POC (HA copy and apply state); not final wording.
+  // HA copy and apply state (host dashboard).
   haApplyInfo: {
     sectionTitle: 'HA replication',
     applyTitle: 'Apply (applyinfo)',
     copyTitle: 'Copy (copyinfo)',
-    colApplying: 'Pair · applylogdb',
-    colAppliedPos: 'Last committed apply (LSA)',
-    colCopying: 'copylogdb',
     colCopyPos: 'Copied eof page / peer append page',
     seconds: (n) => `${n} s`,
     withReplicas: 'Replica peers too (state only)',
@@ -1246,10 +1243,10 @@ export const CM = {
     colApplied: 'Applied (I/U/D/commit/fail)',
     colCopyDelay: 'Copy delay',
     colApplyDelay: 'Apply delay',
-    colPeerState: 'Peer server',
     replica: 'replica',
     applies: 'applying',
     reference: 'for reference',
+    appliesUnknown: 'unknown',
     counts: (i, u, d, c, f) => `${i ?? '-'}/${u ?? '-'}/${d ?? '-'}/${c ?? '-'}/${f ?? '-'}`,
     delay: (pages, sec) => `${pages} pages · ${sec}`,
     notYet: 'after the next read',

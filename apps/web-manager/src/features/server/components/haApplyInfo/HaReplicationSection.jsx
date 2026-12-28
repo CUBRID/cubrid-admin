@@ -1,4 +1,4 @@
-import React, { Fragment, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useSelector, shallowEqual } from 'react-redux';
 import { monitoringApi } from '../../monitoringApi';
 import { dbKey } from '../../../database/dbKey';
@@ -8,17 +8,20 @@ import { useCM } from '../../../../constants/useCM';
 import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 import { delayLevel, estimateDelays, lsaPage, pairKey, sectionRows } from './applyInfoCalc';
 
-// POC (HA applyinfo): a section of the host dashboard with the HA copy and
-// apply state of this host's HA databases against each peer node (cubrid
-// applyinfo -v, through CMS gethaapplyinfo all), in two tables: apply
-// (applyinfo) and copy (copyinfo). Only the databases logged in to are asked
-// for; the others show "log in first". It reads at the dashboard's interval,
-// only while the dashboard is in view, the next request after the last one ends.
+// A section of the host dashboard with the HA copy and apply state of this
+// host's HA databases against each peer node (cubrid applyinfo -v, through CMS
+// gethaapplyinfo all), as two tabs: apply (applyinfo) and copy (copyinfo).
+// Only the databases logged in to are asked for; the others show "log in
+// first". It reads at the dashboard's interval, only while the dashboard is in
+// view, the next request after the last one ends. Its height stays bounded:
+// one table at a time with its rows in a box of their own, and one pair's
+// details at a time below it.
 
 const NONE = [];
 const LEVEL_STYLE = { ok: '', warn: 'text-amber-600 font-medium', bad: 'text-rose-600 font-bold' };
 const RESULT_STYLE = { ok: 'text-emerald-600', partial: 'text-amber-600', failed: 'text-rose-600', timeout: 'text-rose-600', not_run: 'text-slate-500' };
-const cell = 'py-1 pr-4 align-top whitespace-nowrap';
+const cell = 'py-1.5 pr-3 align-top';
+const sub = 'block text-12 text-slate-500';
 const APPLY_SECTIONS = ['applied', 'replica', 'apply_delay'];
 const COPY_SECTIONS = ['copied_active', 'copied_archive', 'active', 'copy_delay'];
 
@@ -38,7 +41,9 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
   const [answer, setAnswer] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [open, setOpen] = useState({});
+  const [tab, setTab] = useState('apply');
+  // The pair whose details show below the table, per tab.
+  const [open, setOpen] = useState({ apply: null, copy: null });
   // The answer before this one, for the estimated delays (two answers apart).
   const prevRef = useRef(null);
   const [estimates, setEstimates] = useState({});
@@ -98,76 +103,101 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
 
   const hostInfo = answer?.host ?? {};
   const byDb = Object.fromEntries((answer?.databases ?? []).map((d) => [d.dbname, d]));
-  const toggle = (key) => setOpen((prev) => ({ ...prev, [key]: !prev[key] }));
+  const toggle = (key) => setOpen((prev) => ({ ...prev, [tab]: prev[tab] === key ? null : key }));
+  const columns = 5;
 
-  // The rows of one table: per database, its peers; a database not logged in to is one "log in first" row.
-  const rows = (kind, columns, renderPair) => haDbNames.map((dbname) => {
-    if (notLogged.includes(dbname)) {
+  // One database that has no pair to show: "log in first", not read by CMS, no peer, or not read yet.
+  const dbRow = (dbname, text, tone) => (
+    <tr key={dbname} className="border-t border-slate-200 dark:border-white/10" data-testid={`ha-repl-${tab}-db-${dbname}`}>
+      <td className={`${cell} font-mono font-bold`}>{dbname}</td>
+      <td className={`${cell} ${tone}`} colSpan={columns}>{text}</td>
+    </tr>
+  );
+
+  const pairCells = (peer, key) => {
+    const est = estimates[key] ?? { applySec: null, copySec: null };
+    if (tab === 'apply') {
+      const a = peer.applied;
       return (
-        <tr key={dbname} className="border-t border-slate-200 dark:border-white/10" data-testid={`ha-repl-${kind}-db-${dbname}`}>
-          <td className={`${cell} font-mono font-bold`}>{dbname}</td>
-          <td className={`${cell} text-amber-700 dark:text-amber-300`} colSpan={columns}>{W.loginFirst}</td>
-        </tr>
+        <>
+          <td className={`${cell} font-mono whitespace-nowrap`}>{a ? W.counts(a.insert_count, a.update_count, a.delete_count, a.commit_count, a.fail_count) : '-'}</td>
+          <td className={`${cell} ${LEVEL_STYLE[delayLevel(peer.apply_delay, est.applySec)]}`} data-testid={`ha-repl-apply-delay-${key}`}>
+            {W.delay(peer.apply_delay?.delayed_log_page_count ?? '-', secText(est.applySec, W))}
+          </td>
+        </>
       );
     }
+    return (
+      <>
+        <td className={cell}>
+          <span className="font-mono whitespace-nowrap">{`${lsaPage(peer.copied_active?.eof_lsa) ?? '-'} / ${lsaPage(peer.active?.append_lsa) ?? '-'}`}</span>
+          <span className={sub}>{peer.active?.ha_server_state ?? '-'}{peer.copied_active?.ha_file_status ? ` · ${peer.copied_active.ha_file_status}` : ''}</span>
+        </td>
+        <td className={`${cell} ${LEVEL_STYLE[delayLevel(peer.copy_delay, est.copySec)]}`} data-testid={`ha-repl-copy-delay-${key}`}>
+          {W.delay(peer.copy_delay?.delayed_log_page_count ?? '-', secText(est.copySec, W))}
+        </td>
+      </>
+    );
+  };
+
+  // What the peer's process does: applylogdb on the apply tab (applies: null when CMS could not tell, the
+  // heartbeat list not read or the node's state not in it), copylogdb on the copy tab.
+  const processLine = (peer) => {
+    if (tab === 'copy') return `copylogdb ${peer.copylogdb?.state ?? '-'}`;
+    const role = peer.applies === true ? W.applies : peer.applies === false ? W.reference : W.appliesUnknown;
+    return (
+      <>
+        <span className={peer.applies === true ? 'text-emerald-600' : ''}>{role}</span>
+        {` · applylogdb ${peer.applylogdb?.state ?? '-'}`}
+      </>
+    );
+  };
+
+  const rows = haDbNames.flatMap((dbname) => {
+    if (notLogged.includes(dbname)) return [dbRow(dbname, W.loginFirst, 'text-amber-700 dark:text-amber-300')];
     const db = byDb[dbname];
     // Not read by CMS: not an HA database of this host (any longer), with CMS's reason otherwise.
     if (db?.skipped) {
-      return (
-        <tr key={dbname} className="border-t border-slate-200 dark:border-white/10" data-testid={`ha-repl-${kind}-db-${dbname}`}>
-          <td className={`${cell} font-mono font-bold`}>{dbname}</td>
-          <td className={`${cell} text-amber-700 dark:text-amber-300`} colSpan={columns}>
-            {db.skipped.reason === 'not_ha_db' ? W.notHaDb : W.notRead(db.skipped.message || db.skipped.reason || '-')}
-          </td>
-        </tr>
-      );
+      return [dbRow(dbname, db.skipped.reason === 'not_ha_db' ? W.notHaDb : W.notRead(db.skipped.message || db.skipped.reason || '-'), 'text-amber-700 dark:text-amber-300')];
     }
     const peers = db?.peers ?? [];
-    if (peers.length === 0) {
-      return (
-        <tr key={dbname} className="border-t border-slate-200 dark:border-white/10" data-testid={`ha-repl-${kind}-db-${dbname}`}>
-          <td className={`${cell} font-mono font-bold`}>{dbname}</td>
-          <td className={`${cell} text-slate-500`} colSpan={columns}>{answer ? W.noPeers : W.reading}</td>
-        </tr>
-      );
-    }
+    if (peers.length === 0) return [dbRow(dbname, answer ? W.noPeers : W.reading, 'text-slate-500')];
     return peers.map((peer, i) => {
       const key = pairKey(dbname, peer.node);
-      const openKey = `${kind}|${key}`;
+      const isOpen = open[tab] === key;
       return (
-        <Fragment key={openKey}>
-          <tr className={i === 0 ? 'border-t border-slate-200 dark:border-white/10' : ''} data-testid={`ha-repl-${kind}-${key}`}>
-            <td className={`${cell} font-mono font-bold`}>{i === 0 ? `${dbname}${db?.server_state ? ` (${db.server_state})` : ''}` : ''}</td>
-            <td className={cell}>
-              <span className="font-mono">{peer.node}</span>
-              <span className="text-slate-500"> {peer.node_state}{peer.kind === 'replica' ? ` · ${W.replica}` : ''}</span>
-            </td>
-            {renderPair(peer, key)}
-            <td className={`${cell} ${RESULT_STYLE[peer.result] ?? ''}`} data-testid={`ha-repl-${kind}-result-${key}`}>
-              {peer.result}{peer.errors?.length ? ` (${peer.errors.length})` : ''}
-              {/* the first error's cause at once; the rest when the row is opened */}
-              {peer.errors?.length ? <span className="block text-12">{W.errorCodes[peer.errors[0].code] ?? peer.errors[0].code}</span> : null}
-            </td>
-            <td className={cell}>
-              <Button size="sm" variant="ghost" onClick={() => toggle(openKey)}>{open[openKey] ? W.hide : W.details}</Button>
-            </td>
-          </tr>
-          {open[openKey] && (
-            <tr data-testid={`ha-repl-${kind}-detail-${key}`}>
-              <td />
-              <td colSpan={columns} className="pb-3">
-                <PairDetail peer={peer} W={W} sections={kind === 'apply' ? APPLY_SECTIONS : COPY_SECTIONS} />
-              </td>
-            </tr>
-          )}
-        </Fragment>
+        <tr key={key} className={`${i === 0 ? 'border-t border-slate-200 dark:border-white/10' : ''} ${isOpen ? 'bg-amber-500/5' : ''}`} data-testid={`ha-repl-${tab}-${key}`}>
+          <td className={`${cell} font-mono font-bold`}>
+            {i === 0 ? <>{dbname}{db?.server_state ? <span className={`${sub} font-sans font-normal`}>{db.server_state}</span> : null}</> : null}
+          </td>
+          <td className={cell}>
+            <span className="font-mono">{peer.node}</span>
+            <span className="text-slate-500"> {peer.node_state ?? ''}{peer.kind === 'replica' ? ` · ${W.replica}` : ''}</span>
+            <span className={sub}>{processLine(peer)}</span>
+          </td>
+          {pairCells(peer, key)}
+          <td className={`${cell} ${RESULT_STYLE[peer.result] ?? ''}`} data-testid={`ha-repl-${tab}-result-${key}`}>
+            {peer.result}{peer.errors?.length ? ` (${peer.errors.length})` : ''}
+            {/* the first error's cause at once; all of them in the details */}
+            {peer.errors?.length ? <span className="block text-12">{W.errorCodes[peer.errors[0].code] ?? peer.errors[0].code}</span> : null}
+          </td>
+          <td className={`${cell} text-right`}>
+            <Button size="sm" variant="ghost" onClick={() => toggle(key)} data-testid={`ha-repl-${tab}-toggle-${key}`}>{isOpen ? W.hide : W.details}</Button>
+          </td>
+        </tr>
       );
     });
   });
 
+  // The open pair of this tab, when it is still in the answer.
+  const openKey = open[tab];
+  const openDb = openKey ? openKey.split('|')[0] : null;
+  const openPeer = openKey ? (byDb[openDb]?.peers ?? []).find((p) => pairKey(openDb, p.node) === openKey) : null;
+  const th = `${cell} sticky top-0 z-10 bg-white dark:bg-background-dark font-medium`;
+
   return (
-    <section className="flex flex-col gap-3 p-3 rounded-xl border border-slate-200 dark:border-white/10 text-13" data-testid="ha-replication">
-      <div className="flex items-center gap-4 flex-wrap">
+    <section className="flex flex-col gap-2 p-3 rounded-xl border border-slate-200 dark:border-white/10 text-13" data-testid="ha-replication">
+      <div className="flex items-center gap-x-4 gap-y-1 flex-wrap">
         <span className="font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider">{W.sectionTitle}</span>
         {answer && (
           <span className="text-slate-500" data-testid="ha-repl-host">
@@ -175,78 +205,54 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
             {' · '}{W.collectedAt(answer.collected_at ? new Date(Number(answer.collected_at) * 1000).toLocaleTimeString() : '-', answer.elapsed_ms ?? '-')}
           </span>
         )}
-        {loading && <span className="text-slate-500">{W.reading}</span>}
-        <span className="ml-auto"><Checkbox label={W.withReplicas} checked={withReplicas} onChange={(e) => setWithReplicas(e.target.checked)} /></span>
+        {loading && <span className="text-slate-500" data-testid="ha-repl-reading">{W.reading}</span>}
       </div>
-      {hostInfo.current_node_state === 'master' && <span className="text-slate-500">{W.masterNote}</span>}
-      {error && <span className="text-rose-600">{error}</span>}
+      {hostInfo.current_node_state === 'master' && <span className="text-slate-500" data-testid="ha-repl-master-note">{W.masterNote}</span>}
+      {error && <span className="text-rose-600" data-testid="ha-repl-error">{error}</span>}
 
-      <span className="font-medium">{W.applyTitle}</span>
-      <table className="border-collapse" data-testid="ha-repl-apply">
-        <thead>
-          <tr className="text-left text-slate-500">
-            <th className={cell}>{W.colDb}</th>
-            <th className={cell}>{W.colPeer}</th>
-            <th className={cell}>{W.colApplying}</th>
-            <th className={cell}>{W.colApplied}</th>
-            <th className={cell}>{W.colApplyDelay}</th>
-            <th className={cell}>{W.colAppliedPos}</th>
-            <th className={cell}>{W.colResult}</th>
-            <th className={cell} />
-          </tr>
-        </thead>
-        <tbody>
-          {rows('apply', 6, (peer, key) => {
-            const a = peer.applied;
-            const est = estimates[key] ?? { applySec: null };
-            return (
-              <>
-                <td className={cell}>
-                  {peer.applies ? <span className="text-emerald-600">{W.applies}</span> : <span className="text-slate-400">{W.reference}</span>}
-                  <span className="text-slate-500"> · {peer.applylogdb?.state ?? '-'}</span>
-                </td>
-                <td className={`${cell} font-mono`}>{a ? W.counts(a.insert_count, a.update_count, a.delete_count, a.commit_count, a.fail_count) : '-'}</td>
-                <td className={`${cell} ${LEVEL_STYLE[delayLevel(peer.apply_delay, est.applySec)]}`} data-testid={`ha-repl-apply-delay-${key}`}>
-                  {W.delay(peer.apply_delay?.delayed_log_page_count ?? '-', secText(est.applySec, W))}
-                </td>
-                <td className={`${cell} font-mono`}>{a?.last_committed_lsa ?? '-'}</td>
-              </>
-            );
-          })}
-        </tbody>
-      </table>
+      <div className="flex items-end gap-1 border-b border-slate-100 dark:border-white/[0.06]" role="tablist">
+        {[['apply', W.applyTitle], ['copy', W.copyTitle]].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            data-testid={`ha-repl-tab-${id}`}
+            onClick={() => setTab(id)}
+            className={`px-3 py-1.5 font-semibold border-b-2 -mb-px transition-colors ${tab === id
+              ? 'border-amber-500 text-slate-900 dark:text-amber-500'
+              : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'}`}
+          >
+            {label}
+          </button>
+        ))}
+        <span className="ml-auto pb-1" data-testid="ha-repl-replicas">
+          <Checkbox label={W.withReplicas} checked={withReplicas} onChange={(e) => setWithReplicas(e.target.checked)} />
+        </span>
+      </div>
 
-      <span className="font-medium">{W.copyTitle}</span>
-      <table className="border-collapse" data-testid="ha-repl-copy">
-        <thead>
-          <tr className="text-left text-slate-500">
-            <th className={cell}>{W.colDb}</th>
-            <th className={cell}>{W.colPeer}</th>
-            <th className={cell}>{W.colCopying}</th>
-            <th className={cell}>{W.colCopyDelay}</th>
-            <th className={cell}>{W.colCopyPos}</th>
-            <th className={cell}>{W.colPeerState}</th>
-            <th className={cell}>{W.colResult}</th>
-            <th className={cell} />
-          </tr>
-        </thead>
-        <tbody>
-          {rows('copy', 6, (peer, key) => {
-            const est = estimates[key] ?? { copySec: null };
-            return (
-              <>
-                <td className={cell}>{peer.copylogdb ? `${peer.copylogdb.state ?? '-'}${peer.copylogdb.mode ? ` · ${peer.copylogdb.mode}` : ''}` : '-'}</td>
-                <td className={`${cell} ${LEVEL_STYLE[delayLevel(peer.copy_delay, est.copySec)]}`} data-testid={`ha-repl-copy-delay-${key}`}>
-                  {W.delay(peer.copy_delay?.delayed_log_page_count ?? '-', secText(est.copySec, W))}
-                </td>
-                <td className={`${cell} font-mono`}>{`${lsaPage(peer.copied_active?.eof_lsa) ?? '-'} / ${lsaPage(peer.active?.append_lsa) ?? '-'}`}</td>
-                <td className={cell}>{peer.active?.ha_server_state ?? '-'}{peer.copied_active?.ha_file_status ? ` · ${peer.copied_active.ha_file_status}` : ''}</td>
-              </>
-            );
-          })}
-        </tbody>
-      </table>
-      <span className="text-slate-500">{W.legend}</span>
+      <div className="max-h-64 overflow-auto" data-testid="ha-repl-rows">
+        <table className="w-full border-collapse" data-testid={`ha-repl-${tab}`}>
+          <thead>
+            <tr className="text-left text-slate-500">
+              <th className={th}>{W.colDb}</th>
+              <th className={th}>{W.colPeer}</th>
+              <th className={th}>{tab === 'apply' ? W.colApplied : W.colCopyPos}</th>
+              <th className={th}>{tab === 'apply' ? W.colApplyDelay : W.colCopyDelay}</th>
+              <th className={th}>{W.colResult}</th>
+              <th className={th} />
+            </tr>
+          </thead>
+          <tbody>{rows}</tbody>
+        </table>
+      </div>
+
+      {openPeer && (
+        <div data-testid={`ha-repl-${tab}-detail-${openKey}`}>
+          <PairDetail key={openKey} title={`${openDb} · ${openPeer.node}`} peer={openPeer} W={W} sections={tab === 'apply' ? APPLY_SECTIONS : COPY_SECTIONS} />
+        </div>
+      )}
+      <span className="text-12 text-slate-500" data-testid="ha-repl-legend">{W.legend}</span>
     </section>
   );
 }
@@ -262,13 +268,16 @@ const SECTION_TITLE = (W) => ({
 });
 
 /** A pair's -v values of the given sections, its errors, and the raw output on request. */
-function PairDetail({ peer, W, sections }) {
+function PairDetail({ title, peer, W, sections }) {
   const [raw, setRaw] = useState(false);
   const titles = SECTION_TITLE(W);
   const shown = sections.filter((id) => peer[id]);
   return (
-    <div className="flex flex-col gap-2 p-3 rounded bg-slate-50 dark:bg-white/5">
-      <span className="font-mono text-slate-500">{peer.copy_log_path}{peer.elapsed_ms !== undefined ? ` · ${peer.elapsed_ms} ms` : ''}</span>
+    <div className="flex flex-col gap-2 p-3 rounded bg-slate-50 dark:bg-white/5 max-h-56 overflow-auto">
+      <span className="text-slate-500">
+        <span className="font-mono font-bold text-slate-700 dark:text-slate-200">{title}</span>
+        <span className="font-mono">{peer.copy_log_path ? ` · ${peer.copy_log_path}` : ''}{peer.elapsed_ms !== undefined ? ` · ${peer.elapsed_ms} ms` : ''}</span>
+      </span>
       {(peer.errors ?? []).map((e, i) => (
         <span key={i} className="text-rose-600">{e.section} · {W.errorCodes[e.code] ?? e.code}: <span className="font-mono">{e.message}</span></span>
       ))}
@@ -290,10 +299,10 @@ function PairDetail({ peer, W, sections }) {
         <span className="text-amber-700">{W.unparsed}: <span className="font-mono">{peer.unparsed.join(' | ')}</span></span>
       )}
       <div>
-        <Button size="sm" variant="ghost" onClick={() => setRaw((v) => !v)}>{raw ? W.rawHide : W.rawShow}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setRaw((v) => !v)} data-testid="ha-repl-raw-toggle">{raw ? W.rawHide : W.rawShow}</Button>
       </div>
       {raw && (
-        <pre className="font-mono text-12 bg-slate-900 text-slate-100 p-3 rounded max-h-80 overflow-auto whitespace-pre-wrap" data-testid="ha-repl-raw">
+        <pre className="font-mono text-12 bg-slate-900 text-slate-100 p-3 rounded max-h-40 overflow-auto whitespace-pre-wrap" data-testid="ha-repl-raw">
           {peer.raw_stdout}{peer.raw_stderr ? `\n--- stderr ---\n${peer.raw_stderr}` : ''}
         </pre>
       )}

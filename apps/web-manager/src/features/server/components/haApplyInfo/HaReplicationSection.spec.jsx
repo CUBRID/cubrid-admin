@@ -40,6 +40,7 @@ const render = ({ isTabActive = true, loggedIn = ['h1:hadb'], haDbs = ['hadb', '
   root.render(<Provider store={store}><HaReplicationSection hostUid="h1" isTabActive={isTabActive} intervalSec={intervalSec} /></Provider>);
 });
 const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+const click = (id) => act(async () => q(id).click());
 const answer = (t, copied, behind) => ({
   collected_at: String(t), elapsed_ms: 900,
   host: { current_node: 'haslave', current_node_state: 'slave', heartbeat: 'running' },
@@ -48,7 +49,7 @@ const answer = (t, copied, behind) => ({
     peers: [{
       node: 'hamaster', node_state: 'master', kind: 'node', applies: true, result: 'ok', errors: [],
       copy_log_path: '/d/hadb_hamaster',
-      copylogdb: { state: 'registered', mode: 'sync' }, applylogdb: { state: 'registered' },
+      copylogdb: { state: 'registered', pid: 31 }, applylogdb: { state: 'registered', pid: 32 },
       applied: { insert_count: '10', update_count: '2', delete_count: '0', commit_count: '12', fail_count: '0', last_committed_lsa: '95|0' },
       copied_active: { eof_lsa: `${copied}|0`, ha_file_status: 'SYNCHRONIZED' },
       active: { append_lsa: `${copied + 5}|0`, ha_server_state: 'active' },
@@ -60,15 +61,18 @@ const answer = (t, copied, behind) => ({
   not_logged_in: ['hadb2'],
 });
 
-it('shows an apply table and a copy table for the databases logged in to, and works out the delay on the next read', async () => {
+it('shows an apply tab and a copy tab for the databases logged in to, and works out the delay on the next read', async () => {
   mocks.all.mockResolvedValueOnce(answer(100, 100, 20)).mockResolvedValueOnce(answer(110, 120, 20));
   await render();
   expect(mocks.all).toHaveBeenCalledWith('h1', { dbNames: ['hadb'], includeReplicaPeers: false }, { signal: expect.any(AbortSignal) });
   expect(q('ha-repl-apply-db-hadb2').textContent).toContain('Log in first');
-  expect(q('ha-repl-copy-db-hadb2').textContent).toContain('Log in first');
   expect(q('ha-repl-apply-hadb|hamaster').textContent).toContain('10/2/0/12/0');
-  expect(q('ha-repl-apply-hadb|hamaster').textContent).toContain('95|0');
-  expect(q('ha-repl-copy-hadb|hamaster').textContent).toContain('registered · sync');
+  expect(q('ha-repl-apply-hadb|hamaster').textContent).toContain('applying · applylogdb registered');
+  expect(q('ha-repl-copy')).toBeNull();
+  await click('ha-repl-tab-copy');
+  expect(q('ha-repl-apply')).toBeNull();
+  expect(q('ha-repl-copy-db-hadb2').textContent).toContain('Log in first');
+  expect(q('ha-repl-copy-hadb|hamaster').textContent).toContain('copylogdb registered');
   expect(q('ha-repl-copy-hadb|hamaster').textContent).toContain('active · SYNCHRONIZED');
   expect(q('ha-repl-copy-delay-hadb|hamaster').textContent).toBe('20 pages · after the next read');
   await act(async () => { await vi.advanceTimersByTimeAsync(10_100); });
@@ -79,12 +83,47 @@ it('shows an apply table and a copy table for the databases logged in to, and wo
 it('opens a pair for its -v values and raw output', async () => {
   mocks.all.mockResolvedValue(answer(100, 100, 0));
   await render();
-  await act(async () => [...q('ha-repl-copy-hadb|hamaster').querySelectorAll('button')].find((b) => b.textContent === 'Details').click());
+  await click('ha-repl-tab-copy');
+  await click('ha-repl-copy-toggle-hadb|hamaster');
   const detail = q('ha-repl-copy-detail-hadb|hamaster');
   expect(detail.textContent).toContain('Copied Active Info');
   expect(detail.textContent).not.toContain('Applied Info');
-  await act(async () => [...detail.querySelectorAll('button')].find((b) => b.textContent === 'Raw output').click());
+  expect(q('ha-repl-copy-toggle-hadb|hamaster').textContent).toBe('Hide');
+  await click('ha-repl-raw-toggle');
   expect(q('ha-repl-raw').textContent).toContain('Applied Info. ...');
+  // The apply tab keeps its own open pair (none); back on copy the pair is still open.
+  await click('ha-repl-tab-apply');
+  expect(q('ha-repl-apply-detail-hadb|hamaster')).toBeNull();
+  await click('ha-repl-apply-toggle-hadb|hamaster');
+  expect(q('ha-repl-apply-detail-hadb|hamaster').textContent).toContain('95|0');
+  await click('ha-repl-tab-copy');
+  expect(q('ha-repl-copy-detail-hadb|hamaster')).not.toBeNull();
+  await click('ha-repl-copy-toggle-hadb|hamaster');
+  expect(q('ha-repl-copy-detail-hadb|hamaster')).toBeNull();
+});
+
+it('shows one pair\'s details at a time', async () => {
+  const a = answer(100, 100, 0);
+  a.databases[0].peers.push({ ...a.databases[0].peers[0], node: 'harep' });
+  mocks.all.mockResolvedValue(a);
+  await render();
+  await click('ha-repl-apply-toggle-hadb|hamaster');
+  await click('ha-repl-apply-toggle-hadb|harep');
+  expect(q('ha-repl-apply-detail-hadb|hamaster')).toBeNull();
+  expect(q('ha-repl-apply-detail-hadb|harep').textContent).toContain('hadb · harep');
+});
+
+it('says applying is unknown, not "for reference", when CMS could not tell (applies null, no process)', async () => {
+  const a = answer(100, 100, 0);
+  Object.assign(a.databases[0].peers[0], { applies: null, node_state: null, applylogdb: null, copylogdb: null });
+  a.databases[0].peers.push({ ...a.databases[0].peers[0], node: 'harep', applies: false, node_state: 'slave' });
+  mocks.all.mockResolvedValue(a);
+  await render();
+  expect(q('ha-repl-apply-hadb|hamaster').textContent).toContain('unknown · applylogdb -');
+  expect(q('ha-repl-apply-hadb|hamaster').textContent).not.toContain('for reference');
+  expect(q('ha-repl-apply-hadb|harep').textContent).toContain('for reference');
+  await click('ha-repl-tab-copy');
+  expect(q('ha-repl-copy-hadb|hamaster').textContent).toContain('copylogdb -');
 });
 
 it('reads nothing while the dashboard is not in view or no database is logged in to, and hides on a host with no HA database', async () => {
@@ -103,6 +142,8 @@ it('names the first error at once in the result', async () => {
   a.databases[0].peers[0].errors = [{ section: 'active', code: 'peer_server_down', message: 'Failed to connect' }];
   mocks.all.mockResolvedValue(a);
   await render();
+  expect(q('ha-repl-apply-result-hadb|hamaster').textContent).toBe("partial (1)Cannot reach the peer's database server");
+  await click('ha-repl-tab-copy');
   expect(q('ha-repl-copy-result-hadb|hamaster').textContent).toBe("partial (1)Cannot reach the peer's database server");
 });
 
@@ -117,8 +158,9 @@ it('says a database CMS did not read is not an HA database of this host, and giv
   });
   await render({ loggedIn: ['h1:hadb', 'h1:hadb2'] });
   expect(q('ha-repl-apply-db-hadb').textContent).toBe('hadbNot an HA database of this host: not read');
-  expect(q('ha-repl-copy-db-hadb').textContent).toBe('hadbNot an HA database of this host: not read');
   expect(q('ha-repl-apply-db-hadb2').textContent).toBe('hadb2Not read: some reason');
+  await click('ha-repl-tab-copy');
+  expect(q('ha-repl-copy-db-hadb').textContent).toBe('hadbNot an HA database of this host: not read');
 });
 
 it('ends the reading still waiting when the databases change, and does not show its late answer over the new one', async () => {
@@ -129,6 +171,7 @@ it('ends the reading still waiting when the databases change, and does not show 
     .mockImplementationOnce((_h, _ask, { signal }) => { firstSignal = signal; return new Promise((resolve) => { lateAnswer = resolve; }); })
     .mockResolvedValueOnce(answer(200, 300, 7));
   await render();
+  await click('ha-repl-tab-copy');
   expect(firstSignal.aborted).toBe(false);
   await render({ loggedIn: ['h1:hadb', 'h1:hadb2'] });
   expect(firstSignal.aborted).toBe(true);

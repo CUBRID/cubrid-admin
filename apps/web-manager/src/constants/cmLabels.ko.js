@@ -1291,14 +1291,11 @@ export const CM_KO = {
   fiveMinAvg: '5분 평균',
   resume: '재개',
   haClusterStatus: 'HA 클러스터 상태',
-  // POC(HA 복사·적용 정보), 최종 문구 아님.
+  // HA 복사·적용 정보(호스트 대시보드).
   haApplyInfo: {
     sectionTitle: 'HA 복제 상태',
     applyTitle: '적용 정보(applyinfo)',
     copyTitle: '복사 정보(copyinfo)',
-    colApplying: '적용 쌍 · applylogdb',
-    colAppliedPos: '마지막 커밋 적용 위치(LSA)',
-    colCopying: 'copylogdb',
     colCopyPos: '복사한 끝 쪽 / 상대 append 쪽',
     seconds: (n) => `${n}초`,
     withReplicas: 'Replica 상대도 보기(상태만)',
@@ -1317,10 +1314,10 @@ export const CM_KO = {
     colApplied: '적용 수(I/U/D/커밋/실패)',
     colCopyDelay: '복사 지연',
     colApplyDelay: '적용 지연',
-    colPeerState: '상대 서버',
     replica: 'Replica',
     applies: '적용 중',
     reference: '참고 값',
+    appliesUnknown: '알 수 없음',
     counts: (i, u, d, c, f) => `${i ?? '-'}/${u ?? '-'}/${d ?? '-'}/${c ?? '-'}/${f ?? '-'}`,
     delay: (pages, sec) => `${pages}쪽 · ${sec}`,
     notYet: '다음 조회 뒤 계산',
@@ -1338,7 +1335,7 @@ export const CM_KO = {
     legend: '지연 초는 두 번의 조회 사이에 진행한 로그 쪽으로 계산함. 노란색은 5초·10쪽 이상, 빨간색은 60초·1000쪽 이상 또는 멈춤.',
     errorCodes: {
       local_server_down: '이 호스트의 DB 서버에 접속 못 함',
-      not_ha_server: 'DB 서버가 HA로 떠 있지 않음',
+      not_ha_server: 'DB 서버가 HA 모드로 실행 중이 아님',
       no_apply_record: '적용 기록 없음',
       copied_log_missing: '복사 로그 없음',
       copied_log_reinit: '복사 로그를 다시 만드는 중',
