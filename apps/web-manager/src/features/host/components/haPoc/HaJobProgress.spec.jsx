@@ -1151,8 +1151,21 @@ it('shows the databases booting while the run waits, and after it what a cancell
   expect(q('ha-job-left-starting').textContent).toContain('ns1: cub_server 456 hadb');
   expect(q('ha-job-left-starting').textContent).toContain('ns2: could not be checked');
   expect(q('ha-job-run-warnings').textContent).toContain('taken as started');
+  // After an undo, CMS still lists them; the answer does not say whether the undo ended them.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...ended, action: 'rollback', job_status: 'rolled_back' }} setJob={() => {}} L={CM.haSlavePoc} view="result" />));
+  expect(q('ha-job-left-starting').textContent).toContain('The answer does not say whether the undo ended them');
+  expect(q('ha-job-left-starting').textContent).not.toContain('The next stop of that node ends them.');
   // On the progress too: the warnings (not what was left, an end's note).
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={ended} setJob={() => {}} L={CM.haSlavePoc} view="progress" />));
   expect(q('ha-job-left-starting')).toBeNull();
   expect(q('ha-job-run-warnings').textContent).toContain('taken as started');
+});
+
+it('shows what the run finds on the nodes as it goes on, on its progress as well as on its result', async () => {
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const job = { uuid: 'u1', job_status: 'running', phase: 'run', steps: [], log: '', self_started: 'hasl1:active', nodes_not_seen: 'ns1 does not see hasl1', port_blocked: 'ns1 -> hasl1:59901' };
+  for (const view of ['progress', 'result']) {
+    await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} view={view} />));
+    for (const id of ['ha-job-self-started', 'ha-job-nodes-not-seen', 'ha-job-port-blocked']) expect(q(id)).not.toBeNull();
+  }
 });

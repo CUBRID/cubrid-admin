@@ -148,6 +148,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // it stays on its progress.
   const endKey = runJob && !runLiveUuid && !notWatched ? `${runJob.uuid}|${runJob.action ?? ''}|${runJob.job_status ?? ''}` : null;
   const [progressViewOf, setProgressViewOf] = useState(null);
+  // Going on again (an undo): its next end is shown as a result, also when it ends as the last one did.
+  if (runLiveUuid && progressViewOf !== null) setProgressViewOf(null);
   const shownStep = !runJob || step < STEP_PROGRESS ? step
     : !endKey || progressViewOf === endKey ? STEP_PROGRESS : STEP_RESULT;
   const reportedRun = useRef(null);

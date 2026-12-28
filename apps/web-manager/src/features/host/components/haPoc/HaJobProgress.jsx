@@ -419,7 +419,7 @@ export default function HaJobProgress({
       {R && runNotes.leftStarting.length > 0 && !(undoCancelled?.leftStarting.length > 0) && (
         <div className={box} data-testid="ha-job-left-starting">
           <Typography variant="label">{L.leftStartingTitle}</Typography>
-          <span className="text-amber-700 dark:text-amber-300">{L.leftStartingNote}</span>
+          <span className="text-amber-700 dark:text-amber-300">{job.job_status === 'cancelled' ? L.leftStartingNote : L.leftStartingAfterUndo}</span>
           {runNotes.leftStarting.map((x) => (
             <span key={`${x.host}|${x.program}|${x.pid}|${x.db}`} className="font-mono break-all">
               {x.unknown ? L.leftStartingUnknown(x.host) : `${x.host}: ${[x.program, x.pid, x.db].filter(Boolean).join(' ')}`}
@@ -460,8 +460,10 @@ export default function HaJobProgress({
       )}
       {[['ha-job-stalled-unstopped', L.stalledUnstopped, notes.stalledUnstopped], ['ha-job-stalled-stopped', L.stalledStopped, notes.stalledStopped],
         ['ha-job-sa-utilities', L.saUtilitiesTitle, notes.saUtilities],
-        ['ha-job-nodes-not-seen', L.nodesNotSeenTitle, findings.notSeen], ['ha-job-port-blocked', L.portBlockedTitle, findings.blocked], ['ha-job-self-started', L.selfStartedTitle, findings.selfStarted]]
-        .filter(([, , items]) => R && items.length > 0)
+        ['ha-job-nodes-not-seen', L.nodesNotSeenTitle, findings.notSeen, true], ['ha-job-port-blocked', L.portBlockedTitle, findings.blocked, true],
+        ['ha-job-self-started', L.selfStartedTitle, findings.selfStarted, true]]
+        // What the run finds on the nodes as it goes on is on its progress too.
+        .filter(([, , items, asItGoes]) => (R || asItGoes) && items.length > 0)
         .map(([testId, title, items]) => (
           <div key={testId} className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid={testId}>
             <Typography variant="label">{title}</Typography>
@@ -702,7 +704,7 @@ export default function HaJobProgress({
           ))}
         </div>
       )}
-      {R && <ReplicationChecks checks={job.replication_checks} L={L} />}
+      <ReplicationChecks checks={job.replication_checks} L={L} />
       {R && keptPaths.length > 0 && (
         <div className="flex flex-col gap-1 text-13">
           <Typography variant="label">{L.keptDbPaths}</Typography>

@@ -146,5 +146,8 @@ it('reads a run\'s boot progress while it waits, what a cancelled start left run
     { host: 'ns2', program: 'unknown', pid: '', db: '', unknown: true },
   ]);
   expect(jobRunNotes(ended).runWarnings).toEqual(['a: taken as started', 'b: x']);
+  // "; " between warnings: a ";" in a warning's own text stays in it.
+  expect(jobRunNotes({ run_warnings: 'hamaster: its cubrid heartbeat start ended with an error (rc=1;out=x), but its databases are active: taken as started; ns1: y' }).runWarnings)
+    .toEqual(['hamaster: its cubrid heartbeat start ended with an error (rc=1;out=x), but its databases are active: taken as started', 'ns1: y']);
   expect(jobRunNotes({})).toEqual({ boot: null, leftStarting: [], runWarnings: [] });
 });

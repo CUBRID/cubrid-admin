@@ -2058,6 +2058,7 @@ export const CM_KO = {
     bootState: { none: '시작 전', starting: '시작 중', recovering: '복구 중', recovered: '복구 끝', registered: '등록됨', unknown: '이번에는 응답 없음' },
     leftStartingTitle: '취소된 시작이 남긴 프로세스',
     leftStartingNote: '아직 부팅 중일 수 있음. 그 노드를 다음에 중지할 때 함께 끝남',
+    leftStartingAfterUndo: '되돌리기가 이 프로세스를 끝냈는지는 응답에 없음. 노드에서 확인',
     leftStartingUnknown: (host) => `${host}: 확인하지 못함(아직 돌고 있을 수 있음)`,
     runWarningsTitle: '경고와 함께 끝난 것으로 본 항목',
     undoCancelledTitle: '되돌리기를 취소함',

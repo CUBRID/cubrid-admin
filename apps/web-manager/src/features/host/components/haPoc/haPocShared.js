@@ -103,7 +103,8 @@ export const rollbackCancelInfo = (job) => {
  * node: boot_state none|starting|recovering|recovered|registered|unknown (no answer this time), and recovery_percent
  * with recovery_phase (REDO|UNDO) only while the server logs its recovery; null when none. `leftStarting`: what a
  * cancelled start left booting ("<host>:<program>:<pid>[:<db>]", ";" between them; "<host>:unknown" when its end
- * could not be checked), which the next stop of that node ends. `runWarnings`: what the run took as done with a
+ * could not be checked), which the next stop of that node ends; CMS keeps it after an undo too, which does not say
+ * whether it ended them. `runWarnings`: what the run took as done with a
  * warning ("; " between them).
  */
 export const jobRunNotes = (job) => {
@@ -118,7 +119,8 @@ export const jobRunNotes = (job) => {
       const [host, program = '', pid = '', db = ''] = item.split(':');
       return { host, program, pid, db, unknown: program === 'unknown' || !program };
     }),
-    runWarnings: itemList(job?.run_warnings, ';'),
+    // "; " between them (ha_task.sh), as a warning's own text may hold a ";".
+    runWarnings: itemList(job?.run_warnings, '; '),
   };
 };
 /**

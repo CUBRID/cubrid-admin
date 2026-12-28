@@ -1987,6 +1987,7 @@ export const CM = {
     bootState: { none: 'not started yet', starting: 'starting', recovering: 'recovering', recovered: 'recovered', registered: 'registered', unknown: 'no answer this time' },
     leftStartingTitle: 'Left running by a cancelled start',
     leftStartingNote: 'They may still be booting. The next stop of that node ends them.',
+    leftStartingAfterUndo: 'The answer does not say whether the undo ended them: check on the node.',
     leftStartingUnknown: (host) => `${host}: could not be checked (it may still run there)`,
     runWarningsTitle: 'Taken as done, with warnings to check',
     undoCancelledTitle: 'The undo was cancelled',
