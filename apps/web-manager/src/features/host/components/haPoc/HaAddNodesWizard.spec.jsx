@@ -705,6 +705,11 @@ it('shows the job that runs on the host when the start is refused as busy, with 
   await click(button('Get the plan'));
   expect(container.querySelector('[data-testid="ha-busy-owner"]').textContent).toBe('ha_task · hamaster · starting');
   expect(container.querySelector('[data-testid="ha-busy-open"]')).toBeNull();
+  // Its kind known but still starting: no button either (nothing to open yet).
+  mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', lock_owner: { host: 'cmshost', hostUid: 'h1', uuid: 'o3', task: 'ha_task', job: 'add_nodes', status: 'starting' } });
+  await click(button('Get the plan'));
+  expect(container.querySelector('[data-testid="ha-busy-owner"]').textContent).toBe('HA node add · hamaster · starting');
+  expect(container.querySelector('[data-testid="ha-busy-open"]')).toBeNull();
   // CMS not naming the job: told, with no button.
   mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'busy: another job is starting' });
   await click(button('Get the plan'));
