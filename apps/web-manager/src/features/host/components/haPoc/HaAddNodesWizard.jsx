@@ -435,6 +435,12 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const startJob = async (action, optionsNow = options) => {
     setStarting(true);
     setStartError(null);
+    // A plan asked for takes the place of the one before it, with what was agreed on it: when the request fails
+    // (or its answer does not come), no earlier plan is left to start a run from.
+    if (action === 'plan') {
+      setPlanJob(null);
+      setPlanAgreed([]);
+    }
     try {
       setLoginFailure(null);
       setBusy(null);
@@ -443,17 +449,14 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       const res = await hostApi.haAddNodesStart(hostUid, buildAddNodesRequest({ ...request, options: optionsNow, dbaPasswords: dbaList }, action, agreed));
       if (res?.busy) {
         setBusy(res);
-        if (action === 'plan') setPlanJob(null);
         return;
       }
       if (res?.login_failed) {
         setLoginFailure(res);
-        if (action === 'plan') setPlanJob(null);
         return;
       }
       if (res?.refused) {
         setStartRefused(res);
-        if (action === 'plan') setPlanJob(null);
         return;
       }
       started(action, res, optionsNow);
@@ -582,7 +585,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // The job's parts: its replication checks on their own while it runs, and what it left after it.
   const afterParts = jobAfterParts(runJob);
   const progressTabs = afterParts.replication ? ['steps', 'log', 'replication'] : ['steps', 'log'];
-  const resultTabs = ['summary', 'details', ...(afterParts.after ? ['after'] : []), ...(afterParts.replication ? ['replication'] : [])];
+  const resultTabs = ['summary', ...(afterParts.details ? ['details'] : []), ...(afterParts.after ? ['after'] : []), ...(afterParts.replication ? ['replication'] : [])];
   const progressShown = progressTabs.includes(progressTab) ? progressTab : progressTabs[0];
   const resultShown = resultTabs.includes(resultTab) ? resultTab : resultTabs[0];
   const jobViewLabels = { steps: L.jobViewSteps, log: L.jobViewLog, replication: L.jobViewReplication, summary: L.jobViewSummary, details: L.jobViewDetails, after: L.jobViewAfter };
@@ -634,6 +637,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         <section className="flex flex-col gap-3 text-13" {...stepProps('target', barIndex)}>
           {!hasJobs && !runJob && jobsNotes}
           <span>{W.host}: <b>{host?.alias || host?.address}</b> ({host?.address}:{host?.port})</span>
+          {/* Until the unfinished jobs are read, not past here (the screen for them comes first when there are any). */}
+          {!jobsRead && <span className="text-slate-500" data-testid="ha-jobs-reading">{W.readingJobs}</span>}
           {!haKnown && <span className="text-slate-500" data-testid="ha-reading">{W.readingHa}</span>}
           {haKnown && !isHaDb && <span data-testid="ha-target-mode" data-mode="single">{W.mode}: {W.modeSingle}</span>}
           {isHaDb && (
@@ -1050,7 +1055,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
           {(showJobs || step < STEP_AGREE) && (
             <Button
               onClick={() => (showJobs ? setJobsPassed(true) : setStep((s) => s + 1))}
-              disabled={!showJobs && !stepOk[step]}
+              disabled={!showJobs && (!stepOk[step] || (step === STEP_TARGET && !jobsRead))}
               data-testid="ha-wizard-next"
             >
               {W.next}
@@ -1077,7 +1082,15 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               {startBlocked.length > 0 && (
                 <div className="flex flex-col gap-0.5 text-13 text-amber-700 dark:text-amber-300 self-center" data-testid="ha-wizard-start-blocked" data-reasons={startBlocked.join(' ')}>
                   {startBlocked.filter((reason) => blockedText[reason]).map((reason) => (
-                    <span key={reason} data-testid={`ha-wizard-start-blocked-${reason}`}>{blockedText[reason]}</span>
+                    <span key={reason} className="flex items-center gap-2" data-testid={`ha-wizard-start-blocked-${reason}`}>
+                      {blockedText[reason]}
+                      {/* The host name table's IPs are corrected on the plan's own part. */}
+                      {(reason === 'stale' || reason === 'hosts') && (
+                        <Button size="sm" variant="secondary" onClick={() => { setPlanTab('hosts'); setStep(STEP_PLAN); }} data-testid={`ha-wizard-start-blocked-${reason}-fix`}>
+                          {W.toHostsTab}
+                        </Button>
+                      )}
+                    </span>
                   ))}
                 </div>
               )}

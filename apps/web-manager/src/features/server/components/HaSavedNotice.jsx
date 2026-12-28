@@ -4,10 +4,10 @@ import { useCM } from '../../../constants/useCM';
 
 /**
  * After a save of HA settings: which changed keys take effect how, and the
- * restarts to choose from (nothing is restarted by the save). `changes` from
+ * node restart to choose (nothing is restarted by the save). `changes` from
  * haSaveChanges.
  */
-export default function HaSavedNotice({ changes, /* onGroupRestart, */ onNodeRestart, onClose }) {
+export default function HaSavedNotice({ changes, onNodeRestart, onClose }) {
   const CM = useCM();
   const N = CM.haSaved;
   if (!changes) return null;
@@ -28,8 +28,6 @@ export default function HaSavedNotice({ changes, /* onGroupRestart, */ onNodeRes
         {lines.map((l) => <span key={l.id} data-testid={`ha-saved-${l.id}`}>{l.text}</span>)}
       </div>
       <div className="flex items-center gap-2 shrink-0">
-        {/* Disabled for this release: the HA group restart is not offered. */}
-        {/* <button type="button" data-testid="ha-saved-group-restart-btn" className={button} onClick={onGroupRestart}>{CM.haRestart.groupButton}</button> */}
         {onNodeRestart && <button type="button" data-testid="ha-saved-node-restart-btn" className={button} onClick={onNodeRestart}>{N.nodeButton}</button>}
         <button type="button" data-testid="ha-saved-close-btn" aria-label={CM.close} title={CM.close} className="p-1 text-amber-700 dark:text-amber-200" onClick={onClose}>
           <Icon name="close" size="sm" />

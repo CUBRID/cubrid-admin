@@ -325,7 +325,7 @@ it('shows one part at a time: the overview, the changes, the paths, the steps, t
 
 it('has a part for each kind of thing the plan holds, and none for what it does not', () => {
   const bare = { nodes: [{ host: 'nodeA', role: 'master', new: false }], changes: [] };
-  expect(planSectionsOf(bare)).toEqual(['overview', 'changes', 'steps', 'checks']);
+  expect(planSectionsOf(bare)).toEqual(['overview', 'changes', 'steps']);
   const full = {
     ...bare,
     convert: null,
@@ -336,6 +336,7 @@ it('has a part for each kind of thing the plan holds, and none for what it does 
     node_paths: [{ host: 'nodeX1', db: 'hadb' }],
     full_restart: { needed: true },
     databases: [{ db: 'hadb' }],
+    warnings: ['hadb: primary keys not checked (not logged in)'],
   };
   expect(planSectionsOf(full)).toEqual(PLAN_SECTIONS);
   // Nodes already on cubrid_hosts.conf do not switch.

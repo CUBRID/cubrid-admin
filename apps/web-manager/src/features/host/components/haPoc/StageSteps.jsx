@@ -14,9 +14,6 @@ const GROUP_OF_STAGE = {
   S15: 'newStart', S16: 'newStart',
   S17: 'existing', S18: 'existing',
   S19: 'verify', S20: 'verify', S21: 'verify',
-  // the settings apply: a node restart (A2), recording the restarts left (A4), remembering the applied settings (A5)
-  // Node restart (off for now): A2: 'nodeRestart',
-  A4: 'verify', A5: 'verify',
 };
 
 // The full restart (S18 full_*: stop every node, start from the old master) is a group of its own.
@@ -34,10 +31,8 @@ export default function StageSteps({ steps, groups, titles, promoting, states = 
   const shown = (steps ?? []).filter((step) => promoting || groupOf(step) !== 'promote');
   const blocks = [];
   for (const step of shown) {
+    const group = groupOf(step);
     const last = blocks[blocks.length - 1];
-    // A node restart's replication check (verify, S19) comes right after it and stays with it, so that the
-    // restarts read one node at a time, each with its check.
-    const group = step.id === 'verify' && last?.group === 'nodeRestart' ? 'nodeRestart' : groupOf(step);
     if (last && last.group === group) last.steps.push(step);
     else blocks.push({ group, steps: [step] });
   }

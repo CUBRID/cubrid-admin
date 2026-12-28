@@ -1,7 +1,7 @@
 import { Body, Controller, Logger, Param, Post, Request } from '@nestjs/common';
 import { HeartbeatListClientResponse } from '@api-interfaces';
 import { HaReloadCmsResponse } from '@type/cms-response';
-import { HaAddNodesCleanupDto, HaAddNodesDto, HaRestartDto, HaRestartRollbackDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaSshCheckDto, HeartbeatListDto } from '@type/index';
+import { HaAddNodesCleanupDto, HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaSshCheckDto, HeartbeatListDto } from '@type/index';
 import { HaService } from './ha.service';
 import { LogAction, SkipActionLog } from '@api-log/log-action.decorator';
 
@@ -163,88 +163,5 @@ export class HaController {
   async cleanupAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesCleanupDto) {
     this.logger.log(`HA node add: cleanup on host ${hostUid}`);
     return await this.haService.cleanupAddNodes(req.user.sub, hostUid, body);
-  }
-
-  /**
-   * POC (HA restart): plan or run the full restart of the HA group.
-   *
-   * @route POST /:hostUid/ha/restart/start
-   */
-  @LogAction('ha.restart')
-  @Post('restart/start')
-  async restartGroup(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaRestartDto) {
-    this.logger.log(`HA restart: ${body.action} on host ${hostUid}`);
-    return await this.haService.restartGroup(req.user.sub, hostUid, body);
-  }
-
-  /**
-   * POC: the HA restart runs started on this host.
-   *
-   * @route POST /:hostUid/ha/restart/jobs
-   */
-  @SkipActionLog()
-  @Post('restart/jobs')
-  async restartJobs(@Request() req, @Param('hostUid') hostUid: string) {
-    return await this.haService.restartJobs(req.user.sub, hostUid);
-  }
-
-  /**
-   * POC: a restart job's state, steps, checks and log.
-   *
-   * @route POST /:hostUid/ha/restart/status
-   */
-  @SkipActionLog()
-  @Post('restart/status')
-  async restartStatus(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    return await this.haService.restartStatus(req.user.sub, hostUid, body);
-  }
-
-  /**
-   * POC: lets go of the HA lock of a stopped restart job whose undo cannot finish, after HA was brought back by hand.
-   *
-   * @route POST /:hostUid/ha/restart/force-unlock
-   */
-  @LogAction('ha.force_unlock')
-  @Post('restart/force-unlock')
-  async forceUnlockRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA restart: force unlock on host ${hostUid}`);
-    return await this.haService.forceUnlock(req.user.sub, hostUid, body, 'restart');
-  }
-
-  /**
-   * POC: removes a restart job's HA group lock line from this node (another node of the job), after the job was let
-   * go by force on its host.
-   *
-   * @route POST /:hostUid/ha/restart/force-unlock-line
-   */
-  @LogAction('ha.force_unlock_line')
-  @Post('restart/force-unlock-line')
-  async forceUnlockLineRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA restart: force unlock line on host ${hostUid}`);
-    return await this.haService.forceUnlockLine(req.user.sub, hostUid, body, 'restart');
-  }
-
-  /**
-   * POC: cancels the running restart job.
-   *
-   * @route POST /:hostUid/ha/restart/cancel
-   */
-  @LogAction('ha.cancel_restart')
-  @Post('restart/cancel')
-  async cancelRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA restart: cancel on host ${hostUid}`);
-    return await this.haService.cancelRestart(req.user.sub, hostUid, body);
-  }
-
-  /**
-   * POC: starts again the nodes a stopped restart job stopped.
-   *
-   * @route POST /:hostUid/ha/restart/rollback
-   */
-  @LogAction('ha.rollback_restart')
-  @Post('restart/rollback')
-  async rollbackRestart(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaRestartRollbackDto) {
-    this.logger.log(`HA restart: rollback on host ${hostUid}`);
-    return await this.haService.rollbackRestart(req.user.sub, hostUid, body);
   }
 }

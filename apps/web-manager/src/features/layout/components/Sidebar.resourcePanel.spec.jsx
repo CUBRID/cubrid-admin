@@ -148,8 +148,7 @@ it('leaves the selection when the batch login did not connect the highlighted ho
   expect(activateHost).not.toHaveBeenCalled();
 });
 
-// Disabled for this release: the HA group restart is not in the host menu; the restart of one node stays.
-it('offers the HA restart of this node in the host menu, and no restart of the whole HA group', async () => {
+it('offers the HA restart of this node in the host menu', async () => {
   await render({ highlightedHostUid: 'a', haInfo: { a: { isHA: true } } });
   await act(async () => {
     container.querySelector('[data-testid="host-item-a"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
@@ -157,5 +156,4 @@ it('offers the HA restart of this node in the host menu, and no restart of the w
   // The host's menu is open: its other HA items are there.
   expect(document.body.textContent).toContain(CM.haAddSlave.menu);
   expect(document.body.textContent).toContain(CM.haNodeRestart.menu);
-  expect(document.body.textContent).not.toContain(CM.haRestart.menu);
 });

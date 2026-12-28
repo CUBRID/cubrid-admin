@@ -737,6 +737,21 @@ it('lists the jobs CMS says hold the HA lock, with NCA\'s record for the undo, t
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
 });
 
+it('keeps the target from going on until the unfinished jobs are read, then shows them first', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.jobs.mockResolvedValue([]);
+  let answer;
+  mocks.held.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  await render(haDb);
+  expect(current()).toBe('target');
+  expect(tid('ha-wizard-steps').getAttribute('data-jobs-read')).toBe('false');
+  expect(tid('ha-jobs-reading')).not.toBeNull();
+  expect(tid('ha-wizard-next').disabled).toBe(true);
+  await act(async () => answer({ jobs: [], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'restart', since: 1765414000 }, lock: '' }));
+  expect(tid('ha-wizard-steps').getAttribute('data-jobs-read')).toBe('true');
+  expect(current()).toBe('jobs');
+});
+
 it('shows the jobs to go on with on a screen of their own before the target, and goes back to it from the target', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   mocks.jobs.mockResolvedValue([]);
@@ -1178,11 +1193,15 @@ it('sends the host name handling and the transfer limit, and plans again with th
     await click(tid('ha-plan-view-hosts'));
     await type(container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]'), '10.0.0.22');
     expect(container.querySelector('[data-testid="ha-plan-hosts-edited"]')).not.toBeNull();
+    await click(tid('ha-plan-view-overview'));
     await toAgree();
     expect(button('Start').disabled).toBe(true);
     expect(tid('ha-wizard-start-blocked').getAttribute('data-reasons')).toBe('stale');
-    expect(tid('ha-wizard-start-blocked-stale').textContent).toBe('IPs changed: get the plan again before running.');
-    await click(button('Previous'));
+    expect(tid('ha-wizard-start-blocked-stale').textContent).toContain('IPs changed: get the plan again before running.');
+    // Straight to where the IPs are corrected.
+    await click(tid('ha-wizard-start-blocked-stale-fix'));
+    expect(current()).toBe('plan');
+    expect(tid('ha-wizard-step-plan').getAttribute('data-tab')).toBe('hosts');
     await type(container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]'), '10.0.0.21');
     await toAgree();
     expect(button('Start').disabled).toBe(false);
@@ -1263,6 +1282,52 @@ it('sends the service heartbeat choice, and runs the full restart the plan asks 
     const run = mocks.start.mock.calls[1][1];
     expect(run).toMatchObject({ action: 'run', confirmFullRestart: true, serviceHeartbeat: false, autoRollback: true });
     expect(run).not.toHaveProperty('restartLater');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('leaves no earlier plan to start a run from when the plan asked again does not come, and asks the next one\'s agreements again', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    const plan = { local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null,
+      confirm_required: ['confirm_new_node_db_restart'], changes: [], steps: [] };
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan });
+    await click(button('Get the plan'));
+    await poll();
+    await toAgree();
+    await click(tid('ha-plan-confirm-confirm_new_node_db_restart'));
+    expect(button('Start').disabled).toBe(false);
+    const asked = mocks.start.mock.calls.length;
+
+    // Asked again: until its answer comes, the earlier plan is not there to go on with.
+    let fail;
+    mocks.start.mockReturnValueOnce(new Promise((resolve, reject) => { fail = reject; }));
+    await click(button('Get the plan again'));
+    expect(current()).toBe('request');
+    expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('none');
+    expect(tid('ha-wizard-next').disabled).toBe(true);
+    expect(tid('ha-wizard-start')).toBeNull();
+
+    // No answer in time: said on the request, and still nothing to start.
+    await act(async () => fail(Object.assign(new Error('timeout of 60000ms exceeded'), { code: 'ECONNABORTED' })));
+    expect(tid('ha-start-error').textContent).toBe('No answer in time: get the plan again');
+    expect(current()).toBe('request');
+    expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('none');
+    expect(tid('ha-wizard-next').disabled).toBe(true);
+    expect(tid('ha-wizard-start')).toBeNull();
+    expect(mocks.start).toHaveBeenCalledTimes(asked + 1);
+
+    // The next plan: what was agreed on the earlier one does not count for it.
+    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '', plan });
+    await click(button('Get the plan'));
+    await poll();
+    await toAgree();
+    expect(tid('ha-plan-confirm-confirm_new_node_db_restart').checked).toBe(false);
+    expect(button('Start').disabled).toBe(true);
   } finally {
     vi.useRealTimers();
   }

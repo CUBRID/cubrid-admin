@@ -27,9 +27,6 @@ export interface HaJobRecord {
 
 const KEEP = 20;
 
-/** Which job a record is of: node add runs (the default) and HA restart runs are kept apart. */
-export type HaJobKind = 'add-nodes' | 'restart';
-
 /**
  * POC (HA node add): the runs started on each host, so that a run can be
  * found again after the browser closed (to watch it, or to undo an
@@ -47,15 +44,14 @@ export class HaJobRegistry {
   // file run one after another (two at once would each write what it read, and one would be lost).
   private readonly changing = new Map<string, Promise<unknown>>();
 
-  private file(userId: string, hostUid: string, kind: HaJobKind): string {
+  private file(userId: string, hostUid: string): string {
     const user = createHash('sha256').update(userId).digest('hex');
-    const suffix = kind === 'add-nodes' ? '' : `.${kind}`;
-    return path.join(getStoragePath(), 'ha-poc-jobs', user, `${encodeURIComponent(hostUid)}${suffix}.json`);
+    return path.join(getStoragePath(), 'ha-poc-jobs', user, `${encodeURIComponent(hostUid)}.json`);
   }
 
-  async list(userId: string, hostUid: string, kind: HaJobKind = 'add-nodes'): Promise<HaJobRecord[]> {
+  async list(userId: string, hostUid: string): Promise<HaJobRecord[]> {
     try {
-      const raw = await fs.readFile(this.file(userId, hostUid, kind), 'utf8');
+      const raw = await fs.readFile(this.file(userId, hostUid), 'utf8');
       const records = JSON.parse(raw);
       return Array.isArray(records) ? records : [];
     } catch (err) {
@@ -68,8 +64,8 @@ export class HaJobRegistry {
    * This user's runs on every host started since `sinceMs` (epoch ms), with the host and the kind of job
    * (a file named <host>.restart.json holds HA restart runs); not the runs CMS no longer has.
    */
-  async recent(userId: string, sinceMs: number): Promise<{ hostUid: string; kind: HaJobKind; record: HaJobRecord }[]> {
-    const dir = path.dirname(this.file(userId, 'x', 'add-nodes'));
+  async recent(userId: string, sinceMs: number): Promise<{ hostUid: string; kind: 'add-nodes' | 'restart'; record: HaJobRecord }[]> {
+    const dir = path.dirname(this.file(userId, 'x'));
     let names: string[];
     try {
       names = await fs.readdir(dir);
@@ -80,7 +76,7 @@ export class HaJobRegistry {
       }
       throw err;
     }
-    const found: { hostUid: string; kind: HaJobKind; record: HaJobRecord }[] = [];
+    const found: { hostUid: string; kind: 'add-nodes' | 'restart'; record: HaJobRecord }[] = [];
     // A file of the settings apply runs (removed) is not read: its runs are not of any kind kept now.
     const files = names.filter((n) => n.endsWith('.json') && !n.endsWith('.apply-config.json'));
     this.forgetReadsIn(dir, new Set(files.map((name) => path.join(dir, name))));
@@ -146,20 +142,20 @@ export class HaJobRegistry {
     }
   }
 
-  async add(userId: string, hostUid: string, record: HaJobRecord, kind: HaJobKind = 'add-nodes'): Promise<void> {
-    const file = this.file(userId, hostUid, kind);
+  async add(userId: string, hostUid: string, record: HaJobRecord): Promise<void> {
+    const file = this.file(userId, hostUid);
     return this.changeOf(file, async () => {
-      const records = [record, ...(await this.list(userId, hostUid, kind)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);
+      const records = [record, ...(await this.list(userId, hostUid)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);
       await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
       await this.writeRecords(file, records);
     });
   }
 
   /** Marks a run CMS no longer has (no such job): kept in the list as such, no longer asked about. */
-  async markGone(userId: string, hostUid: string, uuid: string, kind: HaJobKind = 'add-nodes'): Promise<boolean> {
-    const file = this.file(userId, hostUid, kind);
+  async markGone(userId: string, hostUid: string, uuid: string): Promise<boolean> {
+    const file = this.file(userId, hostUid);
     return this.changeOf(file, async () => {
-      const records = await this.list(userId, hostUid, kind);
+      const records = await this.list(userId, hostUid);
       const record = records.find((r) => r.uuid === uuid);
       if (!record || record.gone) return false;
       record.gone = new Date().toISOString();

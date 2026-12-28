@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { HaJobKind, HaJobRecord, HaJobRegistry } from './ha-job-registry';
+import { HaJobRecord, HaJobRegistry } from './ha-job-registry';
 
-export type { HaJobKind };
+export type HaJobKind = 'add-nodes' | 'restart';
 
 /** The job that holds an HA group: the NCA host it runs on, its uuid, its CMS task and kind of job, and its state. */
 export interface HaLockOwner {

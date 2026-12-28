@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsIP, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsIP, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 /**
  * Validated request body for HaController's heartbeat-list endpoint.
@@ -324,78 +324,4 @@ export class HaAddNodesCleanupDto {
   @ValidateNested({ each: true })
   @Type(() => HaNewNodeDto)
   newNodes: HaNewNodeDto[];
-}
-
-/**
- * POC (HA restart, CMS ha_task job restart, scope group): the full restart of the HA group. `plan` checks every node
- * and changes nothing; `run` stops every node, starts the old Master first and then the others, and checks the
- * replication. Nothing of the settings is written.
- */
-export class HaRestartDto {
-  @IsIn(['plan', 'run'])
-  action: 'plan' | 'run';
-
-  /** Every other node of the group. */
-  @IsArray()
-  @ArrayMaxSize(64)
-  @ValidateNested({ each: true })
-  @Type(() => HaSshNodeDto)
-  existingNodes: HaSshNodeDto[];
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(99999)
-  replVerifySec?: number;
-
-  /** run only: the full stop of the group, agreed. */
-  @IsOptional()
-  @IsBoolean()
-  confirmFullRestart?: boolean;
-
-  /** On a failure or cancel the run starts again the nodes it stopped (off: it stops there and reports). */
-  @IsOptional()
-  @IsBoolean()
-  autoRollback?: boolean;
-
-  /** run only: take over the HA group lock that ended jobs left on nodes (the plan's stale_locks, agreed). */
-  @IsOptional()
-  @IsBoolean()
-  clearStaleLocks?: boolean;
-
-  /** run only: take over the HA group lock of a job whose host no longer answers (stale_locks owner_unreachable, agreed). */
-  @IsOptional()
-  @IsBoolean()
-  takeOverLostOwner?: boolean;
-}
-
-/** POC (HA restart): starts again the nodes a stopped restart stopped; needs the other nodes' logins again. */
-export class HaRestartRollbackDto {
-  @IsString()
-  @IsNotEmpty()
-  uuid: string;
-
-  @IsArray()
-  @ArrayMaxSize(64)
-  @ValidateNested({ each: true })
-  @Type(() => HaSshNodeDto)
-  existingNodes: HaSshNodeDto[];
-
-  /** Nodes of the job gone for good (the user confirmed): CMS does not log in to them. */
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(64)
-  @IsString({ each: true })
-  @IsNotEmpty({ each: true })
-  abandonNodes?: string[];
-
-  /** Take over a lost host's HA group lock, agreed again for this undo (CMS does not keep the run's agreement for it). */
-  @IsOptional()
-  @IsBoolean()
-  takeOverLostOwner?: boolean;
-
-  /** Leave out nodes whose name does not resolve on the CMS host (CMS abandon_node_unchecked): checked elsewhere, for this undo only. */
-  @IsOptional()
-  @IsBoolean()
-  confirmAbandonUnchecked?: boolean;
 }

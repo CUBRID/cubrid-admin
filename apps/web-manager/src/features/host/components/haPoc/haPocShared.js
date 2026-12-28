@@ -124,11 +124,6 @@ export const jobRunNotes = (job) => {
   };
 };
 /**
- * What the job found on the nodes (CMS status): the nodes that started HA by themselves while a full restart had
- * the group stopped ("host:state ...": self_started, also on a job that ended well), who does not see whom in the
- * heartbeat status ("; ": nodes_not_seen) and the HA ports that did not get through ("; ": port_blocked).
- */
-/**
  * A settings apply run held to its plan (plan_uuid) that CMS refused as plan_changed: the changed files and keys that
  * need a restart, then and now ("plan: <host> <file> <key>,...; now: ..."), each as "<host> · <file> · <key>".
  */
@@ -158,6 +153,11 @@ export const jobNotes = (job) => {
     fileErrors: [job?.plan_error, job?.log_error].filter((e) => typeof e === 'string' && e),
   };
 };
+/**
+ * What the job found on the nodes (CMS status): the nodes that started HA by themselves while a full restart had
+ * the group stopped ("host:state ...": self_started, also on a job that ended well), who does not see whom in the
+ * heartbeat status ("; ": nodes_not_seen) and the HA ports that did not get through ("; ": port_blocked).
+ */
 export const nodeFindings = (job) => ({
   selfStarted: nodeList(job?.self_started).map((x) => {
     const at = x.indexOf(':');
@@ -338,19 +338,12 @@ export const unfinishedFromHeld = (held, records) => {
 };
 
 /**
- * The nodes of a job ({ host, role, ... }): a node add's status lists them; a restart's are in its plan
- * (full_restart.nodes).
- */
-export const jobNodesOf = (job) => (Array.isArray(job?.nodes) ? rowsOf(job.nodes) : rowsOf(job?.plan?.full_restart?.nodes));
-
-/**
  * The other nodes of a job (not the host it ran from), which may keep its HA group lock line after it was let go by
  * force on its host: its status's nodes and the nodes of its record (their address when one was given).
  */
 export const otherJobNodes = (job, recordNodes) => {
   const out = new Map();
-  const local = job?.plan?.local?.host;
-  for (const n of jobNodesOf(job)) if (typeof n.host === 'string' && n.host && !n.local && n.host !== local) out.set(n.host, { node: n.host });
+  for (const n of rowsOf(job?.nodes)) if (typeof n.host === 'string' && n.host && !n.local) out.set(n.host, { node: n.host });
   for (const n of [...(recordNodes?.newNodes ?? []), ...(recordNodes?.existingNodes ?? [])]) {
     if (n && typeof n.host === 'string' && n.host) out.set(n.host, { node: n.host, ...(n.ip ? { ip: n.ip } : {}) });
   }
@@ -430,14 +423,14 @@ export const isSshConfirmed = (node) => node.accepted
   && Boolean(node.check?.hostkey_sha256)
   && Boolean(node.ssh.osPassword);
 
+/** The rows of a table CMS gives: an array, without the entries that are not objects (null and the like). */
+export const rowsOf = (value) => (Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : []);
+
 /**
  * The plan's warning lines without the ones its tables already show (the differences from this
  * server, the master's archive check, the host name problems): CMS writes each of those also as a
  * line, in the form rebuilt here. A line in another form stays.
  */
-/** The rows of a table CMS gives: an array, without the entries that are not objects (null and the like). */
-export const rowsOf = (value) => (Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : []);
-
 export const warningsBesideTables = (plan) => {
   const notSet = (v) => v || 'not set';
   const shown = new Set([
@@ -450,15 +443,28 @@ export const warningsBesideTables = (plan) => {
 };
 
 /**
- * The parts of a job shown on their own beside its steps and its details (HaJobProgress views 'replication' and
- * 'after'): `replication` the replication checks; `after` the processes still to restart, what the end left and the
- * old databases kept.
+ * The parts of a job shown on their own beside its steps (HaJobProgress views 'details', 'replication' and 'after'):
+ * `details` what it found and changed (its databases and nodes, a failure's detail, the lists CMS gives; when in
+ * doubt, there is something); `replication` the replication checks; `after` the processes still to restart, what the
+ * end left and the old databases kept.
  */
 export const jobAfterParts = (job) => {
+  const live = isJobLive(job);
+  const has = (list) => Array.isArray(list) && list.length > 0;
+  const notes = jobNotes(job);
+  const findings = nodeFindings(job);
+  const details = (!live && spaceItems(job?.changed_kept).length > 0)
+    || has(jobRunNotes(job).runWarnings) || has(jobRunNotes(job).leftStarting)
+    || has(notes.frChanged) || has(notes.fileErrors) || has(notes.stalledUnstopped) || has(notes.stalledStopped) || has(notes.saUtilities)
+    || has(findings.notSeen) || has(findings.blocked) || has(findings.selfStarted)
+    || has(rollbackWarnings(job)) || Boolean(planChangedLists(job))
+    || rowsOf(job?.old_records_removed).some((r) => r.node) || job?.old_records_restored === 'no'
+    || has(job?.db_names) || has(job?.nodes) || ENDED_UNWELL.has(job?.job_status)
+    || has(job?.unrestored) || has(job?.abandoned_nodes) || has(job?.abandoned);
   const replication = rowsOf(job?.replication_checks).length > 0;
   const left = isJobLive(job) ? NO_LEFTOVERS : endLeftovers(job);
   const after = (Array.isArray(job?.restart_pending) && job.restart_pending.some((r) => r?.host))
     || Object.values(left).some((items) => items.length > 0)
     || (Array.isArray(job?.kept_db_paths) && job.kept_db_paths.length > 0);
-  return { replication, after };
+  return { details, replication, after };
 };

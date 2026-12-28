@@ -1658,7 +1658,7 @@ export const CM_KO = {
   reloadFileBtn: '다시 불러오기',
   initializingEditor: '편집기 초기화 중...',
   brokerConfig: '브로커 설정',
-  // POC(HA 그룹 전체 재시작: 모든 노드를 중지한 뒤 옛 Master부터 다시 시작), 최종 문구 아님.
+  // HA 설정 저장 뒤: 바뀐 키마다 언제 적용되는지(HaSavedNotice).
   haSaved: {
     title: '저장한 HA 설정은 재시작해야 반영됨',
     group: (keys) => `공통 파라미터 바뀜(${keys}): 모든 노드에 같은 값을 저장한 뒤 그룹 전체 재시작`,
@@ -1667,17 +1667,6 @@ export const CM_KO = {
     notWhileRunning: (keys) => `${keys}: HA 그룹 운영 중에는 바꿀 수 없음`,
     replicaAsync: 'Replica 노드는 ha_copy_sync_mode 값과 관계없이 async로 동작함',
     nodeButton: '이 노드 재시작',
-  },
-  haCommonCompare: {
-    title: '다른 HA 노드와 공통 파라미터 비교',
-    allSame: '모든 HA 노드의 공통 파라미터 값이 같음',
-    same: '같음',
-    different: (keys) => `다름: ${keys}`,
-    reading: '읽는 중…',
-    notCompared: (why) => `비교 안 함(${why})`,
-    unregistered: '등록되지 않은 호스트',
-    notConnected: '연결되지 않은 호스트',
-    readFailed: '파일을 읽지 못함',
   },
   haNodeRestart: {
     menu: 'HA 재시작(이 노드만)',
@@ -1700,39 +1689,11 @@ export const CM_KO = {
     nowMaster: '그 사이 이 노드가 Master가 됨. 계속하려면 failover에 동의해야 함',
     step: { stop: '중지', start: '시작' },
   },
-  haRestart: {
-    menu: 'HA 그룹 전체 재시작',
-    groupButton: '그룹 전체 재시작',
-    title: (host) => `HA 그룹 전체 재시작: ${host}`,
-    runningBar: (host) => `${host}에서 HA 그룹 재시작 실행 중. 끝날 때까지 변경할 수 없습니다.`,
-    recentEndedTitle: '최근 끝난 HA 그룹 재시작 작업',
-    readingHa: 'HA 그룹을 읽는 중...',
-    notHa: '이 호스트는 HA 그룹에 없음',
-    loginsTitle: '다른 노드 로그인',
-    loginsNote: '확인과 재시작은 그룹의 모든 노드에 로그인함',
-    peerTitle: (role) => `기존 ${role}`,
-    stepCheck: '확인·동의',
-    check: '확인',
-    checkAgain: '다시 확인',
-    checking: '확인 중...',
-    checkFailed: '확인 실패',
-    checkLate: '응답이 제때 오지 않음: 다시 확인해야 함',
-    checksTitle: '노드별 확인 결과',
-    checkCols: ['노드', '확인 항목', '결과', '원인', '조치'],
-    checkNames: { node: '로그인·노드 확인', preflight: '경로·포트 시험' },
-    checkResults: { ok: '정상', fail: '실패' },
-    orderTitle: 'HA 그룹 전체 재시작',
-    orderNote: '그룹의 모든 노드를 중지한 뒤 옛 Master부터 다시 시작함. 그동안 전체 서비스가 중단됨',
-    startNote: (master) => `옛 Master(${master})를 먼저 시작하고, active가 된 뒤 나머지 노드를 시작함`,
-    fullRestartConfirm: '확인함, HA 그룹의 모든 노드가 중지됨',
-    autoRollback: '실패하거나 취소하면 중지한 노드를 다시 시작(파일은 바꾸지 않음)',
-    stalledNote: '다른 노드는 시작하지 않았음. 원인을 고친 뒤 옛 Master부터 직접 시작하거나 되돌리기를 고름. 되돌리기는 그룹을 옛 Master부터 다시 시작함',
-    start: '재시작',
-  },
+  // POC(HA Slave 추가 위자드, Master에서 실행), 최종 문구 아님.
   haAddSlave: {
     menu: 'HA 노드 추가',
     tab: (host) => `HA 노드 추가: ${host}`,
-    runLocked: 'HA 작업(노드 추가 또는 그룹 재시작)이 실행 중이라 끝날 때까지 변경할 수 없습니다.',
+    runLocked: 'HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.',
     minimize: '접어 두기',
     runningBar: (host) => `${host}에서 HA 노드 추가 실행 중. 끝날 때까지 변경할 수 없습니다.`,
     showRun: '보기',
@@ -1781,6 +1742,7 @@ export const CM_KO = {
     planFailTabs: { cause: '원인', nodes: '노드 점검', paths: '경로·포트', env: '환경 차이', hosts: '호스트명' },
     startBlockedAgree: '위 동의 항목을 모두 체크해야 함',
     startBlockedHosts: '호스트명 표의 IP 형식이 맞지 않음',
+    toHostsTab: '호스트명 탭으로',
     viewProgress: '진행 기록 보기',
     viewResult: '결과로 돌아가기',
     host: '호스트',
@@ -1788,6 +1750,7 @@ export const CM_KO = {
     modeHa: 'HA',
     modeSingle: '단독(HA 아님)',
     readingHa: 'HA 노드를 읽는 중...',
+    readingJobs: '끝나지 않은 작업을 찾는 중...',
     haRole: '이 호스트의 HA 역할',
     roleNotAllowed: 'HA 노드(Master·Slave·Replica) 호스트나 HA가 아닌 호스트에서 실행하세요.',
     masterNotFound: 'HA 노드 목록에서 Master를 찾을 수 없음. Master가 실행 중인지 확인하세요.',
@@ -1981,16 +1944,13 @@ export const CM_KO = {
     sshLabels: { cause: '원인', todo: '할 일', detail: '상세', ownTodo: true },
     // CMS 오류 코드(v5 목록). CMS가 action을 주면 그것을 할 일로 씀.
     sshCauses: {
+      confirm_full_restart: { cause: '전체 재시작을 확인하지 않음', todo: '확인하거나 나중에 직접 재시작함' },
       confirm_master_restart: { cause: '실행 중인 DB의 재시작을 확인하지 않음', todo: '계획에서 확인한 뒤 다시 실행함' },
       confirm_other_db_restart: { cause: '이 서버의 다른 DB(싱글로 남음) 재시작을 확인하지 않음', todo: '계획에서 확인한 뒤 다시 실행함' },
       confirm_new_node_db_restart: { cause: '새 노드의 다른 DB(싱글로 남음) 재시작을 확인하지 않음', todo: '계획에서 확인한 뒤 다시 실행함' },
       rollback_cancelled: { cause: '되돌리기가 취소됨: 남은 것은 되돌리지 않음', todo: '다시 되돌리기를 누르면 이어서 함(이미 되돌린 것은 건너뜀)' },
       internal: { cause: 'job 스크립트 내부 오류', todo: '메시지와 로그를 확인함' },
       usage: { cause: 'CMS가 요청 값을 거부함', todo: '메시지를 확인함' },
-      confirm_node_restart: { cause: '노드 재시작을 확인하지 않음', todo: '확인하거나 나중에 직접 적용함' },
-      confirm_full_restart: { cause: '전체 재시작을 확인하지 않음', todo: '확인하거나 나중에 직접 재시작함' },
-      config_change_refused: { cause: '운영 중인 그룹에 적용할 수 없는 변경이 있음', todo: '노드 추가·제거나 다시 구성으로 진행함' },
-      busy: { cause: '이 그룹에서 다른 HA 작업이 실행 중임', todo: '그 작업이 끝나거나 멈춘 작업을 되돌린 뒤 다시 시도함' },
       repl_not_verified: { cause: '새 노드가 Master 로그를 복사하거나 반영하지 않음', todo: '그 노드의 heartbeat 상태와 $CUBRID/log의 copylogdb·applylogdb 오류 로그를 확인함' },
       repl_not_caught_up: { cause: '새 노드가 시간 안에 Master를 따라잡지 못함', todo: '네트워크와 $CUBRID/log의 copylogdb·applylogdb 오류 로그를 확인하거나, 더 긴 대기 시간으로 나중에 다시 확인함' },
       master_start_stalled: { cause: '전체 재시작 중 옛 Master가 active가 되지 않음', todo: '옛 Master의 HA 상태와 로그를 확인함. 다른 노드를 먼저 시작하지 않음' },
@@ -2031,6 +1991,7 @@ export const CM_KO = {
       confirm_required: { cause: '잠금 강제 해제에 확인이 필요함', todo: '확인한 뒤 다시 시도함' },
       no_such_job: { cause: 'CMS에 이 작업이 없음(지워졌거나 CMS가 바뀜)', todo: '할 것 없음. 이 작업의 표시와 기록은 정리됨' },
       stale_group_lock: { cause: '끝난 작업의 HA 그룹 잠금이 노드에 남아 있음', todo: '계획을 다시 받아 옛 잠금을 넘겨받는 데 동의한 뒤 실행함' },
+      busy: { cause: '이 그룹에서 다른 HA 작업이 실행 중임', todo: '그 작업이 끝나거나 멈춘 작업을 되돌린 뒤 다시 시도함' },
       lock_owner_unreachable: { cause: 'HA 그룹 잠금을 쥔 작업의 호스트가 응답하지 않음', todo: '그 호스트를 잃었거나 그 작업이 더 진행되지 않으면, 계획을 다시 받아 "잠금을 건 호스트를 잃었음을 확인함"에 체크한 뒤 실행함. 되돌리기도 같은 확인에 체크한 뒤 다시 되돌림. 그 호스트가 응답하는 동안은 넘겨받지 않음' },
       account_no_shell: { cause: '노드 계정에 로그인 셸이 없음', todo: '노드에서 그 계정의 로그인 셸을 확인함' },
       archive_gone: { cause: '새 노드에 필요한 보관 로그를 Master가 지움', todo: 'Master의 log_max_archives를 늘리거나 force_remove_log_archives=no로 둔 뒤 다시 실행함(백업을 새로 받음)' },
@@ -2098,13 +2059,7 @@ export const CM_KO = {
     notWatchedNote: '더 이상 따라가지 않습니다. CMS 호스트에서는 작업이 계속되고 있을 수 있으니, 아래 막대에서 다시 확인하세요.',
     restartPendingTitle: '아직 예전 호스트명 설정을 쓰는 프로세스가 있는 노드',
     restartPendingNote: 'cub_master와 브로커는 시작할 때 읽은 설정을 계속 씀. cub_master는 재시작하면, 브로커는 cubrid broker restart를 하면 새 설정이 반영됨',
-    restartReason: {
-      hosts_added: 'cubrid_hosts.conf에 새 호스트명이 추가됨',
-      use_user_hosts_changed: 'use_user_hosts가 yes로 바뀜',
-      broker_restart: '브로커 재시작 필요(cubrid broker restart)',
-      apply_node_restart: '저장한 설정 반영에 노드 재시작 필요(HA·DB·브로커·cub_master)',
-      apply_full_restart: '저장한 설정 반영에 그룹 전체 재시작 필요(옛 Master부터)',
-    },
+    restartReason: { hosts_added: 'cubrid_hosts.conf에 새 호스트명이 추가됨', use_user_hosts_changed: 'use_user_hosts가 yes로 바뀜', broker_restart: '브로커 재시작 필요(cubrid broker restart)' },
     downtime: (sec) => `DB 중단 ${sec}초`,
     fullDowntime: (sec) => `전체 서비스 중단 ${sec}초`,
     fullPhaseTitle: '전체 재시작',
@@ -2286,6 +2241,27 @@ export const CM_KO = {
         todo: '그 노드와 네트워크를 확인함. 보낸 명령이 그 노드에서 아직 실행 중일 수 있으니 끝난 뒤(그 노드에서 ps -ef로 확인) 다시 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음',
       },
     },
+    // The same box when nothing of the job was undone yet (CMS undone no); its button is rollback.
+    notYetUndoneTitle: '아직 되돌리지 않음: 노드에서 명령이 아직 실행 중일 수 있음',
+    notYetUndoneTodo: '그 노드에서 명령이 끝난 뒤(그 노드에서 ps -ef로 확인) 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음',
+    notYetUndoneBy: {
+      check_failed: {
+        title: '아직 되돌리지 않음: 노드 확인이 실패함',
+        todo: '메시지를 보고 그 노드의 원인을 고친 뒤 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음',
+      },
+      connection_gone: {
+        title: '아직 되돌리지 않음: 노드에 연결할 수 없음',
+        todo: '네트워크와 노드를 확인한 뒤 되돌리기를 누름(그 노드의 OS 비밀번호를 다시 넣음). 그때까지 다른 HA 작업은 막혀 있음',
+      },
+      still_running: {
+        title: '아직 되돌리지 않음: 노드에서 명령이 아직 실행 중임',
+        todo: '그 노드에서 명령이 끝난 뒤(그 노드에서 ps -ef로 확인) 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음',
+      },
+      no_answer: {
+        title: '아직 되돌리지 않음: 노드가 답하지 않음',
+        todo: '그 노드와 네트워크를 확인함. 보낸 명령이 그 노드에서 아직 실행 중일 수 있으니 끝난 뒤(그 노드에서 ps -ef로 확인) 되돌리기를 누름. 그때까지 다른 HA 작업은 막혀 있음',
+      },
+    },
     interruptedNote: '작업이 중간에 멈춤(스크립트가 끝나지 않음). 되돌리기를 누르면 기록대로 바꾼 것을 되돌림.',
     nodes: '노드',
     newNode: '새 노드',
@@ -2299,7 +2275,6 @@ export const CM_KO = {
       newStart: '새 노드 HA 시작',
       existing: '기존 노드 등록',
       fullRestart: '전체 재시작',
-      nodeRestart: '노드 재시작(한 대씩)',
       verify: '확인·정리',
     },
     unrestored: '되돌리지 못한 항목(직접 확인 필요)',
@@ -2339,6 +2314,9 @@ export const CM_KO = {
     jobViewReplication: '복제 확인',
     jobViewAfter: '작업 뒤 상태',
     changedInDetails: (n) => `그때까지 바뀐 것 ${n}개: 상세에 있음`,
+    moreInDetails: ({ unrestored, left, warnings }) => `상세에 더 있음: ${[
+      unrestored > 0 && `되돌리지 못한 것 ${unrestored}개`, left > 0 && `실행 중으로 남은 것 ${left}개`, warnings > 0 && `되돌리기 경고 ${warnings}개`,
+    ].filter(Boolean).join(', ')}`,
     sshPagerBulk: '한꺼번에 입력',
     sshStateConfirmed: '확인됨',
     sshStateTodo: '확인 전',
@@ -2642,7 +2620,7 @@ export const CM_KO = {
     // cm_server_interface.cpp: a task above the CMS account's authority (ha_add_nodes needs admin).
     [/^The user don't have authority to execute the task: (\S+)$/, (m) => `이 CMS 계정에는 이 작업(${m[1]}) 권한이 없습니다. admin 권한 계정으로 로그인하세요`],
   ],
-  // HA node add and group restart (cm_ha_add_nodes.cpp): CMS's text without a code, said by its cause; the text
+  // HA node add and settings apply (cm_ha_add_nodes.cpp): CMS's text without a code, said by its cause; the text
   // follows in parentheses (serverErrorText). Checked in order: the first match.
   cmsNoteCauses: [
     [/^invalid host, ssh_port, os_user or hostkey_sha256$/, () => '노드의 호스트·ssh 포트·OS 아이디·호스트 키 값이 잘못됨'],
@@ -2701,7 +2679,7 @@ export const CM_KO = {
     },
     'validation/invalid_field_format:CONFNAME_NOT_READABLE': (d) => `설정 파일 "${d.confname}"은(는) 여기서 읽을 수 없습니다(cubridconf, cmconf, haconf, databases만 읽을 수 있음).`,
     'validation/invalid_field_format': '입력 형식이 올바르지 않습니다.',
-    'validation/invalid_field_format:CONFNAME_NOT_SAVABLE': (d) => `설정 파일 "${d.confname}"은(는) 여기서 저장할 수 없습니다(cubridconf, cmconf, haconf, databases만 저장할 수 있고 broker.conf는 따로 저장함).`,
+    'validation/invalid_field_format:CONFNAME_NOT_SAVABLE': (d) => `설정 파일 "${d.confname}"은(는) 여기서 저장할 수 없습니다(cubridconf, cmconf만 저장할 수 있고 broker.conf는 따로 저장함).`,
     'validation/invalid_field_format:INVALID_CONF_TEXT': '설정 내용에 문제가 있어 저장하지 않았습니다.',
     'validation/unknown': '입력 내용을 확인하세요.',
     'auth/invalid_credentials': '아이디 또는 비밀번호가 올바르지 않습니다.',
@@ -2816,7 +2794,7 @@ export const CM_KO = {
     'lock/lock_not_found': '잠금을 찾을 수 없습니다.',
     'lock/permission_denied': '잠금 작업을 할 권한이 없습니다.',
     'lock/lock_already_held': '다른 작업이 이미 잠가 두었습니다.',
-    // An HA job (node add, group restart) holds the node: HA start, stop, reload, startdb, stopdb, conf save not sent.
+    // An HA job (node add, settings apply) holds the node: HA start, stop, reload, startdb, stopdb, conf save not sent.
     'lock/lock_already_held:HA_JOB': (d) => {
       const j = d.haJob ?? {};
       return `HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다(잠금 강제 해제로 풂): ${[j.job || j.task, j.uuid].filter(Boolean).join(' ')}${j.status ? ` (${j.status})` : ''}${j.host ? `, ${j.host}` : ''}`;
@@ -3019,10 +2997,6 @@ export const CM_KO = {
     'config.set_system_param': 'Change cubrid.conf',
     'config.set_broker_param': 'Change broker settings',
     'ha.reload': 'Reload HA',
-    'ha.plan_restart': 'Check the HA group before a full restart',
-    'ha.restart': 'Restart the whole HA group',
-    'ha.cancel_restart': 'Cancel the HA group restart',
-    'ha.rollback_restart': 'Undo the HA group restart',
     'ha.plan_add_nodes': 'Get the plan to add HA nodes',
     'ha.add_nodes': 'Add HA nodes',
     'ha.cancel_add_nodes': 'Cancel adding HA nodes',

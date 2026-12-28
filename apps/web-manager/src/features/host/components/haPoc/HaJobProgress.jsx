@@ -5,7 +5,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, jobNodesOf, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, jobRunNotes, stepTitle, takeCmsAnswer } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, jobRunNotes, stepTitle, takeCmsAnswer } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -17,8 +17,6 @@ import OldRecords, { OldRecordsRemoved } from './OldRecords';
 import BusyOwner from './BusyOwner';
 import ReplicationChecks from './ReplicationChecks';
 
-// The job's task: node add by default; the HA group restart passes its own.
-const ADD_NODES_API = { status: hostApi.haAddNodesStatus, cancel: hostApi.haAddNodesCancel, rollback: hostApi.haAddNodesRollback, forceUnlock: hostApi.haAddNodesForceUnlock, forceUnlockLine: hostApi.haAddNodesForceUnlockLine };
 // The job stopped over what an earlier node of the same name left (its list is shown with the failure).
 const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_needed', 'dba_login_failed', 'old_records_in_use', 'old_records_failed', 'no_pty_tool']);
 
@@ -27,8 +25,7 @@ const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_
  * a finished run, the cleanup of the old database folders it moved aside on
  * the new nodes (`cleanupNodes`: their logins, which that request needs
  * again). `promoting`: a single server's promotion is part of the run.
- * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY). `api`: { status, cancel, rollback, forceUnlock }
- * of the job's task. `stalledNote`: what the undo of a stalled full restart does, when not the node add's.
+ * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY).
  * `view`: what is shown of the job, all of it by default. A wizard shows its
  * progress ('progress': steps, log, cancel) and its result ('result': failure,
  * undo, what is left) as two steps, with this one component (and its state)
@@ -48,7 +45,7 @@ const RESULT_VIEWS = new Set(['all', 'result', 'summary', 'details', 'after']);
 
 export default function HaJobProgress({
   hostUid, job, setJob, L, W, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
-  recovery = POC_RECOVERY, api = ADD_NODES_API, stalledNote, view = 'all', lead: leadNode = null,
+  recovery = POC_RECOVERY, view = 'all', lead: leadNode = null,
 }) {
   const [cleanup, setCleanup] = useState(null);
   const [relogOpen, setRelogOpen] = useState(false);
@@ -86,7 +83,7 @@ export default function HaJobProgress({
   const [undoLate, setUndoLate] = useState(null);
   const logRef = useRef(null);
   const stepsRef = useRef(null);
-  useHaJobPolling(hostUid, job, setJob, api.status);
+  useHaJobPolling(hostUid, job, setJob);
 
   // Keeps the step the job is on in view (the steps in a box of their own).
   useEffect(() => {
@@ -118,7 +115,7 @@ export default function HaJobProgress({
   const cancel = async () => {
     setCancelUndoAsk(false);
     try {
-      const res = await api.cancel(hostUid, job.uuid);
+      const res = await hostApi.haAddNodesCancel(hostUid, job.uuid);
       if (tookAnswer(res)) return;
       setJob((prev) => ({ ...prev, phase: res?.phase ?? prev.phase }));
     } catch (err) {
@@ -150,12 +147,12 @@ export default function HaJobProgress({
     try {
       // CMS's answer is the result: lock_removed false only says this host's lock file had no line of the job left
       // (the job is marked as not holding the lock either way).
-      const res = await api.forceUnlock(hostUid, job.uuid);
+      const res = await hostApi.haAddNodesForceUnlock(hostUid, job.uuid);
       if (tookAnswer(res)) return;
       const lineResults = await Promise.all(lines.map(async ({ node, hostUid: uid }) => {
         if (!uid) return { node, result: 'unregistered' };
         try {
-          const r = await api.forceUnlockLine(uid, job.uuid);
+          const r = await hostApi.haAddNodesForceUnlockLine(uid, job.uuid);
           if (r?.refused) return { node, result: 'not_removed', detail: r.message || r.error };
           return r?.group_lock_removed === true ? { node, result: 'removed' } : { node, result: 'not_removed', detail: `group_lock_removed=${String(r?.group_lock_removed)}` };
         } catch (err) {
@@ -235,7 +232,11 @@ export default function HaJobProgress({
   // Why it stopped (CMS blocked_reason): the node's connection gone (the job cannot log in again), no answer (a command
   // may still run), or a command still running. None (a job file from before CMS said why): no answer. A value not
   // known here: the general words.
-  const blockedWhy = blocked ? L.blockedBy?.[job?.blocked_reason || 'no_answer'] : null;
+  // Nothing of the job undone yet (CMS undone no: an automatic undo held back before it began, or an undo that
+  // undid nothing): said as not undone yet, and its button is the undo, not one again. Undone in part, or a job
+  // file without the value: the undo stopped.
+  const notYetUndone = blocked && job?.undone === 'no';
+  const blockedWhy = blocked ? (notYetUndone ? L.notYetUndoneBy : L.blockedBy)?.[job?.blocked_reason || 'no_answer'] : null;
   // The undo, without the nodes given (gone for good): their passwords are not asked, nor sent.
   const startUndo = (abandon = []) => {
     setAbandoning(abandon);
@@ -259,7 +260,7 @@ export default function HaJobProgress({
       setUncheckedAgreed(false);
       setUncheckedAsk(null);
       const extra = Object.keys(opts).length > 0 ? [opts] : [];
-      const res = await api.rollback(hostUid, job.uuid, { newNodes: kept(nodes?.newNodes), existingNodes: kept(nodes?.existingNodes) }, abandon, ...extra);
+      const res = await hostApi.haAddNodesRollback(hostUid, job.uuid, { newNodes: kept(nodes?.newNodes), existingNodes: kept(nodes?.existingNodes) }, abandon, ...extra);
       if (res?.login_failed) {
         setUndoLoginFailure(res);
         const failed = (Array.isArray(res.node_checks) ? res.node_checks : []).filter((c) => c.code && c.code !== 'ok').map((c) => c.node);
@@ -303,7 +304,7 @@ export default function HaJobProgress({
     let timer;
     const end = Date.now() + LATE_LOOKUP_MS;
     const look = async () => {
-      const res = await api.status(hostUid, uuid, Number.MAX_SAFE_INTEGER).catch(() => null);
+      const res = await hostApi.haAddNodesStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER).catch(() => null);
       if (stopped) return;
       if (res && (isJobLive({ ...res, uuid }) || (res.job_status && res.job_status !== undoLate.status))) {
         setUndoLate(null);
@@ -320,7 +321,7 @@ export default function HaJobProgress({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [undoLate, uuid, hostUid, setJob, L, api]);
+  }, [undoLate, uuid, hostUid, setJob, L]);
 
   // Nodes with undo left that may be gone for good: offered to leave out of the undo (abandon_nodes), after an
   // undo that stopped or failed. The old master left out means the group is not started by the undo.
@@ -329,8 +330,7 @@ export default function HaJobProgress({
     ? [...new Set([job.blocked_node, job.rollback_failed_node, ...lostNodes, ...unrestoredNodes])]
       .filter((h) => typeof h === 'string' && h && jobHosts.includes(h) && !abandonedNodes.includes(h))
     : [];
-  const jobNodes = jobNodesOf(job);
-  const masterHost = jobNodes.find((n) => n.role === 'master')?.host;
+  const masterHost = (Array.isArray(job?.nodes) ? job.nodes : []).find((n) => n?.role === 'master')?.host;
   const abandonedItems = (Array.isArray(job?.abandoned) ? job.abandoned : []).filter((a) => a && typeof a === 'object');
 
   const keptPaths = Array.isArray(job?.kept_db_paths) ? job.kept_db_paths : [];
@@ -370,8 +370,12 @@ export default function HaJobProgress({
   // What the job is and found, beside its steps and in the result's details; what needs a look, beside the steps and
   // in the result's summary.
   const info = PS || RD;
-  // What the job covers (its databases, its nodes): known from the steps before, so not beside its steps alone.
-  const covers = (PS && view !== 'steps') || RD;
+  // What the job covers (its databases, its nodes): beside its steps and in the result's details.
+  const covers = PS || RD;
+  // What needs a look but is listed on the details alone: counted on the summary.
+  const inDetails = view === 'summary'
+    ? { unrestored: Array.isArray(job.unrestored) ? job.unrestored.length : 0, left: leftStarting.length, warnings: warnings.length }
+    : null;
   const lead = PS || RS;
   return (
     <div className="flex flex-col gap-3">
@@ -547,16 +551,16 @@ export default function HaJobProgress({
       {RS && interrupted && rollbackNodes && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-interrupted">{L.interruptedNote}</span>}
       {RS && blocked && (
         <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-blocked">
-          <Typography variant="h4">{blockedWhy?.title ?? L.blockedTitle}</Typography>
+          <Typography variant="h4">{blockedWhy?.title ?? (notYetUndone ? L.notYetUndoneTitle : L.blockedTitle)}</Typography>
           {(job.blocked_node || job.blocked_command) && (
             <span data-testid="ha-job-blocked-where">
               <b className="font-mono">{job.blocked_node || '-'}</b>{job.blocked_command ? <> · <code className="font-mono break-all">{job.blocked_command}</code></> : null}
             </span>
           )}
-          <span className="text-amber-700 dark:text-amber-300" data-testid="ha-job-blocked-todo">{blockedWhy?.todo ?? L.blockedTodo}</span>
+          <span className="text-amber-700 dark:text-amber-300" data-testid="ha-job-blocked-todo">{blockedWhy?.todo ?? (notYetUndone ? L.notYetUndoneTodo : L.blockedTodo)}</span>
           {rollbackNodes && (
             <div>
-              <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={live || undoing} data-testid="ha-job-blocked-undo">{L.blockedRetry}</Button>
+              <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={live || undoing} data-testid="ha-job-blocked-undo">{notYetUndone ? L.rollback : L.blockedRetry}</Button>
             </div>
           )}
         </div>
@@ -612,6 +616,11 @@ export default function HaJobProgress({
       ) : (job.error || job.message) && (
         <span className="text-13 text-rose-500">{[job.error, job.message].filter(Boolean).join(': ')}</span>
       )}
+      {inDetails && (inDetails.unrestored + inDetails.left + inDetails.warnings) > 0 && (
+        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-in-details" data-unrestored={inDetails.unrestored} data-left={inDetails.left} data-warnings={inDetails.warnings}>
+          {L.moreInDetails(inDetails)}
+        </span>
+      )}
       {view === 'details' && ENDED_UNWELL.has(job.job_status) && sshLabels && (
         <FailureSummary job={job} L={L} causes={causes} sshLabels={sshLabels} part="details" />
       )}
@@ -624,7 +633,7 @@ export default function HaJobProgress({
       {RS && stalled && (
         <div className="flex flex-col gap-2 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-job-stalled">
           <Typography variant="h4">{L.stalledTitle}</Typography>
-          <span>{stalledNote ?? L.stalledNote}</span>
+          <span>{L.stalledNote}</span>
           {rollbackNodes && (
             <>
               <Checkbox label={L.stalledConfirm} checked={stallUndoAgreed} onChange={(e) => setStallUndoAgreed(e.target.checked)} data-testid="ha-job-stalled-confirm" />
@@ -635,8 +644,8 @@ export default function HaJobProgress({
           )}
         </div>
       )}
-      {covers && jobNodes.length > 0 && (
-        <span className="text-13" data-testid="ha-job-nodes">{L.nodes}: {jobNodes.map((n) => `${n.host} (${n.role}${n.new ? `, ${L.newNode}` : ''})`).join(', ')}</span>
+      {covers && Array.isArray(job.nodes) && job.nodes.length > 0 && (
+        <span className="text-13">{L.nodes}: {job.nodes.map((n) => `${n.host} (${n.role}${n.new ? `, ${L.newNode}` : ''})`).join(', ')}</span>
       )}
       {RS && undoLate && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-undo-late">{L.undoLate}</span>}
       {job.requestError && <span className="text-13 text-rose-500">{job.requestError}</span>}

@@ -7,7 +7,7 @@ import { LockError } from '@error/lock/lock-error';
 import { HaJobNode, HaJobRegistry } from './ha-job-registry';
 import { HaGroupGuard, HaJobKind, holdsLock, kindOfJob } from './ha-group-guard';
 import { Injectable } from '@nestjs/common';
-import { HaAddNodesCleanupDto, HaAddNodesDto, HaRestartDto, HaRestartRollbackDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
+import { HaAddNodesCleanupDto, HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
 import {
   HaReloadCmsRequest,
   HaStartDatabaseCmsRequest,
@@ -23,6 +23,10 @@ import {
   HeartbeatListCmsResponse,
 } from '@type/cms-response';
 import { HeartbeatListClientRequest, HeartbeatListClientResponse } from '@api-interfaces';
+import { CMS_CONFNAME_HACONF } from '@database/database.constants';
+import { GetAllSysParamCmsRequest } from '@type/cms-request/get-all-sys-param-cms-request';
+import { GetAllSysParamCmsResponse } from '@type/cms-response/get-all-sys-param-cms-response';
+import { parseHaPortIdFromHaConf } from '@util';
 
 /**
  * POC (HA node add, HA restart): the one CMS task of HA jobs, on the host the job runs from (the master, or a
@@ -353,7 +357,7 @@ export class HaService extends BaseService {
 
   /** Marks a run's record as gone (the records of its kind). */
   private markGone(userId: string, hostUid: string, uuid: string, kind: HaJobKind) {
-    return this.jobRegistry.markGone(userId, hostUid, uuid, kind);
+    return kind === 'add-nodes' ? this.jobRegistry.markGone(userId, hostUid, uuid) : Promise.resolve(false);
   }
 
   private async pocCall(userId: string, hostUid: string, request: CmsPocRequest, timeoutMs?: number) {
@@ -455,6 +459,20 @@ export class HaService extends BaseService {
   }
 
   /**
+   * The group's heartbeat port (`[common]` `ha_port_id` of this host's cubrid_ha.conf), for the job to test between
+   * the nodes and to write on a single server it promotes. Undefined when it cannot be read or is not set: CMS then
+   * takes the engine's default.
+   */
+  private async haPortId(userId: string, hostUid: string): Promise<string | undefined> {
+    try {
+      const res = await this.executeCmsRequest<GetAllSysParamCmsRequest, GetAllSysParamCmsResponse>(userId, hostUid, { task: 'getallsysparam', confname: CMS_CONFNAME_HACONF });
+      return parseHaPortIdFromHaConf(res);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * POC: starts a node add (CMS ha_task, job add_nodes): `plan` checks every node and writes
    * what run would do, changing nothing; `run` adds the new nodes. Returns its
    * uuid; the result comes through status. The restart confirmations go only
@@ -470,8 +488,10 @@ export class HaService extends BaseService {
     const busy = await this.groupGuard.check(userId, hostUid, nodeNames, (u, h, id, kind) => this.jobState(u, h, id, kind));
     if (busy) return busy;
     const accounts = run ? undefined : await this.liveDbAccounts(userId, hostUid, request.checkDbNames);
+    const haPortId = await this.haPortId(userId, hostUid);
     const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest(request.action, {
       job: CMS_JOB['add-nodes'],
+      ha_port_id: haPortId,
       new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
       existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
       db_names: promoting ? request.dbNames.join(',') : undefined,
@@ -631,91 +651,5 @@ export class HaService extends BaseService {
       uuid: request.uuid,
       new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
     }))));
-  }
-
-  /**
-   * POC (HA restart): plans or runs the full restart of the HA group (CMS ha_task, job restart, scope group). `plan`
-   * checks every node (node_checks, preflight_failures) and changes nothing; `run` stops every node, starts the old Master first
-   * and then the others, and checks the replication. Nothing of the settings is written: what the user saved is read
-   * by the restart. The full stop is agreed with run (confirm_full_restart).
-   */
-  @HandleCmsErrors()
-  async restartGroup(userId: string, hostUid: string, request: HaRestartDto) {
-    const run = request.action === 'run';
-    const yes = (on?: boolean) => (run && on ? 'yes' : undefined);
-    // Another job on this group (this host, or one of these nodes) first: refused as data, with that job.
-    const nodeNames = request.existingNodes.map((n) => n.host);
-    const busy = await this.groupGuard.check(userId, hostUid, nodeNames, (u, h, id, kind) => this.jobState(u, h, id, kind));
-    if (busy) return busy;
-    const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest(request.action, {
-      job: CMS_JOB.restart,
-      scope: 'group',
-      existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
-      repl_verify_sec: request.replVerifySec === undefined ? undefined : String(request.replVerifySec),
-      confirm_full_restart: yes(request.confirmFullRestart),
-      clear_stale_locks: yes(request.clearStaleLocks),
-      take_over_lost_owner: yes(request.takeOverLostOwner),
-      auto_rollback: request.autoRollback ? 'yes' : 'no',
-    })));
-    if ((res as { busy?: unknown })?.busy) return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, true);
-    // A run is kept (without passwords) so it can be found again after the browser closed, apart from node add runs.
-    const uuid = (res as { uuid?: unknown })?.uuid;
-    if (run && typeof uuid === 'string' && uuid) {
-      // As for a node add run: known to the guard first, and its uuid answered even when it cannot be kept here.
-      this.groupGuard.started(userId, hostUid, 'restart', uuid, nodeNames);
-      try {
-        await this.jobRegistry.add(userId, hostUid, {
-          uuid,
-          action: 'run',
-          startedAt: new Date().toISOString(),
-          newNodes: [],
-          existingNodes: request.existingNodes.map((n) => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint, ...(n.ip ? { ip: n.ip } : {}) })),
-        }, 'restart');
-      } catch (err) {
-        return { ...(res as Record<string, unknown>), registry_error: registryErrorText(err) };
-      }
-    }
-    return res;
-  }
-
-  /** POC: the HA restart runs started on this host (newest first), with the nodes' logins but no password. */
-  async restartJobs(userId: string, hostUid: string) {
-    return this.jobRegistry.list(userId, hostUid, 'restart');
-  }
-
-  /** POC: a restart job's state, its steps, its checks and the log after `offset` (ha_task, action status). */
-  @HandleCmsErrors()
-  async restartStatus(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    const res = await this.withJobGone(userId, hostUid, request.uuid, 'restart', () => this.pocCall(userId, hostUid, this.taskRequest('status', {
-      uuid: request.uuid,
-      offset: String(request.offset ?? 0),
-    })));
-    return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, false);
-  }
-
-  /** POC: cancels the running restart job (ha_task, action cancel). */
-  @HandleCmsErrors()
-  async cancelRestart(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    return this.withJobGone(userId, hostUid, request.uuid, 'restart', () => this.withRefusal(['job_not_running', 'cancel_failed'], () => (
-      this.pocCall(userId, hostUid, this.taskRequest('cancel', { uuid: request.uuid }))
-    )));
-  }
-
-  /**
-   * POC: undoes a stopped restart job (ha_task, action rollback, same uuid): the nodes it stopped are started again,
-   * the old Master first. No file is changed. Needs the other nodes' logins again.
-   */
-  @HandleCmsErrors()
-  async rollbackRestart(userId: string, hostUid: string, request: HaRestartRollbackDto) {
-    return this.withJobGone(userId, hostUid, request.uuid, 'restart', () => this.withRefusal(['abandon_node_alive', 'abandon_node_unchecked'], () => (
-      this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest('rollback', {
-        uuid: request.uuid,
-        existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
-        abandon_nodes: request.abandonNodes?.length ? request.abandonNodes : undefined,
-        // Agreed again for each undo: CMS does not keep the run's agreement for it.
-        take_over_lost_owner: request.takeOverLostOwner ? 'yes' : undefined,
-        confirm_abandon_unchecked: request.confirmAbandonUnchecked ? 'yes' : undefined,
-      })))
-    )));
   }
 }

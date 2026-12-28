@@ -1258,6 +1258,11 @@ export class DatabaseLifecycleService extends BaseService {
     return this.holdingDatabases(userId, hostUid, [...haNode.haDbNames], 'restartHaNode', async () => {
       const stop: BulkDatabaseActionResult = { succeeded: [], failed: [], skipped: [] };
       await this.runHaNodeAction(userId, hostUid, haNode, 'stop', stop);
+      // The stop request failed (CMS refused it, e.g. an HA job holds the node) and HA was not seen stopped: no wait,
+      // no start; the stop step carries CMS's answer.
+      if (stop.failed.some((f) => (f as { sendFailure?: unknown }).sendFailure)) {
+        return { role: role ?? 'unknown', stop, start: null, roleAfter: await this.readHaRole(userId, hostUid) };
+      }
       // The start waits until the running list shows the HA databases down, also after a stop step taken as done
       // without that list (it could not be read then); not seen down in time: nothing is started.
       if (!(await this.haDatabasesDown(userId, hostUid, haNode.haDbNames))) {
