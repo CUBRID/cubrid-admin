@@ -706,6 +706,7 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
             nodes={newNodes}
             selected={selNewId}
             onSelect={setSelNew}
+            onRemove={newNodes.length > 1 ? (node) => setNewNodes((prev) => prev.filter((n) => n.id !== node.id)) : undefined}
             testId="ha-new-nodes"
             itemKey={(node, index) => String(index + 1)}
             itemLabel={(node, index) => node.ssh.host.trim() || W.newNodeTitle(index + 1)}
@@ -731,7 +732,6 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
                   hostUid={hostUid}
                   node={node}
                   onChange={patchIn(setNewNodes, node.id)}
-                  onRemove={newNodes.length > 1 ? () => setNewNodes((prev) => prev.filter((n) => n.id !== node.id)) : undefined}
                   L={L}
                   labels={sshLabels(W.newNodeHost)}
                   causes={W.sshCauses}

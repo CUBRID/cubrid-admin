@@ -59,6 +59,25 @@ it('lists the nodes with where each login stands, shows the picked one\'s card, 
   expect(q('ha-peers-item-harep').getAttribute('aria-pressed')).toBe('true');
   // The entry for all stays (what it holds is kept), hidden.
   expect(q('bulk-input').closest('.hidden')).not.toBeNull();
+  // No way to take a node off is given: no remove button.
+  expect(container.querySelector('[data-testid^="ha-peers-remove-"]')).toBeNull();
+});
+
+it('takes a node off the list by the button beside its item, without picking it', async () => {
+  const nodes = [node(1, 'haslave'), node(2, '')];
+  const onSelect = vi.fn();
+  const onRemove = vi.fn();
+  await act(async () => root.render(
+    <Provider store={store}>
+      <SshNodePager nodes={nodes} selected={1} onSelect={onSelect} onRemove={onRemove} testId="ha-new-nodes" renderCard={() => null} />
+    </Provider>,
+  ));
+  expect(q('ha-new-nodes-remove-haslave').textContent).toBe(L.removeReplica);
+  // Beside the item, not inside it.
+  expect(q('ha-new-nodes-item-2').contains(q('ha-new-nodes-remove-2'))).toBe(false);
+  await act(async () => q('ha-new-nodes-remove-2').click());
+  expect(onRemove).toHaveBeenCalledWith(nodes[1]);
+  expect(onSelect).not.toHaveBeenCalled();
 });
 
 it('shows one part at a time with a button per part, the shown one pressed', async () => {

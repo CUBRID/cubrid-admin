@@ -30,10 +30,10 @@ const SSH_FIELDS = [
  * The IP is optional (without a label for it the field is not shown).
  * `hostLocked`: the host comes from the HA settings and cannot be changed here.
  * `causes`/`sshLabels`: a failed check's cause and what to do, by CMS's code.
- * `testId`: the card's; its parts take it as a prefix (`-host`, `-sshPort`, `-osUser`, `-osPassword`, `-ip`, `-remove`,
+ * `testId`: the card's; its parts take it as a prefix (`-host`, `-sshPort`, `-osUser`, `-osPassword`, `-ip`,
  * `-check`, `-result` with data-result, `-problem`, `-accept-key`).
  */
-export default function SshTargetCard({ hostUid, title, node, onChange, onRemove, disabled, hostLocked = false, L, labels, causes = {}, sshLabels, testId }) {
+export default function SshTargetCard({ hostUid, title, node, onChange, disabled, hostLocked = false, L, labels, causes = {}, sshLabels, testId }) {
   const part = (name, fallback) => (testId ? `${testId}-${name}` : fallback);
   const setField = (key) => (e) => onChange({
     ssh: { ...node.ssh, [key]: e.target.value },
@@ -80,12 +80,7 @@ export default function SshTargetCard({ hostUid, title, node, onChange, onRemove
   const filled = node.ssh.host.trim() && node.ssh.osUser.trim() && !ipBad;
   return (
     <div className="flex flex-col gap-3" data-testid={testId}>
-      {(title || onRemove) && (
-        <div className="flex items-center gap-3">
-          {title && <Typography variant="h4">{title}</Typography>}
-          {onRemove && <Button size="sm" variant="ghost" onClick={onRemove} disabled={disabled} data-testid={part('remove')}>{L.removeReplica}</Button>}
-        </div>
-      )}
+      {title && <Typography variant="h4">{title}</Typography>}
       <div className="grid grid-cols-3 gap-3">
         {SSH_FIELDS.filter(({ key, optional }) => !optional || labels[key]).map(({ key, type, autoComplete }) => (
           <Input
