@@ -250,6 +250,33 @@ it('says a new node\'s name that is not its uname -n under the list, also while 
   expect(nextButton().disabled).toBe(true);
 });
 
+it('takes a row added by mistake off the list, from a node\'s card and from the entry for all, so Next works again', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.check.mockImplementation(async (_h, body) => ({ result: body.hostKeyFingerprint ? 'ok' : 'hostkey_unknown', hostkey_sha256: 'SHA256:k', remote_hostname: body.host }));
+  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  await click(nextButton());
+  // One row: it stays, with no button to take it off.
+  expect(tid('ha-new-nodes-remove-1')).toBeNull();
+  await confirmNewNode(1, 'ns1');
+  expect(nextButton().disabled).toBe(false);
+  // An empty row added: Next is held back until it is taken off.
+  await click(tid('ha-new-node-add'));
+  expect(nextButton().disabled).toBe(true);
+  await click(tid('ha-new-nodes-remove-2'));
+  expect(tid('ha-new-nodes-item-2')).toBeNull();
+  expect(tid('ha-new-nodes-item-1').getAttribute('data-state')).toBe('confirmed');
+  expect(nextButton().disabled).toBe(false);
+  // The same while the entry for all is shown (no node's card there).
+  await click(tid('ha-new-node-add'));
+  await click(tid('ha-new-nodes-item-bulk'));
+  expect(tid('ha-bulk-new')).not.toBeNull();
+  expect(tid('ha-new-node-2')).toBeNull();
+  await click(tid('ha-new-nodes-remove-2'));
+  expect(tid('ha-new-nodes-item-2')).toBeNull();
+  expect(tid('ha-new-node-1-ssh-host').value).toBe('ns1');
+  expect(nextButton().disabled).toBe(false);
+});
+
 const okCheck = async (_h, body) => ({ result: body.hostKeyFingerprint ? 'ok' : 'hostkey_unknown', hostkey_sha256: `SHA256:${body.host}`, remote_hostname: body.host });
 const labelled = (scope, label) => document.getElementById([...scope.querySelectorAll('label[for]')].find((l) => l.textContent.trim().startsWith(label)).htmlFor);
 const confirmNewNode = async (n, host) => {
