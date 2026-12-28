@@ -54,7 +54,7 @@ export class HaController {
   @SkipActionLog()
   @Post('add-nodes/check-connection')
   async checkSshConnection(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaSshCheckDto) {
-    this.logger.log(`HA node add POC: ssh check from host ${hostUid}`);
+    this.logger.log(`HA node add: ssh check from host ${hostUid}`);
     return await this.haService.checkSshConnection(req.user.sub, hostUid, body);
   }
 
@@ -66,7 +66,7 @@ export class HaController {
   @LogAction('ha.add_nodes')
   @Post('add-nodes/start')
   async addNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesDto) {
-    this.logger.log(`HA node add POC: ${body.action} on host ${hostUid}`);
+    this.logger.log(`HA node add: ${body.action} on host ${hostUid}`);
     return await this.haService.addNodes(req.user.sub, hostUid, body);
   }
 
@@ -112,7 +112,7 @@ export class HaController {
   @LogAction('ha.force_unlock')
   @Post('add-nodes/force-unlock')
   async forceUnlockAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA node add POC: force unlock on host ${hostUid}`);
+    this.logger.log(`HA node add: force unlock on host ${hostUid}`);
     return await this.haService.forceUnlock(req.user.sub, hostUid, body, 'add-nodes');
   }
 
@@ -125,7 +125,7 @@ export class HaController {
   @LogAction('ha.force_unlock_line')
   @Post('add-nodes/force-unlock-line')
   async forceUnlockLineAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA node add POC: force unlock line on host ${hostUid}`);
+    this.logger.log(`HA node add: force unlock line on host ${hostUid}`);
     return await this.haService.forceUnlockLine(req.user.sub, hostUid, body, 'add-nodes');
   }
 
@@ -137,7 +137,7 @@ export class HaController {
   @LogAction('ha.cancel_add_nodes')
   @Post('add-nodes/cancel')
   async cancelAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA node add POC: cancel on host ${hostUid}`);
+    this.logger.log(`HA node add: cancel on host ${hostUid}`);
     return await this.haService.cancelAddNodes(req.user.sub, hostUid, body);
   }
 
@@ -149,7 +149,7 @@ export class HaController {
   @LogAction('ha.rollback_add_nodes')
   @Post('add-nodes/rollback')
   async rollbackAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesRollbackDto) {
-    this.logger.log(`HA node add POC: rollback on host ${hostUid}`);
+    this.logger.log(`HA node add: rollback on host ${hostUid}`);
     return await this.haService.rollbackAddNodes(req.user.sub, hostUid, body);
   }
 
@@ -161,7 +161,7 @@ export class HaController {
   @LogAction('ha.cleanup_add_nodes')
   @Post('add-nodes/cleanup')
   async cleanupAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesCleanupDto) {
-    this.logger.log(`HA node add POC: cleanup on host ${hostUid}`);
+    this.logger.log(`HA node add: cleanup on host ${hostUid}`);
     return await this.haService.cleanupAddNodes(req.user.sub, hostUid, body);
   }
 }

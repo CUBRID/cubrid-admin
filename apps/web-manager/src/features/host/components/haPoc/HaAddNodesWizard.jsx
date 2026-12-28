@@ -34,8 +34,11 @@ import { buildAddNodesRequest, convertPlan, hostsEntriesFrom, newNodesProblem, s
 // running database). Every database in ha_db_list goes to the new nodes, and
 // every existing node (slaves, replicas, the master when run on a slave)
 // gets the new ones registered. A wizard: target, nodes to add, existing
-// nodes, options, summary, progress. Each step's checks must pass before
-// Next; passwords stay in this state and go only into the requests.
+// nodes, options, the plan to review, progress, result. Each step's checks
+// must pass before Next; passwords stay in this state and go only into the
+// requests. Once the run starts, the job's state picks the step: progress
+// while it (or its undo) goes on, the result once it ends, where the
+// progress can be looked at again. The steps before it are not gone back to.
 // CMS (ha_task, job add_nodes: a script and the API that runs it) first makes a plan
 // (every node checked, the roles, what changes, the databases that restart,
 // the steps), changing nothing; the summary shows it with the confirmations
@@ -47,6 +50,7 @@ const STEP_EXISTING = 2;
 const STEP_OPTIONS = 3;
 const STEP_SUMMARY = 4;
 const STEP_PROGRESS = 5;
+const STEP_RESULT = 6;
 // How many of this host's latest runs are looked at for one still going or to undo.
 const RESUME_LOOKUP = 5;
 // registryError: the run started but this server could not keep it (the API server's registry_error).
@@ -139,6 +143,13 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // told as such: it may still go on in CMS, so its window keeps it for the next look.
   const runLiveUuid = isJobLive(runJob) ? runJob.uuid : null;
   const notWatched = runJob?.job_status === NOT_WATCHED;
+  // An ended run is shown as its result; its progress (steps, log) can be looked at again, until its state changes
+  // (an undo started, its end told again otherwise). One no longer watched has not ended (CMS may still run it):
+  // it stays on its progress.
+  const endKey = runJob && !runLiveUuid && !notWatched ? `${runJob.uuid}|${runJob.action ?? ''}|${runJob.job_status ?? ''}` : null;
+  const [progressViewOf, setProgressViewOf] = useState(null);
+  const shownStep = !runJob || step < STEP_PROGRESS ? step
+    : !endKey || progressViewOf === endKey ? STEP_PROGRESS : STEP_RESULT;
   const reportedRun = useRef(null);
   useEffect(() => {
     if (runLiveUuid === reportedRun.current) return;
@@ -454,7 +465,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
 
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
   const nodeList = (nodes) => (nodes.length ? nodes.map((node) => `${node.ssh.host.trim()} (${roleName[node.role]})`).join(', ') : W.none);
-  const stepNames = [W.stepTarget, W.stepNewNodes, W.stepReplicas, W.stepOptions, W.stepSummary, W.stepProgress];
+  const stepNames = [W.stepTarget, W.stepNewNodes, W.stepReplicas, W.stepOptions, W.stepSummary, W.stepProgress, W.stepResult];
   const sshLabels = (hostLabel) => ({
     host: hostLabel, sshPort: L.sshPort, osUser: L.osUser, osPassword: L.osPassword, acceptFingerprint: W.acceptNodeFingerprint,
     ip: W.nodeIp, ipHint: W.nodeIpHint, ipInvalid: W.ipInvalid,
@@ -463,7 +474,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   return (
     <div className="flex flex-col gap-8">
       <div className="pb-6">
-        <Steps steps={stepNames} currentStep={step} />
+        <Steps steps={stepNames} currentStep={shownStep} />
       </div>
 
       {step === STEP_TARGET && !runJob && (
@@ -828,9 +839,12 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         </section>
       )}
 
-      {step === STEP_PROGRESS && runJob && (
+      {/* One progress for both steps: its state (an undo's agreements, a request on its way) stays when the step changes. */}
+      {shownStep >= STEP_PROGRESS && runJob && (
         <section className="flex flex-col gap-3">
-          <Typography variant="h3">{W.stepProgress}</Typography>
+          <Typography variant="h3">
+            {shownStep === STEP_RESULT ? W.stepResult : runJob.phase === 'rollback' || runJob.action === 'rollback' ? W.stepUndoProgress : W.stepProgress}
+          </Typography>
           {resumed?.noRecord && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-no-record">{W.unfinishedNoRecordNote}</span>}
           {resumed && recordsError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-records-error-progress">{W.recordsFailed(recordsError)}</span>}
           <HaJobProgress
@@ -846,11 +860,22 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
             rollbackNodes={resumed ? (resumed.noRecord ? null : { newNodes: resumed.newNodes, existingNodes: resumed.existingNodes }) : jobNodes}
             passwordsKnown={!resumed}
             recovery={recovery}
+            view={shownStep === STEP_RESULT ? 'result' : 'progress'}
           />
+          {shownStep === STEP_RESULT && (
+            <div>
+              <Button variant="secondary" onClick={() => setProgressViewOf(endKey)} data-testid="ha-wizard-view-progress">{W.viewProgress}</Button>
+            </div>
+          )}
+          {shownStep === STEP_PROGRESS && endKey && (
+            <div>
+              <Button variant="secondary" onClick={() => setProgressViewOf(null)} data-testid="ha-wizard-view-result">{W.viewResult}</Button>
+            </div>
+          )}
         </section>
       )}
 
-      {step !== STEP_PROGRESS && (
+      {shownStep < STEP_PROGRESS && (
         <div className="flex gap-2">
           <Button variant="secondary" onClick={back} disabled={step === STEP_TARGET || waiting || isJobLive(planJob)}>{W.prev}</Button>
           {step < STEP_SUMMARY && <Button onClick={() => setStep((s) => s + 1)} disabled={!stepOk[step]}>{W.next}</Button>}

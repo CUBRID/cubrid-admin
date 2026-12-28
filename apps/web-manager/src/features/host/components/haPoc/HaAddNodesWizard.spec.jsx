@@ -349,6 +349,70 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
   }
 });
 
+it('shows a run as its progress while it goes on, then as its result, its progress looked at again, and an undo as its own progress', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const title = () => container.querySelector('h3')?.textContent;
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  try {
+    await toSummary(haDb);
+    expect(title()).toBe('Review the plan');
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({
+      uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
+      plan: { local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb', 'hadb2'], nodes: [], convert: null, confirm_required: [], node_paths: [], changes: [], warnings: [], steps: [] },
+    });
+    await click(button('Get the plan'));
+    await poll();
+
+    const step = { no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '' };
+    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', action: 'run', job_status: 'running', phase: 'run', step_no: 1, step_count: 1, steps: [{ ...step, state: 'running' }], output: 'go\n' });
+    await click(button('Start'));
+    await poll();
+    // Progress: the steps, the log and Cancel; no undo, and no way back to the steps before.
+    expect(title()).toBe('Progress');
+    expect(q('ha-job-steps')).not.toBeNull();
+    expect(q('ha-job-log').textContent).toContain('go');
+    expect(q('ha-job-cancel').disabled).toBe(false);
+    expect(q('ha-job-undo')).toBeNull();
+    expect(button('Previous')).toBeUndefined();
+    expect(q('ha-wizard-view-progress')).toBeNull();
+
+    // It stops mid-way: the result, with the undo, without the steps and the log.
+    mocks.status.mockResolvedValue({ uuid: 'r1', action: 'run', job_status: 'interrupted', phase: 'done', steps: [{ ...step, state: 'failed' }], output: 'go\nboom\n' });
+    await poll();
+    expect(title()).toBe('Result');
+    expect(q('ha-job-steps')).toBeNull();
+    expect(q('ha-job-log')).toBeNull();
+    expect(q('ha-job-cancel')).toBeNull();
+    expect(q('ha-job-undo')).not.toBeNull();
+
+    // Its progress looked at again: the steps and the whole log, Cancel off; then back to the result.
+    await click(q('ha-wizard-view-progress'));
+    expect(title()).toBe('Progress');
+    expect(q('ha-job-log').textContent).toContain('boom');
+    expect(q('ha-job-cancel').disabled).toBe(true);
+    expect(q('ha-job-undo')).toBeNull();
+    await click(q('ha-wizard-view-result'));
+    expect(title()).toBe('Result');
+
+    // The undo goes on as a progress of its own, and ends on the result again.
+    mocks.rollback.mockResolvedValue({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', action: 'rollback', job_status: 'running', phase: 'rollback', steps: [{ ...step, title: 'Undo', state: 'running' }], output: 'go\nboom\nundo\n' });
+    await click(q('ha-job-undo'));
+    expect(title()).toBe('Undo progress');
+    expect(q('ha-job-cancel').disabled).toBe(false);
+    await poll();
+    expect(q('ha-job-log').textContent).toContain('undo');
+    mocks.status.mockResolvedValue({ uuid: 'r1', action: 'rollback', job_status: 'rolled_back', phase: 'done', steps: [{ ...step, title: 'Undo', state: 'done' }], output: 'go\nboom\nundo\n' });
+    await poll();
+    expect(title()).toBe('Result');
+    expect(q('ha-job-steps')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('shows on which node and path the plan failed', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
@@ -534,7 +598,12 @@ it('finds a run left unfinished on this host and undoes it, asking the passwords
   expect(banner.textContent).toContain('haxs1, haxr1');
   expect(banner.textContent).toContain('interrupted');
   await click([...banner.querySelectorAll('button')].find((b) => b.textContent === 'Open'));
+  // An ended run opens on its result; its log is in the progress, looked at again from there.
+  expect(container.querySelector('[data-testid="ha-job-log"]')).toBeNull();
+  await click(button('See the progress again'));
   expect(text()).toContain('log so far');
+  expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
+  await click(button('Back to the result'));
 
   await click(button('Undo'));
   const dialog = document.querySelector('[data-testid="ha-relog-modal"]');
@@ -843,6 +912,10 @@ it('keeps a resumed run whose state cannot be read, says so after a few tries, a
     // Told as no longer watched (it may still run in CMS), not as ended.
     expect(onRunChange).toHaveBeenLastCalledWith(null, { stillRunning: true });
     expect(container.querySelector('[data-testid="ha-job-not-watched"]')).not.toBeNull();
+    // Not ended: it stays on its progress, not shown as a result.
+    expect(container.querySelector('h3').textContent).toBe('Progress');
+    expect(container.querySelector('[data-testid="ha-wizard-view-result"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
     expect(container.querySelector('[data-testid="ha-job-poll-failing"]')).toBeNull();
   } finally {
     vi.useRealTimers();
@@ -864,7 +937,9 @@ it('stops asking about a run CMS no longer has, says so once, and releases it wi
     expect(container.querySelectorAll('[data-testid="ha-job-gone"]')).toHaveLength(1);
     // Ended, not only unwatched: the window forgets it and drops the lock.
     expect(onRunChange).toHaveBeenLastCalledWith(null, undefined);
-    // The steps seen so far stay; no undo, and no more asking.
+    // The steps seen so far stay, in the progress; no undo, and no more asking.
+    expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
+    await act(async () => container.querySelector('[data-testid="ha-wizard-view-progress"]').click());
     expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this server');
     expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
     const asked = mocks.status.mock.calls.length;

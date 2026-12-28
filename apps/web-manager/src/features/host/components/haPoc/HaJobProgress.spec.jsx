@@ -1107,3 +1107,29 @@ it('takes a late undo\'s state in place of the failed one', async () => {
     vi.useRealTimers();
   }
 });
+
+it('shows only its progress, or only its result, when a wizard shows them as two steps', async () => {
+  const nodes = { newNodes: [{ host: 'ns1' }], existingNodes: [] };
+  const job = {
+    uuid: 'u1', action: 'run', job_status: 'interrupted', phase: 'done', step_no: 1, step_count: 2, db_names: ['hadb'],
+    steps: [{ no: 1, id: 'precheck', title: 'Check', state: 'failed' }], log: 'L1\n',
+    unrestored: [{ node: 'ns1', kind: 'config', path: '/c/x' }],
+  };
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const show = (view) => act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={nodes} view={view} />));
+  await show('progress');
+  expect(q('ha-job-steps')).not.toBeNull();
+  expect(q('ha-job-log').textContent).toBe('L1\n');
+  expect(q('ha-job-cancel')).not.toBeNull();
+  expect(q('ha-job-undo')).toBeNull();
+  expect(q('ha-job-unrestored')).toBeNull();
+  await show('result');
+  expect(q('ha-job-steps')).toBeNull();
+  expect(q('ha-job-log')).toBeNull();
+  expect(q('ha-job-cancel')).toBeNull();
+  expect(q('ha-job-undo')).not.toBeNull();
+  expect(q('ha-job-unrestored').textContent).toContain('ns1 · config · /c/x');
+  // All of it by default (the windows that show the job in one place).
+  await show(undefined);
+  for (const id of ['ha-job-steps', 'ha-job-log', 'ha-job-cancel', 'ha-job-undo', 'ha-job-unrestored']) expect(q(id)).not.toBeNull();
+});
