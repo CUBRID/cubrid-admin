@@ -1133,3 +1133,24 @@ it('shows only its progress, or only its result, when a wizard shows them as two
   await show(undefined);
   for (const id of ['ha-job-steps', 'ha-job-log', 'ha-job-cancel', 'ha-job-undo', 'ha-job-unrestored']) expect(q(id)).not.toBeNull();
 });
+
+it('shows the databases booting while the run waits, and after it what a cancelled start left running and its warnings', async () => {
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const waiting = { uuid: 'u1', job_status: 'running', phase: 'run', waiting_for: 'master_server', waiting_node: 'hamaster', waiting_sec: 120, boot_state: 'recovering', recovery_percent: 45, recovery_phase: 'REDO', steps: [], log: '' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={waiting} setJob={() => {}} L={CM_KO.haSlavePoc} view="progress" />));
+  expect(q('ha-job-boot').textContent).toBe('그 노드의 DB 부팅: 복구 중(REDO 45%)');
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...waiting, boot_state: 'starting', recovery_percent: undefined }} setJob={() => {}} L={CM.haSlavePoc} view="progress" />));
+  expect(q('ha-job-boot').textContent).toBe('Databases booting there: starting');
+
+  const ended = { uuid: 'u1', job_status: 'cancelled', phase: 'done', steps: [], log: '', left_starting: 'ns1:cub_server:456:hadb;ns2:unknown', run_warnings: 'hamaster: its cubrid heartbeat start ended with an error (1), but its databases are active: taken as started' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={ended} setJob={() => {}} L={CM.haSlavePoc} view="result" />));
+  expect(q('ha-job-boot')).toBeNull();
+  expect(q('ha-job-left-starting').textContent).toContain('The next stop of that node ends them.');
+  expect(q('ha-job-left-starting').textContent).toContain('ns1: cub_server 456 hadb');
+  expect(q('ha-job-left-starting').textContent).toContain('ns2: could not be checked');
+  expect(q('ha-job-run-warnings').textContent).toContain('taken as started');
+  // Not on the progress.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={ended} setJob={() => {}} L={CM.haSlavePoc} view="progress" />));
+  expect(q('ha-job-left-starting')).toBeNull();
+  expect(q('ha-job-run-warnings')).toBeNull();
+});

@@ -5,7 +5,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, stepTitle, takeCmsAnswer } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, jobRunNotes, stepTitle, takeCmsAnswer } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -317,6 +317,7 @@ export default function HaJobProgress({
   const phases = fullRestartPhases(steps);
   const warnings = rollbackWarnings(job);
   const undoCancelled = rollbackCancelInfo(job);
+  const runNotes = jobRunNotes(job);
   const leftovers = live ? NO_LEFTOVERS : endLeftovers(job);
   const findings = nodeFindings(job);
   const notes = jobNotes(job);
@@ -407,6 +408,24 @@ export default function HaJobProgress({
       )}
       {R && job.job_status === 'force_unlocked' && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-force-unlocked">{L.forceUnlockedNote(job.force_unlocked_from, Number(job.force_unlocked_at) > 0 ? new Date(Number(job.force_unlocked_at) * 1000).toLocaleString() : '')}</span>
+      )}
+      {R && runNotes.runWarnings.length > 0 && (
+        <div className={box} data-testid="ha-job-run-warnings">
+          <Typography variant="label">{L.runWarningsTitle}</Typography>
+          {runNotes.runWarnings.map((w) => <span key={w} className="break-words">{w}</span>)}
+        </div>
+      )}
+      {/* A cancelled start's processes (shown with the cancelled undo there when it lists them). */}
+      {R && runNotes.leftStarting.length > 0 && !(undoCancelled?.leftStarting.length > 0) && (
+        <div className={box} data-testid="ha-job-left-starting">
+          <Typography variant="label">{L.leftStartingTitle}</Typography>
+          <span className="text-amber-700 dark:text-amber-300">{L.leftStartingNote}</span>
+          {runNotes.leftStarting.map((x) => (
+            <span key={`${x.host}|${x.program}|${x.pid}|${x.db}`} className="font-mono break-all">
+              {x.unknown ? L.leftStartingUnknown(x.host) : `${x.host}: ${[x.program, x.pid, x.db].filter(Boolean).join(' ')}`}
+            </span>
+          ))}
+        </div>
       )}
       {R && warnings.length > 0 && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-rollback-warnings">
@@ -502,6 +521,11 @@ export default function HaJobProgress({
       {P && live && L.waitingFor[job.waiting_for] && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-waiting">
           {L.waitingFor[job.waiting_for](Math.floor((Number(job.waiting_sec) || 0) / 60), job.waiting_node || '-')}
+        </span>
+      )}
+      {P && runNotes.boot && (
+        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-boot">
+          {L.bootLine(L.bootState[runNotes.boot.state] ?? runNotes.boot.state, runNotes.boot.percent, runNotes.boot.phase)}
         </span>
       )}
       {P && phases.length > 0 && (

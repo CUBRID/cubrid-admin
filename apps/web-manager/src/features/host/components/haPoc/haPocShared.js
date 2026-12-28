@@ -99,6 +99,29 @@ export const rollbackCancelInfo = (job) => {
   };
 };
 /**
+ * What a run says beside its steps (CMS status). `boot`: while it waits (waiting_for), how the databases boot on that
+ * node: boot_state none|starting|recovering|recovered|registered|unknown (no answer this time), and recovery_percent
+ * with recovery_phase (REDO|UNDO) only while the server logs its recovery; null when none. `leftStarting`: what a
+ * cancelled start left booting ("<host>:<program>:<pid>[:<db>]", ";" between them; "<host>:unknown" when its end
+ * could not be checked), which the next stop of that node ends. `runWarnings`: what the run took as done with a
+ * warning ("; " between them).
+ */
+export const jobRunNotes = (job) => {
+  const state = typeof job?.boot_state === 'string' ? job.boot_state.trim() : '';
+  const percent = job?.recovery_percent === undefined || job?.recovery_percent === null || job?.recovery_percent === ''
+    ? null : Number(job.recovery_percent);
+  return {
+    boot: isJobLive(job) && job?.waiting_for && state
+      ? { state, percent: Number.isFinite(percent) ? percent : null, phase: typeof job.recovery_phase === 'string' ? job.recovery_phase : '' }
+      : null,
+    leftStarting: itemList(job?.left_starting, ';').map((item) => {
+      const [host, program = '', pid = '', db = ''] = item.split(':');
+      return { host, program, pid, db, unknown: program === 'unknown' || !program };
+    }),
+    runWarnings: itemList(job?.run_warnings, ';'),
+  };
+};
+/**
  * What the job found on the nodes (CMS status): the nodes that started HA by themselves while a full restart had
  * the group stopped ("host:state ...": self_started, also on a job that ended well), who does not see whom in the
  * heartbeat status ("; ": nodes_not_seen) and the HA ports that did not get through ("; ": port_blocked).
