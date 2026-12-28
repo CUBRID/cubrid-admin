@@ -28,7 +28,6 @@ import {
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { DatabaseInfoService } from '@database/info/database-info.service';
 import { DatabaseUserService } from '@database/user/database-user.service';
-import { HaService } from '@ha';
 import { listLockObjects, lockOverview, summarizeLocks } from './lock-summary';
 import { isHostHaModeOnFromCubridConf } from '@util';
 import { CmsConfigService } from '@cms-config/cms-config.service';
@@ -91,8 +90,7 @@ export class DatabaseManagementService extends BaseService {
     private readonly databaseInfoService: DatabaseInfoService,
     private readonly databaseUserService: DatabaseUserService,
     private readonly cmsConfigService: CmsConfigService,
-    private readonly databaseConfigService: DatabaseConfigService,
-    private readonly haService: HaService
+    private readonly databaseConfigService: DatabaseConfigService
   ) {
     super(hostService, cmsClient);
   }
@@ -251,13 +249,12 @@ export class DatabaseManagementService extends BaseService {
       cmsRequest.volume = volume;
     }
 
-    // Refused while an HA job holds the node (CMS refuses it too).
-    return this.haService.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<CopyDbCmsRequest, CopyDbCmsResponse>(
+    return this.executeAsyncCmsJobRequest<CopyDbCmsRequest, CopyDbCmsResponse>(
       userId,
       hostUid,
-      { ...cmsRequest, ...fields },
+      cmsRequest,
       { skipStatusCheck: true, onUuid }
-    ));
+    );
   }
 
   async getDatabaseStartInfo(userId: string, hostUid: string): Promise<StartInfoClientResponse> {
@@ -696,13 +693,12 @@ export class DatabaseManagementService extends BaseService {
       cmsRequest.volume = [volumeMapping];
     }
 
-    // Refused while an HA job holds the node (CMS refuses it too).
-    return this.haService.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<RenameDatabaseCmsRequest, RenameDatabaseCmsResponse>(
+    return this.executeAsyncCmsJobRequest<RenameDatabaseCmsRequest, RenameDatabaseCmsResponse>(
       userId,
       hostUid,
-      { ...cmsRequest, ...fields },
+      cmsRequest,
       { skipStatusCheck: true, onUuid }
-    ));
+    );
   }
 
   /**

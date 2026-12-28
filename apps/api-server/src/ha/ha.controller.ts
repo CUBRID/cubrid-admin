@@ -113,7 +113,7 @@ export class HaController {
   @Post('add-nodes/force-unlock')
   async forceUnlockAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     this.logger.log(`HA node add: force unlock on host ${hostUid}`);
-    return await this.haService.forceUnlock(req.user.sub, hostUid, body, 'add-nodes');
+    return await this.haService.forceUnlock(req.user.sub, hostUid, body);
   }
 
   /**
@@ -126,7 +126,7 @@ export class HaController {
   @Post('add-nodes/force-unlock-line')
   async forceUnlockLineAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     this.logger.log(`HA node add: force unlock line on host ${hostUid}`);
-    return await this.haService.forceUnlockLine(req.user.sub, hostUid, body, 'add-nodes');
+    return await this.haService.forceUnlockLine(req.user.sub, hostUid, body);
   }
 
   /**

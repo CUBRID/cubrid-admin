@@ -9,7 +9,7 @@ export const HA_JOB_OPENERS = {
 };
 
 /**
- * The way to open the job that holds a group (lock_owner: { hostUid } from NCA's guard, or { host } from
+ * The way to open the job that holds a group (lock_owner: { hostUid } when NCA knows the job's host, or { host } from
  * CMS, matched to one of this user's hosts by address or name), or null when it cannot be opened here.
  */
 export function useHaJobOpener(openers = HA_JOB_OPENERS) {

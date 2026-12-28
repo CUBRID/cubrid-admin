@@ -5,8 +5,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { useHaJobOpener } from './haJobOpener';
 
 /**
- * POC (HA node add job): a start refused because another job holds the group (busy, from
- * NCA's guard or CMS's lock): which job and where, and the way to open it when it can be.
+ * POC (HA node add job): a start refused because another job holds the group (CMS's busy): which job and where, and the way to open it when it can be.
  */
 export default function BusyOwner({ busy, W, openers, testId = 'ha-busy' }) {
   const opener = useHaJobOpener(openers);

@@ -1712,7 +1712,7 @@ export const CM_KO = {
     recentEndedOpen: '결과 보기',
     pendingCheck: '다시 확인',
     busyTitle: '다른 HA 작업이 이 그룹을 쓰고 있음',
-    busyTask: { add_nodes: 'HA 노드 추가', restart: 'HA 재시작' },
+    busyTask: { add_nodes: 'HA 노드 추가' },
     busyOpen: '그 작업 열기',
     staleLocksTitle: '끝난 작업이 남긴 HA 그룹 잠금',
     staleLocksNote: '끝난 작업의 HA 그룹 잠금이 이 노드들에 남아 있음. 확인해야 실행이 넘겨받음',
@@ -2794,11 +2794,6 @@ export const CM_KO = {
     'lock/lock_not_found': '잠금을 찾을 수 없습니다.',
     'lock/permission_denied': '잠금 작업을 할 권한이 없습니다.',
     'lock/lock_already_held': '다른 작업이 이미 잠가 두었습니다.',
-    // An HA job (node add, settings apply) holds the node: HA start, stop, reload, startdb, stopdb, conf save not sent.
-    'lock/lock_already_held:HA_JOB': (d) => {
-      const j = d.haJob ?? {};
-      return `HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다(잠금 강제 해제로 풂): ${[j.job || j.task, j.uuid].filter(Boolean).join(' ')}${j.status ? ` (${j.status})` : ''}${j.host ? `, ${j.host}` : ''}`;
-    },
     'lock/stale_lock': '잠금이 만료되었습니다. 다시 시도하세요.',
     'lock/unknown': '파일 잠금 작업이 실패했습니다.',
     'storage/file_not_found': '파일을 찾을 수 없습니다.',

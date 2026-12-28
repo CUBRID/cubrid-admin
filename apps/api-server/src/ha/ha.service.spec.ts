@@ -4,7 +4,6 @@ import { HostService } from '@host';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { DatabaseUserService } from '@database/user/database-user.service';
 import { HaJobRegistry } from './ha-job-registry';
-import { HaGroupGuard } from './ha-group-guard';
 
 jest.mock('@common', () => ({
   ...jest.requireActual('@common'),
@@ -42,7 +41,6 @@ describe('HaService', () => {
         { provide: CmsHttpsClientService, useValue: cmsClient },
         { provide: DatabaseUserService, useValue: { isDbLoginActive: jest.fn() } },
         { provide: HaJobRegistry, useValue: { add: jest.fn(), list: jest.fn() } },
-        { provide: HaGroupGuard, useValue: { check: jest.fn().mockResolvedValue(null), started: jest.fn(), hostOf: jest.fn() } },
       ],
     }).compile();
 

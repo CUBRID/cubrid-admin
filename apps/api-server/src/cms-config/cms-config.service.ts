@@ -32,7 +32,6 @@ import { LogContentContainer } from '@type/cms-response/view-log-cms-response';
 import { BaseCmsResponse } from '@type/cms-response/base-cms-response';
 import { BaseService, HandleCmsErrors } from '@common';
 import { DatabaseUserService } from '@database/user/database-user.service';
-import { HaService } from '@ha/ha.service';
 import { CmsError } from '@error/cms/cms-error';
 import { resolveHostParamSchemas } from './param-schema.util';
 import { ConfigError } from '@error/config/config-error';
@@ -122,9 +121,6 @@ function assertUnchangedSinceLoaded(confname: string, loaded: string[], current:
  * @category Business Services
  * @since 1.0.0
  */
-// The conf files an HA job (node add, settings apply) edits: cubrid.conf, cubrid_ha.conf, databases.txt.
-const HA_JOB_CONFNAMES = ['cubridconf', 'haconf', 'databases'];
-
 @Injectable()
 export class CmsConfigService extends BaseService implements OnModuleInit, OnModuleDestroy {
   private readonly statdumpLeases = new Map<string, StatdumpWatcherLease>();
@@ -136,8 +132,7 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
   constructor(
     protected readonly hostService: HostService,
     protected readonly cmsClient: CmsHttpsClientService,
-    private readonly databaseUserService: DatabaseUserService,
-    private readonly haService: HaService
+    private readonly databaseUserService: DatabaseUserService
   ) {
     super(hostService, cmsClient);
   }
@@ -512,13 +507,17 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     confname: string,
     confdata: string[]
   ): Promise<SetSysParamClientResponse> {
-    const send = (fields = {}) => this.executeCmsRequest<SetSysParamCmsRequest, BaseCmsResponse>(
+    const cmsRequest: SetSysParamCmsRequest = {
+      task: 'setsysparam',
+      confname: confname,
+      confdata: confdata,
+    };
+
+    await this.executeCmsRequest<SetSysParamCmsRequest, BaseCmsResponse>(
       userId,
       hostUid,
-      { task: 'setsysparam', confname, confdata, ...fields }
+      cmsRequest
     );
-    // The files an HA job edits are not written while one holds the node (CMS refuses it too).
-    await (HA_JOB_CONFNAMES.includes(confname) ? this.haService.withHaJobLock(userId, hostUid, send) : send());
 
     // What start-info kept from this host's conf files is stale now.
     clearHostConfCache(hostUid);

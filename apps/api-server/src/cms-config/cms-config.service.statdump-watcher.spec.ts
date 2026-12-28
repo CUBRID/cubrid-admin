@@ -2,7 +2,6 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { HostService } from '@host';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { DatabaseUserService } from '@database/user/database-user.service';
-import { HaService } from '@ha/ha.service';
 import {
   CmsConfigService,
   STATDUMP_WATCHER_INTERVAL_SEC,
@@ -29,8 +28,6 @@ describe('CmsConfigService statdump watcher', () => {
         { provide: HostService, useValue: hostService },
         { provide: CmsHttpsClientService, useValue: cmsClient },
         { provide: DatabaseUserService, useValue: databaseUserService },
-        // No HA job holds the host: the request is sent as is.
-        { provide: HaService, useValue: { withHaJobLock: (_u: string, _h: string, send: (f: object) => unknown) => send({}) } },
       ],
     }).compile();
     service = module.get(CmsConfigService);
