@@ -9,6 +9,7 @@ import { isPromoteStep, rowsOf, warningsBesideTables } from './haPocShared';
 import StaleLocks from './StaleLocks';
 import OldRecords from './OldRecords';
 import HaSubViewTabs from './HaSubViewTabs';
+import { planSwitching } from './planSections';
 
 // POC (HA node add): what CMS's plan (ha_task, action plan) says it
 // will do, shown before run: the nodes and their roles, the promotion to HA
@@ -42,10 +43,11 @@ const OWN_BOX = new Set(['confirm_full_restart', 'clear_stale_locks', 'take_over
  * user gave (here or in the first step); `onAgree(key, on)`. `hostsEdits`,
  * `onEditHost`, `hostsStale`: the host name table's IPs the user typed (HostsTable).
  * `dbaPasswords`, `onDbaPassword(db, value)`: the dba passwords typed for removing an earlier node's records (OldRecords).
- * `section`: the part shown, all of it by default: 'overview' (the nodes, the promotion), 'hosts' (how each node finds
- * host names, the host name table, its IPs corrected there), 'changes' (what
- * changes in which file, one node at a time), 'paths', 'steps' (in a box of their own), 'checks' (archives, sizes and
- * transfer, the replication processes added, warnings), 'restart' (how the full
+ * `section`: the part shown, all of it by default (planSections): 'overview' (the nodes, the promotion), 'names' (how
+ * each node finds host names, when they switch), 'hosts' (the host name table, its IPs corrected there), 'changes'
+ * (the service and what changes in which file, one node at a time), 'env' (the environment and HA parameters that
+ * differ from this host, one node at a time), 'paths', 'steps' (in a box of their own), 'checks' (warnings, archives),
+ * 'transfer' (sizes and transfer, the replication processes added), 'restart' (how the full
  * restart goes), 'agree' (what is agreed or typed before the run: the restarts, the locks, an earlier node's records,
  * the tables without a primary key).
  */
@@ -79,14 +81,22 @@ export default function PlanView({
   // Existing nodes that find names with the OS while the job writes cubrid_hosts.conf (they switch, and the group restarts).
   const existingHosts = new Set(rowsOf(plan.nodes).filter((n) => !n.new).map((n) => n.host));
   const existingNames = rowsOf(plan.name_nodes).filter((n) => existingHosts.has(n.host));
-  const switching = !plan.convert && plan.name_resolution_used === 'cubrid_hosts' && existingNames.some((n) => !n.use_user_hosts);
+  const switching = planSwitching(plan);
   const serviceRows = rowsOf(plan.service_heartbeat?.nodes);
-  // The changes part shown one node at a time (all of them in the whole plan): its differences, service and settings.
-  const changeHosts = new Set([plan.env_diffs, plan.ha_param_diffs, plan.service_heartbeat?.nodes, plan.changes].flatMap((rows) => rowsOf(rows).map((r) => r.host)));
-  const changeNodes = [...rowsOf(plan.nodes).map((n) => n.host).filter((h) => changeHosts.has(h)), ...[...changeHosts].filter((h) => !rowsOf(plan.nodes).some((n) => n.host === h))];
+  // The changes and the differences shown one node at a time on their own parts (all of them in the whole plan).
+  const nodesOf = (lists) => {
+    const hosts = new Set(lists.flatMap((rows) => rowsOf(rows).map((r) => r.host)));
+    const known = rowsOf(plan.nodes).map((n) => n.host);
+    return [...known.filter((h) => hosts.has(h)), ...[...hosts].filter((h) => !known.includes(h))];
+  };
+  const pickNodes = section === 'changes' ? nodesOf([plan.service_heartbeat?.nodes, plan.changes])
+    : section === 'env' ? nodesOf([plan.env_diffs, plan.ha_param_diffs]) : [];
   const [changeNode, setChangeNode] = useState(null);
-  const changeShown = section === 'changes' && changeNodes.length > 1 ? (changeNodes.includes(changeNode) ? changeNode : changeNodes[0]) : null;
+  const changeShown = pickNodes.length > 1 ? (pickNodes.includes(changeNode) ? changeNode : pickNodes[0]) : null;
   const ofShown = (rows) => rowsOf(rows).filter((r) => !changeShown || r.host === changeShown);
+  const nodePicker = changeShown && (
+    <HaSubViewTabs view={changeShown} onView={setChangeNode} views={pickNodes} labels={Object.fromEntries(pickNodes.map((h) => [h, h]))} testId="ha-plan-change-node" />
+  );
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-plan" data-section={section}>
       {show('overview') && (
@@ -129,7 +139,7 @@ export default function PlanView({
 
       </>
       )}
-      {show('hosts') && switching && (
+      {show('names') && switching && (
         <div className="flex flex-col gap-1" data-testid="ha-plan-name-switch">
           <Typography variant="h4">{W.nameNodesTitle}</Typography>
           <span className="text-amber-700 dark:text-amber-300">{W.nameResSwitchNote}</span>
@@ -237,17 +247,9 @@ export default function PlanView({
         </div>
       )}
 
-      {show('changes') && (
+      {(section === 'changes' || section === 'env') && nodePicker}
+      {show('env') && (
       <>
-      {changeShown && (
-        <HaSubViewTabs
-          view={changeShown}
-          onView={setChangeNode}
-          views={changeNodes}
-          labels={Object.fromEntries(changeNodes.map((h) => [h, h]))}
-          testId="ha-plan-change-node"
-        />
-      )}
       <DiffTable rows={ofShown(plan.env_diffs)} title={W.envDiffsTitle} keyLabel={W.colVariable} W={W} testId="ha-plan-env-diffs" />
       <DiffTable rows={ofShown(plan.ha_param_diffs)} title={W.haParamDiffsTitle} keyLabel={W.colParameter} W={W} testId="ha-plan-ha-param-diffs" />
       </>
@@ -305,8 +307,8 @@ export default function PlanView({
         </div>
       )}
 
-      {show('checks') && <span>{W.planSizes(megabytes(plan.backup_bytes), megabytes(plan.transfer_bytes))}</span>}
-      {show('checks') && dbSizes.length > 0 && (
+      {show('transfer') && <span>{W.planSizes(megabytes(plan.backup_bytes), megabytes(plan.transfer_bytes))}</span>}
+      {show('transfer') && dbSizes.length > 0 && (
         <div className="flex flex-col gap-1" data-testid="ha-plan-transfer">
           <Typography variant="h4">{W.transferTitle}</Typography>
           <span>{Number(limit) > 0 ? W.transferAt(limit) : W.transferNoLimit}</span>
@@ -338,7 +340,7 @@ export default function PlanView({
           )}
         </div>
       )}
-      {show('checks') && rowsOf(plan.process_increase).length > 0 && (
+      {show('transfer') && rowsOf(plan.process_increase).length > 0 && (
         <span>{W.planProcesses}: {rowsOf(plan.process_increase).map((p) => `${p.host} +${p.copylogdb ?? 0}/+${p.applylogdb ?? 0}`).join(', ')}</span>
       )}
 

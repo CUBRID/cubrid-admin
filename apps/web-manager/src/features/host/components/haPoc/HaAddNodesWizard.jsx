@@ -14,7 +14,8 @@ import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 import SshTargetCard from './SshTargetCard';
 import SshNodePager from './SshNodePager';
 import HaSubViewTabs from './HaSubViewTabs';
-import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, causeOnlyText, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, jobNotes, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, rowsOf, stepTitle } from './haPocShared';
+import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, causeOnlyText, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, jobNotes, unfinishedFromHeld, isSshConfirmed, jobAfterParts, newSshNode, nodeIpOk, pathProblems, rowsOf, stepTitle } from './haPocShared';
+import { PLAN_SECTIONS, planSectionsOf } from './planSections';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -60,7 +61,6 @@ const STEP_PROGRESS = 7;
 const STEP_RESULT = 8;
 // Each step's name in the test ids (ha-wizard-step-<key>; the progress of an undo is 'undo-progress').
 const STEP_KEYS = ['target', 'new-nodes', 'existing', 'options', 'request', 'plan', 'agree', 'progress', 'result'];
-const PLAN_TABS = ['overview', 'hosts', 'changes', 'paths', 'restart', 'steps', 'checks'];
 // How many of this host's latest runs are looked at for one still going or to undo.
 const RESUME_LOOKUP = 5;
 // registryError: the run started but this server could not keep it (the API server's registry_error).
@@ -155,7 +155,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [selNew, setSelNew] = useState(null);
   const [selPeer, setSelPeer] = useState(null);
   // The part shown of the plan, of a plan that failed, of the progress and of the result.
-  const [planTab, setPlanTab] = useState(PLAN_TABS[0]);
+  const [planTab, setPlanTab] = useState(PLAN_SECTIONS[0]);
   const [planFailTab, setPlanFailTab] = useState(null);
   const [progressTab, setProgressTab] = useState('steps');
   const [resultTab, setResultTab] = useState('summary');
@@ -577,10 +577,15 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   ];
   const failPart = failParts.includes(planFailTab) ? planFailTab : failParts[0];
   const failShown = (part) => failPart === part;
-  const planTabs = planReady ? PLAN_TABS.filter((tab) => (tab !== 'paths' || rowsOf(planJob.plan.node_paths).length > 0)
-    && (tab !== 'restart' || Boolean(planJob.plan.full_restart?.needed))
-    && (tab !== 'hosts' || rowsOf(planJob.plan.hosts_table).length > 0 || rowsOf(planJob.plan.name_nodes).length > 0)) : PLAN_TABS;
+  const planTabs = planReady ? planSectionsOf(planJob.plan) : PLAN_SECTIONS;
   const planShown = planTabs.includes(planTab) ? planTab : planTabs[0];
+  // The job's parts: its replication checks on their own while it runs, and what it left after it.
+  const afterParts = jobAfterParts(runJob);
+  const progressTabs = afterParts.replication ? ['steps', 'log', 'replication'] : ['steps', 'log'];
+  const resultTabs = ['summary', 'details', ...(afterParts.after ? ['after'] : []), ...(afterParts.replication ? ['replication'] : [])];
+  const progressShown = progressTabs.includes(progressTab) ? progressTab : progressTabs[0];
+  const resultShown = resultTabs.includes(resultTab) ? resultTab : resultTabs[0];
+  const jobViewLabels = { steps: L.jobViewSteps, log: L.jobViewLog, replication: L.jobViewReplication, summary: L.jobViewSummary, details: L.jobViewDetails, after: L.jobViewAfter };
   const planViewProps = planReady ? {
     plan: planJob.plan,
     W,
@@ -1016,15 +1021,15 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
             rollbackNodes={resumed ? (resumed.noRecord ? null : { newNodes: resumed.newNodes, existingNodes: resumed.existingNodes }) : jobNodes}
             passwordsKnown={!resumed}
             recovery={recovery}
-            view={shownStep === STEP_RESULT ? resultTab : progressTab}
+            view={shownStep === STEP_RESULT ? resultShown : progressShown}
             lead={shownStep === STEP_RESULT ? (
               <>
-                <HaSubViewTabs view={resultTab} onView={setResultTab} views={['summary', 'details']} labels={{ summary: L.jobViewSummary, details: L.jobViewDetails }} />
+                <HaSubViewTabs view={resultShown} onView={setResultTab} views={resultTabs} labels={jobViewLabels} />
                 <Button size="sm" variant="secondary" onClick={() => setProgressViewOf(endKey)} data-testid="ha-wizard-view-progress">{W.viewProgress}</Button>
               </>
             ) : (
               <>
-                <HaSubViewTabs view={progressTab} onView={setProgressTab} views={['steps', 'log']} labels={{ steps: L.jobViewSteps, log: L.jobViewLog }} />
+                <HaSubViewTabs view={progressShown} onView={setProgressTab} views={progressTabs} labels={jobViewLabels} />
                 {endKey && <Button size="sm" variant="secondary" onClick={() => setProgressViewOf(null)} data-testid="ha-wizard-view-result">{W.viewResult}</Button>}
               </>
             )}

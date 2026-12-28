@@ -21,7 +21,8 @@ const cell = 'py-0.5 pr-6 align-top';
 /**
  * `job`: the run's status. `causes`/`sshLabels`: the cause and what to do by
  * CMS's code. Shown only for a run that ended without success. `part`: all of it by default; 'summary' where it
- * stopped and why (the changes only counted), 'details' what it had changed, one node at a time.
+ * stopped and why (the changes only counted; the command, the detail and, when the undo is blocked with its own
+ * to-do, the to-do left for the details), 'details' those and what it had changed, one node at a time.
  */
 export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 'all' }) {
   const steps = Array.isArray(job.steps) ? job.steps : [];
@@ -68,7 +69,7 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 
       ) : byNode.length === 0 ? (
         <span className="text-slate-500">{L.changedNone}</span>
       ) : (
-        <div className={part === 'details' ? 'max-h-72 overflow-auto' : ''} data-testid="ha-failure-changed-list">
+        <div className={part === 'details' ? 'max-h-60 overflow-auto' : ''} data-testid="ha-failure-changed-list">
         <table className="w-full border-collapse">
           <tbody>
             {byNode.filter((b) => !nodeShown || b.node === nodeShown).map((b) => b.items.map((c, i) => (
@@ -88,9 +89,23 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 
       )}
     </div>
   );
+  // On the summary the cause alone (the undo blocked says what to do itself); the rest on the details.
+  const brief = part === 'summary';
+  const todoBrief = brief && job.job_status === 'rollback_blocked';
+  // The to-do on the details only when the summary leaves it out (an undo blocked); the command and the detail always.
+  const todoMoved = job.job_status === 'rollback_blocked';
+  const causeMore = (job.error || job.message) && (f?.command || (todoMoved && (todo || cmsTodo)) || detail) && (
+    <div className="flex flex-col gap-0.5" data-testid="ha-failure-cause-details">
+      {f?.command && <span className="font-mono break-all">{L.failedCommand}: {f.command}</span>}
+      {todoMoved && todo && <span>{sshLabels.todo}: {todo}</span>}
+      {todoMoved && cmsTodo && <span className="text-slate-500 break-all" data-testid="ha-failure-cms-todo">{sshLabels.detail}: {cmsTodo}</span>}
+      {detail && <span className="font-mono text-slate-600 dark:text-slate-300 break-all">{sshLabels.detail}: {detail}</span>}
+    </div>
+  );
   if (part === 'details') {
-    return changedList ? (
+    return changedList || causeMore ? (
       <div className="flex flex-col gap-3 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-failure-details">
+        {causeMore}
         {changedList}
       </div>
     ) : null;
@@ -124,10 +139,10 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 
           <span className="text-rose-600 dark:text-rose-300">
             {sshLabels.cause}: {cause}{job.message ? ` — ${job.message}` : ''}
           </span>
-          {f?.command && <span className="font-mono break-all">{L.failedCommand}: {f.command}</span>}
-          {todo && <span>{sshLabels.todo}: {todo}</span>}
-          {cmsTodo && <span className="text-slate-500 break-all" data-testid="ha-failure-cms-todo">{sshLabels.detail}: {cmsTodo}</span>}
-          {detail && <span className="font-mono text-slate-600 dark:text-slate-300 break-all">{sshLabels.detail}: {detail}</span>}
+          {!brief && f?.command && <span className="font-mono break-all">{L.failedCommand}: {f.command}</span>}
+          {!todoBrief && todo && <span>{sshLabels.todo}: {todo}</span>}
+          {!todoBrief && cmsTodo && <span className="text-slate-500 break-all" data-testid="ha-failure-cms-todo">{sshLabels.detail}: {cmsTodo}</span>}
+          {!brief && detail && <span className="font-mono text-slate-600 dark:text-slate-300 break-all">{sshLabels.detail}: {detail}</span>}
         </div>
       )}
       {running.length > 0 && (

@@ -1174,7 +1174,7 @@ it('sends the host name handling and the transfer limit, and plans again with th
 
     // A change after the plan (in its host name table) holds the run back until the plan is asked again with it.
     await click(button('Previous'));
-    expect(tid('ha-plan-view-hosts').textContent).toBe('Host names');
+    expect(tid('ha-plan-view-hosts').textContent).toBe('Hosts');
     await click(tid('ha-plan-view-hosts'));
     await type(container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]'), '10.0.0.22');
     expect(container.querySelector('[data-testid="ha-plan-hosts-edited"]')).not.toBeNull();

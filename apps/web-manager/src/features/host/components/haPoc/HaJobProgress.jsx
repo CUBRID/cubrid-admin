@@ -29,16 +29,19 @@ const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_
  * `view`: what is shown of the job, all of it by default. A wizard shows its
  * progress ('progress': steps, log, cancel) and its result ('result': failure,
  * undo, what is left) as two steps, with this one component (and its state)
- * kept for both. Each of the two can be split in two more: the progress into
+ * kept for both. Each of the two can be split in more: the progress into
  * 'steps' (where the job is, its steps) and 'log'; the result into 'summary'
- * (its state, why it failed, the undo with what it needs agreed) and 'details'
- * (the lists of what it found, changed and left). `lead`: put first on the
+ * (its state, why it failed, the undo with what it needs agreed), 'details'
+ * (the lists of what it found and changed) and 'after' (the restarts still
+ * needed, what the end left, the old databases kept); both into 'replication'
+ * (its replication checks; see jobAfterParts). `lead`: put first on the
  * state's line (the wizard's buttons for those parts).
  */
 // The automatic undo's results that ran it (ha_task.sh auto_rollback_result; not_run: it did not).
 const AUTO_UNDO_RAN = new Set(['rolled_back', 'rollback_failed', 'rollback_cancelled', 'rollback_blocked']);
 const PROGRESS_VIEWS = new Set(['all', 'progress', 'steps', 'log']);
-const RESULT_VIEWS = new Set(['all', 'result', 'summary', 'details']);
+const REPLICATION_VIEWS = new Set(['all', 'progress', 'result', 'replication']);
+const RESULT_VIEWS = new Set(['all', 'result', 'summary', 'details', 'after']);
 
 export default function HaJobProgress({
   hostUid, job, setJob, L, W, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
@@ -350,10 +353,13 @@ export default function HaJobProgress({
   const box = 'flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13';
   const P = PROGRESS_VIEWS.has(view);
   const R = RESULT_VIEWS.has(view);
+  // Where a running job is (its step, what it waits for, the cancel) also beside its replication checks.
+  const PW = P || (view === 'replication' && live);
   const PS = P && view !== 'log';
   const PL = P && view !== 'steps';
-  const RS = R && view !== 'details';
-  const RD = R && view !== 'summary';
+  const RS = R && view !== 'details' && view !== 'after';
+  const RD = R && view !== 'summary' && view !== 'after';
+  const RA = R && view !== 'summary' && view !== 'details';
   // What the job is and found, beside its steps and in the result's details; what needs a look, beside the steps and
   // in the result's summary.
   const info = PS || RD;
@@ -362,20 +368,23 @@ export default function HaJobProgress({
   const lead = PS || RS;
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-3 text-13">
+      <div className="flex flex-wrap items-center gap-3 text-13">
         {leadNode}
         <span data-testid="ha-job-status" data-status={job.job_status ?? ''} data-phase={job.phase ?? ''}>
           {L.status}: <span className={STATE_STYLE[job.job_status] ?? ''}>{job.job_status}</span>
           {job.phase ? ` · ${L.phase}: ${job.phase}` : ''}
         </span>
-        {P && <Button size="sm" variant="secondary" onClick={() => (job.phase === 'rollback' ? setCancelUndoAsk(true) : cancel())} disabled={!live || cancelUndoAsk} data-testid="ha-job-cancel">{L.cancel}</Button>}
+        {RS && heldLock && (
+          <Button size="sm" variant="secondary" onClick={openForceUnlock} disabled={forcing || undoing} data-testid="ha-job-force-unlock">{L.forceUnlockButton}</Button>
+        )}
+        {PW && <Button size="sm" variant="secondary" onClick={() => (job.phase === 'rollback' ? setCancelUndoAsk(true) : cancel())} disabled={!live || cancelUndoAsk} data-testid="ha-job-cancel">{L.cancel}</Button>}
         {RS && canUndo && !blocked && !stalled && (
           <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || Boolean(undoLate) || (lostOwnerUndo && !takeOverAgreed) || (changedFiles.length > 0 && !overwriteAgreed)} data-testid="ha-job-undo">
             {busyUndo || undoBusy ? L.undoAgainLater : L.rollback}
           </Button>
         )}
       </div>
-      {P && cancelUndoAsk && live && job.phase === 'rollback' && (
+      {PW && cancelUndoAsk && live && job.phase === 'rollback' && (
         <div className={box} data-testid="ha-job-cancel-undo-ask">
           <span>{L.cancelUndoAsk}</span>
           <div className="flex gap-2">
@@ -423,11 +432,8 @@ export default function HaJobProgress({
         <Checkbox label={L.takeOverLostOwnerConfirm} checked={takeOverAgreed} onChange={(e) => setTakeOverAgreed(e.target.checked)} data-testid="ha-job-lost-owner-confirm" />
       )}
       {/* The way out when the undo cannot finish: HA brought back by hand, then the lock let go (no record needed). */}
-      {RS && heldLock && (
-        <div className="flex items-center gap-3 text-13">
-          {!blocked && !interrupted && <span className="text-amber-700 dark:text-amber-300" data-testid="ha-job-lock-held">{L.lockHeldNote}</span>}
-          <Button size="sm" variant="secondary" onClick={openForceUnlock} disabled={forcing || undoing} data-testid="ha-job-force-unlock">{L.forceUnlockButton}</Button>
-        </div>
+      {RS && heldLock && !blocked && !interrupted && (
+        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-lock-held">{L.lockHeldNote}</span>
       )}
       {forceAsk && <ForceUnlockModal L={L} lines={lockLines} onCancel={() => setForceAsk(false)} onConfirm={forceUnlock} />}
       {RS && job.job_status === 'force_unlocked' && Array.isArray(job.forceUnlockLines) && job.forceUnlockLines.length > 0 && (
@@ -504,7 +510,7 @@ export default function HaJobProgress({
             {items.map((x) => <span key={x} className="font-mono break-all">{x}</span>)}
           </div>
         ))}
-      {RD && (leftovers.lockNodes.length > 0 || leftovers.markNodes.length > 0 || leftovers.backups.length > 0 || leftovers.listeners.length > 0) && (
+      {RA && (leftovers.lockNodes.length > 0 || leftovers.markNodes.length > 0 || leftovers.backups.length > 0 || leftovers.listeners.length > 0) && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-end-left">
           <Typography variant="label">{L.endLeftTitle}</Typography>
           {leftovers.lockNodes.length > 0 && (
@@ -548,13 +554,13 @@ export default function HaJobProgress({
           )}
         </div>
       )}
-      {P && job.step_no && job.step_count ? (
+      {PW && job.step_no && job.step_count ? (
         <span className="text-13">
           {L.stepOf(job.step_no, job.step_count)}, {promoting && isPromoteStep(current) ? `${L.promoteGroup} · ` : ''}{currentTitle}{where ? ` (${where})` : ''}
         </span>
       ) : null}
       {/* What a running job waits for, with no time limit (CMS waiting_for, waiting_node, waiting_sec): its way out is Cancel. */}
-      {P && live && L.waitingFor[job.waiting_for] && (
+      {PW && live && L.waitingFor[job.waiting_for] && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-waiting">
           {L.waitingFor[job.waiting_for](Math.floor((Number(job.waiting_sec) || 0) / 60), job.waiting_node || '-')}
         </span>
@@ -629,7 +635,7 @@ export default function HaJobProgress({
       {job.requestError && <span className="text-13 text-rose-500">{job.requestError}</span>}
       {job.registryError && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-registry-error">{L.registryError(job.registryError)}</span>}
       {/* Its state cannot be read (host disconnected, CMS restarted, the job gone): what failed, and the ways out. */}
-      {P && live && (job.pollFailures || 0) >= POLL_FAILURE_NOTICE && (
+      {PW && live && (job.pollFailures || 0) >= POLL_FAILURE_NOTICE && (
         <div className="flex flex-col gap-2 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-job-poll-failing">
           <span className="text-rose-600 dark:text-rose-300">{L.pollFailing(job.pollFailures, job.pollError)}</span>
           <span>{L.pollFailingHint}</span>
@@ -735,7 +741,7 @@ export default function HaJobProgress({
           {masterHost && abandonedNodes.includes(masterHost) && <span className="text-rose-600 dark:text-rose-300">{L.abandonMasterNote}</span>}
         </div>
       )}
-      {RD && restartPending.length > 0 && (
+      {RA && restartPending.length > 0 && (
         <div className="flex flex-col gap-1 text-13 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-job-restart-pending">
           <Typography variant="label">{L.restartPendingTitle}</Typography>
           <span className="text-amber-700 dark:text-amber-300">{L.restartPendingNote}</span>
@@ -747,8 +753,8 @@ export default function HaJobProgress({
           ))}
         </div>
       )}
-      {info && <ReplicationChecks checks={job.replication_checks} L={L} />}
-      {RD && keptPaths.length > 0 && (
+      {REPLICATION_VIEWS.has(view) && <ReplicationChecks checks={job.replication_checks} L={L} />}
+      {RA && keptPaths.length > 0 && (
         <div className="flex flex-col gap-1 text-13">
           <Typography variant="label">{L.keptDbPaths}</Typography>
           {keptPaths.map((path) => <code key={path} className="font-mono">{path}</code>)}

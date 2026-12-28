@@ -9,6 +9,7 @@ vi.hoisted(() => {
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
 vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesRollback: mocks.rollback, haAddNodesCancel: mocks.cancel, haAddNodesForceUnlock: mocks.forceUnlock, haAddNodesStatus: mocks.status, haHeldJobs: mocks.held, haAddNodesForceUnlockLine: mocks.forceUnlockLine } }));
 import HaJobProgress from './HaJobProgress';
+import { jobAfterParts } from './haPocShared';
 import { CM } from '../../../../constants/cmLabels';
 import { CM_KO } from '../../../../constants/cmLabels.ko';
 
@@ -1182,6 +1183,69 @@ it('splits its progress into steps and log, and its result into a summary and de
   await act(async () => q('ha-failure-node-ns2').click());
   expect(q('ha-failure-changed-ns1')).toBeNull();
   expect(q('ha-failure-changed-ns2')).not.toBeNull();
+});
+
+it('shows the replication checks on their own part, and what the job left after it on another', async () => {
+  const job = {
+    uuid: 'u1', action: 'run', job_status: 'success', phase: 'done', step_no: 2, step_count: 2, steps: [{ no: 1, id: 'precheck', title: 'Check', state: 'done' }], log: 'L1\n',
+    restart_pending: [{ host: 'nodeA', reasons: ['broker_restart'], detail: '' }],
+    lock_release_failed: 'nodeA',
+    replication_checks: [{ node: 'nodeX1', db_name: 'hadb', replication_verified: true, basis: 'applied_lsa', target_lsa: '70|0', master_eof_lsa: '70|0', copied_append_lsa: '70|0', applied_final_lsa: '70|0', copy_delay_pages: '0', apply_delay_pages: '0', message: '' }],
+  };
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const show = (view, shown = job) => act(async () => root.render(
+    <HaJobProgress hostUid="h1" job={shown} setJob={() => {}} L={CM.haSlavePoc} W={CM.haAddSlave} sshLabels={CM.haAddSlave.sshLabels} causes={CM.haAddSlave.sshCauses} view={view} />,
+  ));
+  expect(jobAfterParts(job)).toEqual({ replication: true, after: true });
+  expect(jobAfterParts({ ...job, restart_pending: [], lock_release_failed: '' })).toEqual({ replication: true, after: false });
+  for (const view of ['summary', 'details']) {
+    await show(view);
+    expect(q('ha-job-repl-checks')).toBeNull();
+    expect(q('ha-job-restart-pending')).toBeNull();
+    expect(q('ha-job-end-left')).toBeNull();
+  }
+  await show('after');
+  expect(q('ha-job-restart-pending')).not.toBeNull();
+  expect(q('ha-job-end-left')).not.toBeNull();
+  expect(q('ha-job-repl-checks')).toBeNull();
+  expect(q('ha-job-status')).not.toBeNull();
+  await show('replication');
+  expect(q('ha-job-repl-check-nodeX1-hadb')).not.toBeNull();
+  expect(q('ha-job-restart-pending')).toBeNull();
+  // Not running: no cancel, no step line beside it.
+  expect(q('ha-job-cancel')).toBeNull();
+  for (const view of ['steps', 'log']) {
+    await show(view, { ...job, job_status: 'running', phase: 'run' });
+    expect(q('ha-job-repl-checks')).toBeNull();
+  }
+  // Running: the cancel beside the checks.
+  await show('replication', { ...job, job_status: 'running', phase: 'run' });
+  expect(q('ha-job-repl-checks')).not.toBeNull();
+  expect(q('ha-job-cancel')).not.toBeNull();
+  // All of it on the views that show the job in one place.
+  await show('result');
+  expect(q('ha-job-repl-checks')).not.toBeNull();
+  expect(q('ha-job-restart-pending')).not.toBeNull();
+});
+
+it('keeps the failure\'s command and detail for the details, and the to-do there too when the undo is blocked', async () => {
+  const job = {
+    uuid: 'u1', action: 'run', job_status: 'fail', phase: 'done', step_no: 1, step_count: 2, error: 'connection_lost', message: 'gone',
+    steps: [{ no: 1, id: 'send_backup', title: 'Send', state: 'failed' }], log: '',
+    failure: { no: 1, step: 'send_backup', node: 'ns1', cause: 'connection_lost', command: 'recv x', detail: 'ssh: no route' },
+  };
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const show = (view, shown = job) => act(async () => root.render(
+    <HaJobProgress hostUid="h1" job={shown} setJob={() => {}} L={CM.haSlavePoc} W={CM.haAddSlave} sshLabels={CM.haAddSlave.sshLabels} causes={CM.haAddSlave.sshCauses} view={view} />,
+  ));
+  await show('summary');
+  expect(q('ha-failure-cause').textContent).not.toContain('recv x');
+  expect(q('ha-failure-cause-details')).toBeNull();
+  await show('details');
+  expect(q('ha-failure-cause-details').textContent).toContain('recv x');
+  await show('result');
+  expect(q('ha-failure-cause').textContent).toContain('recv x');
+  expect(q('ha-failure-cause-details')).toBeNull();
 });
 
 it('shows the databases booting while the run waits, and after it what a cancelled start left running and its warnings', async () => {

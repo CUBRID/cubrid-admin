@@ -4,6 +4,7 @@ import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PlanView from './PlanView';
+import { PLAN_SECTIONS, planSectionsOf } from './planSections';
 import { CM } from '../../../../constants/cmLabels';
 
 let container;
@@ -271,21 +272,34 @@ it('shows one part at a time: the overview, the changes, the paths, the steps, t
   expect(q('ha-plan-node-nodeA')).toBeNull();
   expect(q('ha-plan-change-node-nodeA')).toBeNull();
   // Changes on two nodes: one node at a time, its differences beside its settings.
+  const envDiffs = [{ host: 'nodeA', key: 'PATH', value: '/a', local_value: '/h' }, { host: 'nodeX1', key: 'PATH', value: '/x', local_value: '/h' }];
+  const twoNodes = { ...plan, env_diffs: envDiffs, changes: [...plan.changes, { host: 'nodeX1', file: 'cubrid.conf', key: 'service', before: 'server', after: 'server,heartbeat' }] };
   await act(async () => root.render(
     <PlanView
-      plan={{ ...plan, env_diffs: [{ host: 'nodeA', key: 'PATH', value: '/a', local_value: '/h' }, { host: 'nodeX1', key: 'PATH', value: '/x', local_value: '/h' }], changes: [...plan.changes, { host: 'nodeX1', file: 'cubrid.conf', key: 'service', before: 'server', after: 'server,heartbeat' }] }}
+      plan={twoNodes}
       W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} section="changes"
     />,
   ));
   expect(q('ha-plan-change-node-nodeA').getAttribute('aria-pressed')).toBe('true');
-  expect(q('ha-plan-env-diffs-nodeA')).not.toBeNull();
-  expect(q('ha-plan-env-diffs-nodeX1')).toBeNull();
+  expect(q('ha-plan-env-diffs')).toBeNull();
   expect(q('ha-plan-changes').textContent).not.toContain('server,heartbeat');
   await act(async () => q('ha-plan-change-node-nodeX1').click());
-  expect(q('ha-plan-env-diffs-nodeA')).toBeNull();
-  expect(q('ha-plan-env-diffs-nodeX1')).not.toBeNull();
   expect(q('ha-plan-changes').textContent).toContain('server,heartbeat');
   expect(q('ha-plan-changes').textContent).not.toContain('cubrid@nodeA:nodeX1');
+  // The differences from this host on their own part, one node at a time too.
+  await act(async () => root.render(
+    <PlanView
+      plan={{ ...plan, env_diffs: envDiffs }}
+      W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} section="env"
+    />,
+  ));
+  // The node picked on the changes stays picked.
+  expect(q('ha-plan-changes')).toBeNull();
+  expect(q('ha-plan-env-diffs-nodeA')).toBeNull();
+  expect(q('ha-plan-env-diffs-nodeX1')).not.toBeNull();
+  await act(async () => q('ha-plan-change-node-nodeA').click());
+  expect(q('ha-plan-env-diffs-nodeA')).not.toBeNull();
+  expect(q('ha-plan-env-diffs-nodeX1')).toBeNull();
   await show('paths');
   expect(q('ha-plan-paths')).not.toBeNull();
   expect(q('ha-plan-changes')).toBeNull();
@@ -294,8 +308,11 @@ it('shows one part at a time: the overview, the changes, the paths, the steps, t
   expect(q('ha-plan-paths')).toBeNull();
   await show('checks');
   expect(container.textContent).toContain('log_max_archives is 0 on nodeA');
-  expect(container.textContent).toContain('Backup at most 64.0 MB, transfer at most 64.0 MB');
+  expect(container.textContent).not.toContain('Backup at most 64.0 MB');
   expect(q('ha-plan-steps')).toBeNull();
+  await show('transfer');
+  expect(container.textContent).toContain('Backup at most 64.0 MB, transfer at most 64.0 MB');
+  expect(container.textContent).not.toContain('log_max_archives is 0 on nodeA');
   await show('agree');
   expect(q('ha-plan-confirm-confirm_master_restart')).not.toBeNull();
   expect(q('ha-plan-pk-hadb')).not.toBeNull();
@@ -304,4 +321,23 @@ it('shows one part at a time: the overview, the changes, the paths, the steps, t
   expect(q('ha-plan-new-node-dbs')).not.toBeNull();
   expect(q('ha-plan-node-nodeA')).toBeNull();
   expect(container.textContent).not.toContain('log_max_archives is 0 on nodeA');
+});
+
+it('has a part for each kind of thing the plan holds, and none for what it does not', () => {
+  const bare = { nodes: [{ host: 'nodeA', role: 'master', new: false }], changes: [] };
+  expect(planSectionsOf(bare)).toEqual(['overview', 'changes', 'steps', 'checks']);
+  const full = {
+    ...bare,
+    convert: null,
+    name_resolution_used: 'cubrid_hosts',
+    name_nodes: [{ host: 'nodeA', use_user_hosts: false }],
+    hosts_table: [{ name: 'nodeA', ip: '10.0.0.1' }],
+    env_diffs: [{ host: 'nodeA', key: 'PATH', value: '/a', local_value: '/h' }],
+    node_paths: [{ host: 'nodeX1', db: 'hadb' }],
+    full_restart: { needed: true },
+    databases: [{ db: 'hadb' }],
+  };
+  expect(planSectionsOf(full)).toEqual(PLAN_SECTIONS);
+  // Nodes already on cubrid_hosts.conf do not switch.
+  expect(planSectionsOf({ ...full, name_nodes: [{ host: 'nodeA', use_user_hosts: true }] })).not.toContain('names');
 });

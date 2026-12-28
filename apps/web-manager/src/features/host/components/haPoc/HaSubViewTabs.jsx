@@ -9,7 +9,7 @@ import { Button } from '../../../../components/ds/foundation/Button';
 export default function HaSubViewTabs({ view, onView, views, labels, testId = 'ha-job-view' }) {
   const text = labels ?? {};
   return (
-    <div className="flex items-center gap-2" role="group" data-testid={`${testId}s`}>
+    <div className="flex flex-wrap items-center gap-2" role="group" data-testid={`${testId}s`}>
       {views.map((key) => (
         <Button
           key={key}
