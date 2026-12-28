@@ -2650,6 +2650,7 @@ export const CM = {
     'database.start_service': 'Start service',
     'database.stop_service': 'Stop service',
     'database.restart_service': 'Restart service',
+    'database.restart_ha_node': 'Restart HA on node',
     'database.create': 'Create database',
     'database.delete': 'Delete database',
     'database.copy': 'Copy database',
