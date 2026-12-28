@@ -29,7 +29,7 @@ import { parseHaPortIdFromHaConf } from '@util';
 /**
  * POC (HA node add): the one CMS task of HA jobs, on the host the job runs from (the master, or a single server
  * it first promotes to one); `action` says what it does, and plan and run take the job (`job`: add_nodes).
- * Status, cancel, rollback, cleanup and force_unlock find the job by its uuid. Linux CMS builds only.
+ * Status, cancel, rollback and cleanup find the job by its uuid. Linux CMS builds only.
  */
 const HA_TASK = 'ha_task';
 /** The node add as CMS names it (`job`). */
@@ -275,7 +275,7 @@ export class HaService extends BaseService {
    * A plan or run answers failure itself, with no job, when CMS could not log
    * in to every node (C3): that answer (error, message, error_action and each
    * node's result) goes to the screen as data with `login_failed`, for it to
-   * show per node. Another job's lock (busy) and a START_REFUSALS code come
+   * show per node. Another running job (busy) and a START_REFUSALS code come
    * as data too. Any other failure stays an error.
    */
   private async withLoginFailure(call: () => Promise<unknown>) {
@@ -283,7 +283,7 @@ export class HaService extends BaseService {
       return await call();
     } catch (err) {
       const response = err instanceof CmsError ? err.additionalData?.response : undefined;
-      // Another job holds the lock (busy): as data too, with the job that holds it when CMS names it.
+      // Another job is running (busy): as data too, with that job when CMS names it.
       const note = typeof response?.note === 'string' ? response.note : '';
       if (response && (response.error === 'busy' || note.startsWith('busy'))) {
         return {
@@ -380,8 +380,6 @@ export class HaService extends BaseService {
       confirm_full_restart: yes(request.confirmFullRestart),
       restart_later: request.restartLater ? 'yes' : undefined,
       auto_rollback: request.autoRollback ? 'yes' : 'no',
-      clear_stale_locks: yes(request.clearStaleLocks),
-      take_over_lost_owner: yes(request.takeOverLostOwner),
       // An earlier node's records removed (agreed), with the dba passwords for it: run only, never kept.
       confirm_old_records_removal: yes(request.confirmOldRecordsRemoval),
       dba_passwords: run && request.confirmOldRecordsRemoval && request.dbaPasswords?.length
@@ -395,7 +393,7 @@ export class HaService extends BaseService {
       transfer_limit_mb_per_sec: request.transferLimitMbPerSec === undefined ? undefined : String(request.transferLimitMbPerSec),
       db_accounts: accounts,
     })));
-    if ((res as { busy?: unknown })?.busy) return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, true);
+    if ((res as { busy?: unknown })?.busy) return this.withOwnerHost(hostUid, res);
     // A run is kept (without passwords) so it can be found again after the browser closed.
     const uuid = (res as { uuid?: unknown })?.uuid;
     if (run && typeof uuid === 'string' && uuid) {
@@ -425,44 +423,26 @@ export class HaService extends BaseService {
   /** POC: a job's state, its steps, the plan and the log after `offset` (CMS ha_task, action status). */
   @HandleCmsErrors()
   async addNodesStatus(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    const res = await this.withJobGone(userId, hostUid, request.uuid, () => this.pocCall(userId, hostUid, this.taskRequest('status', {
+    return this.withJobGone(userId, hostUid, request.uuid, () => this.pocCall(userId, hostUid, this.taskRequest('status', {
       uuid: request.uuid,
       offset: String(request.offset ?? 0),
     })));
-    return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, false);
   }
 
-  /**
-   * POC: the jobs of this host's CMS that hold the HA lock (CMS ha_task, action jobs),
-   * the HA group lock line on it (a job of this or another node) and its local lock line. The group lock's
-   * job gets its NCA host when it is known here.
-   */
+  /** POC: the HA jobs running on this host's CMS (CMS ha_task, action jobs). */
   @HandleCmsErrors()
   async heldJobs(userId: string, hostUid: string) {
-    const res = (await this.pocCall(userId, hostUid, this.taskRequest('jobs', {}))) as Record<string, unknown>;
-    const lock = res?.group_lock as { uuid?: unknown } | undefined;
-    if (lock && typeof lock === 'object' && typeof lock.uuid === 'string' && lock.uuid) {
-      const owner = await this.jobRegistry.hostOf(userId, lock.uuid);
-      if (owner) res.group_lock = { ...lock, hostUid: owner };
-    }
-    return res;
+    return this.pocCall(userId, hostUid, this.taskRequest('jobs', {}));
   }
 
   /**
-   * The job that holds the lock (lock_owner, on a busy answer or a job's status) with its NCA host: a job this
-   * server knows by its uuid, or (`local`: CMS's own lock refused the request) the host asked.
+   * A busy answer with the NCA host of the job that refused it (lock_owner): CMS refuses only for a job running on
+   * the host asked.
    */
-  private async withOwnerHost(userId: string, hostUid: string, res: Record<string, unknown>, local: boolean) {
-    // lock_owner: the job's own (or the start's) refusing job; rollback_lock_owner: the one that refused its rollback.
-    let out = res;
-    for (const field of ['lock_owner', 'rollback_lock_owner']) {
-      const owner = res?.[field] as { uuid?: unknown; hostUid?: unknown } | undefined;
-      if (!owner || typeof owner !== 'object' || owner.hostUid) continue;
-      const known = typeof owner.uuid === 'string' && owner.uuid ? await this.jobRegistry.hostOf(userId, owner.uuid) : undefined;
-      const found = known ?? (local ? hostUid : undefined);
-      if (found) out = { ...out, [field]: { ...owner, hostUid: found } };
-    }
-    return out;
+  private withOwnerHost(hostUid: string, res: unknown) {
+    const busy = res as { busy?: unknown; lock_owner?: unknown };
+    if (!busy?.busy || !busy.lock_owner || typeof busy.lock_owner !== 'object') return res;
+    return { ...busy, lock_owner: { ...busy.lock_owner, hostUid } };
   }
 
   /**
@@ -476,48 +456,23 @@ export class HaService extends BaseService {
     )));
   }
 
-  /**
-   * POC: lets go of a stopped job's HA lock on this host (CMS action force_unlock), after the user
-   * brought HA back by hand: the job ends force_unlocked, nothing of it undone; its group lock lines on the other
-   * nodes come as stale_locks with the next plan. The screen's confirm window is the confirmation CMS asks.
-   * Refused (as data) while the job runs.
-   */
-  @HandleCmsErrors()
-  async forceUnlock(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    return this.withJobGone(userId, hostUid, request.uuid, () => this.withRefusal(['job_running', 'confirm_required', 'not_held'], () => (
-      this.pocCall(userId, hostUid, this.taskRequest('force_unlock', { uuid: request.uuid, confirm: 'yes' }))
-    )));
-  }
-
-  /**
-   * POC: removes a job's HA group lock line from a node of it whose CMS has no folder of the job (it ran from another
-   * host), after that job was let go by force on its host (CMS action force_unlock, confirm yes). CMS
-   * answers group_lock_line_removed; a refusal (no such line, a job still running) comes as data.
-   */
-  @HandleCmsErrors()
-  async forceUnlockLine(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    return this.withRefusal(['no_such_job', 'job_running', 'confirm_required', 'not_held'], () => (
-      this.pocCall(userId, hostUid, this.taskRequest('force_unlock', { uuid: request.uuid, confirm: 'yes' }))
-    ));
-  }
-
   /** POC: undoes what an interrupted job changed, from its undo record (CMS ha_task, action rollback, same uuid). */
   @HandleCmsErrors()
   async rollbackAddNodes(userId: string, hostUid: string, request: HaAddNodesRollbackDto) {
     // A node left out that still answers (abandon_node_alive), or whose name does not resolve here so it could not be
     // checked (abandon_node_unchecked, without confirmAbandonUnchecked), is refused as data.
-    return this.withJobGone(userId, hostUid, request.uuid, () => this.withRefusal(['abandon_node_alive', 'abandon_node_unchecked'], () => (
+    const res = await this.withJobGone(userId, hostUid, request.uuid, () => this.withRefusal(['abandon_node_alive', 'abandon_node_unchecked'], () => (
       this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest('rollback', {
         uuid: request.uuid,
         new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
         existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
         abandon_nodes: request.abandonNodes?.length ? request.abandonNodes : undefined,
         // Agreed again for each undo: CMS does not keep the run's agreement for it.
-        take_over_lost_owner: request.takeOverLostOwner ? 'yes' : undefined,
         overwrite_changed: request.overwriteChanged ? 'yes' : undefined,
         confirm_abandon_unchecked: request.confirmAbandonUnchecked ? 'yes' : undefined,
       })))
     )));
+    return this.withOwnerHost(hostUid, res);
   }
 
   /** POC: deletes the old database folders a successful job moved aside on the new nodes (CMS ha_task, action cleanup). */

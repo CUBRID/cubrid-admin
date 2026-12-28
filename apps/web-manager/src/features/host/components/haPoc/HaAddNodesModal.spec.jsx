@@ -168,6 +168,7 @@ it('keeps a job as it ended, the last one per host, and tells it by a bar that s
   // The next end takes its place; one CMS no longer has does not.
   await act(async () => store.dispatch(openHaAddNodes('h1')));
   await click(button('live'));
+  expect(keptResults().h1.uuid).toBe('r1');
   mocks.ended = { uuid: 'r2', action: 'rollback', job_status: 'rolled_back', phase: 'done', steps: [], log: '' };
   await click(button('ended'));
   await click(button('live'));

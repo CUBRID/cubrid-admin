@@ -94,16 +94,6 @@ it('sends the service heartbeat setting with any request, never a full restart l
   expect(run).not.toHaveProperty('restartLater');
 });
 
-it('sends the takeover of old group locks (ended jobs, a lost host\'s job) only with run and only each one agreed', () => {
-  const state = { newNodes: [node('ns1', 'slave')], peers: [], options };
-  const keys = ['clear_stale_locks', 'take_over_lost_owner'];
-  const plan = buildAddNodesRequest(state, 'plan', keys);
-  expect(plan).not.toHaveProperty('clearStaleLocks');
-  expect(plan).not.toHaveProperty('takeOverLostOwner');
-  expect(buildAddNodesRequest(state, 'run', keys)).toMatchObject({ clearStaleLocks: true, takeOverLostOwner: true });
-  expect(buildAddNodesRequest(state, 'run', ['clear_stale_locks'])).not.toHaveProperty('takeOverLostOwner');
-});
-
 it('sends the removal of an earlier node\'s records with the dba passwords only with run and only agreed, and hides them in the summary', () => {
   const dbaPasswords = [{ db: 'hadb', password: 'dbapw' }, { db: 'db2', password: '' }];
   const state = { newNodes: [node('ns1', 'slave')], peers: [], options, dbaPasswords };

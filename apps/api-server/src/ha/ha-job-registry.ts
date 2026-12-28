@@ -26,8 +26,6 @@ export interface HaJobRecord {
 }
 
 const KEEP = 20;
-// A host's file: its uid (a UUID, so no dot in it), then ".json".
-const HOST_FILE = /^[^.]+\.json$/;
 
 /**
  * POC (HA node add): the runs started on each host, so that a run can be
@@ -39,9 +37,6 @@ const HOST_FILE = /^[^.]+\.json$/;
  */
 @Injectable()
 export class HaJobRegistry {
-  // Each registry file as last read, by path: read again only when its time or size changed (hostOf() runs on
-  // the status polls of a job that names the job holding its lock).
-  private readonly read = new Map<string, { mtimeMs: number; size: number; records: unknown }>();
   // The last change of each registry file still to end: a change reads the file and writes it back, so changes of one
   // file run one after another (two at once would each write what it read, and one would be lost).
   private readonly changing = new Map<string, Promise<unknown>>();
@@ -60,32 +55,6 @@ export class HaJobRegistry {
       if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return [];
       throw err;
     }
-  }
-
-  /**
-   * The host a run of this user was started on, by its uuid (the runs kept of every host); undefined for a run not
-   * kept here, or one CMS no longer has.
-   */
-  async hostOf(userId: string, uuid: string): Promise<string | undefined> {
-    const dir = path.dirname(this.file(userId, 'x'));
-    let names: string[];
-    try {
-      names = await fs.readdir(dir);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
-      this.forgetReadsIn(dir, new Set());
-      return undefined;
-    }
-    const files = names.filter((n) => HOST_FILE.test(n));
-    this.forgetReadsIn(dir, new Set(files.map((name) => path.join(dir, name))));
-    const contents = await Promise.all(files.map((name) => this.readRecords(path.join(dir, name))));
-    const at = contents.findIndex((records) => Array.isArray(records) && records.some((r) => r?.uuid === uuid && !r.gone));
-    return at < 0 ? undefined : decodeURIComponent(files[at].slice(0, -'.json'.length));
-  }
-
-  /** Drops what was read of the files in `dir` that are no longer there (a host or user removed). */
-  private forgetReadsIn(dir: string, present: Set<string>) {
-    for (const file of [...this.read.keys()]) if (path.dirname(file) === dir && !present.has(file)) this.read.delete(file);
   }
 
   /** Runs `change` of `file` after the changes of it already asked for have ended. */
@@ -111,21 +80,6 @@ export class HaJobRegistry {
     } catch (err) {
       await fs.rm(tmp, { force: true }).catch(() => undefined);
       throw err;
-    }
-  }
-
-  /** A registry file's records (undefined when it cannot be read or parsed), from the last read while unchanged. */
-  private async readRecords(file: string): Promise<unknown> {
-    try {
-      const stat = await fs.stat(file);
-      const last = this.read.get(file);
-      if (last && last.mtimeMs === stat.mtimeMs && last.size === stat.size) return last.records;
-      const records: unknown = JSON.parse(await fs.readFile(file, 'utf8'));
-      this.read.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, records });
-      return records;
-    } catch {
-      this.read.delete(file);
-      return undefined;
     }
   }
 

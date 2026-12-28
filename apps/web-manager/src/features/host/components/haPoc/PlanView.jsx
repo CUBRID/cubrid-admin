@@ -6,7 +6,6 @@ import HostsTable from './HostsTable';
 import DiffTable from './DiffTable';
 import FullRestartBox from './FullRestartBox';
 import { isPromoteStep, rowsOf, warningsBesideTables } from './haPocShared';
-import StaleLocks from './StaleLocks';
 import OldRecords from './OldRecords';
 import HaSubViewTabs from './HaSubViewTabs';
 import { planSwitching } from './planSections';
@@ -36,7 +35,7 @@ const duration = (secs, W) => {
   return min < 60 ? W.minutes(min) : W.hoursMinutes(Math.floor(min / 60), min % 60);
 };
 
-const OWN_BOX = new Set(['confirm_full_restart', 'clear_stale_locks', 'take_over_lost_owner', 'confirm_old_records_removal']);
+const OWN_BOX = new Set(['confirm_full_restart', 'confirm_old_records_removal']);
 
 /**
  * `plan`: the status response's plan. `agreed`: the confirmation keys the
@@ -48,7 +47,7 @@ const OWN_BOX = new Set(['confirm_full_restart', 'clear_stale_locks', 'take_over
  * (the service and what changes in which file, one node at a time), 'env' (the environment and HA parameters that
  * differ from this host, one node at a time), 'paths', 'steps' (in a box of their own), 'checks' (warnings, archives),
  * 'transfer' (sizes and transfer, the replication processes added), 'restart' (how the full
- * restart goes), 'agree' (what is agreed or typed before the run: the restarts, the locks, an earlier node's records,
+ * restart goes), 'agree' (what is agreed or typed before the run: the restarts, an earlier node's records,
  * the tables without a primary key).
  */
 export default function PlanView({
@@ -59,7 +58,7 @@ export default function PlanView({
   // What a confirmation asked on the agreements is about (the databases that restart): beside it there too.
   const list = (names) => (Array.isArray(names) && names.length ? names.join(', ') : W.none);
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
-  // The full restart and the stale locks (of ended jobs, of a lost host's job) are agreed in their own boxes.
+  // The full restart and the removal of an earlier node's records are agreed in their own boxes.
   const asked = Array.isArray(plan.confirm_required) ? plan.confirm_required : [];
   const required = asked.filter((key) => !OWN_BOX.has(key));
   const confirmLabel = {
@@ -200,7 +199,6 @@ export default function PlanView({
         onAgree={(on) => onAgree('confirm_full_restart', on)}
         part={section === 'agree' ? 'agree' : 'all'}
       />
-      <StaleLocks locks={plan.stale_locks} required={asked} W={W} agreed={agreed} onAgree={onAgree} />
       <OldRecords
         rows={plan.old_records}
         L={L}

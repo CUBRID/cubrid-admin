@@ -137,21 +137,19 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // Runs started on this host earlier (another tab, a closed browser) that are still going or
   // can be undone: { record, status }. A run opened from here holds no password (`resumed`).
   const [unfinished, setUnfinished] = useState([]);
-  // This host's runs that ended unwell without holding the lock in the last day (forced off, undone with
-  // warnings): CMS no longer lists them, so their result is offered here.
+  // This host's runs that ended unwell with no undo left in the last day (undone with warnings): CMS does not
+  // list them, so their result is offered here.
   const [recentEnded, setRecentEnded] = useState([]);
-  // The HA group lock on this host held by a job of another node (not one of this host's jobs).
-  const [groupLock, setGroupLock] = useState(null);
   // Runs of this host's records CMS no longer has, found by the list (told once: their records are marked so).
   const [goneDropped, setGoneDropped] = useState(0);
   // Runs of this host's records whose state could not be read: they may have something left to undo.
   const [statesUnread, setStatesUnread] = useState(0);
-  // CMS could not give its list of held jobs (its jobs folder unreadable): its words, not an empty list.
+  // CMS could not give its list of running jobs (its jobs folder unreadable): its words, not an empty list.
   const [heldError, setHeldError] = useState(null);
   // NCA's records of this host's runs could not be read (shown, not taken as none).
   const [recordsError, setRecordsError] = useState(null);
   const [resumed, setResumed] = useState(saved ? { uuid: savedJob.uuid, newNodes: [], existingNodes: [], saved: true } : null);
-  // This host's jobs looked up (CMS's held jobs, NCA's records): until then the jobs screen may still come.
+  // This host's jobs looked up (CMS's running jobs, NCA's records): until then the jobs screen may still come.
   const [jobsRead, setJobsRead] = useState(false);
   // The jobs to go on with were looked at and left (Next): the target shows.
   const [jobsPassed, setJobsPassed] = useState(false);
@@ -187,9 +185,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     onRunChange?.(runLiveUuid, runLiveUuid ? undefined : notWatched ? { stillRunning: true } : { ended: runJob });
   }, [runLiveUuid, notWatched, onRunChange, runJob]);
 
-  // CMS lists the jobs that hold the HA lock (running, or killed without finishing) and the group lock of another
-  // node's job. A job that ended lets its lock go, so one that ended with what it changed left is found by this NCA's
-  // records and each one's state (as are all of them without CMS's list).
+  // CMS lists the jobs running on the host. One that ended (or was killed) with what it changed left is found by
+  // this NCA's records and each one's state (as are all of them without CMS's list).
   useEffect(() => {
     if (saved) return undefined;
     let cancelled = false;
@@ -214,8 +211,6 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         if (gone > 0) setGoneDropped(gone);
         const items = [...listed, ...found.filter((f) => isUnfinishedJob(f.status))];
         setUnfinished(items);
-        const lock = held?.group_lock;
-        setGroupLock(lock && typeof lock.uuid === 'string' && lock.uuid && !items.some((u) => u.record.uuid === lock.uuid) ? lock : null);
         setRecentEnded(recentEndedOf(found.filter((f) => !isUnfinishedJob(f.status))));
       })
       .catch(() => { /* none to show */ })
@@ -498,7 +493,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const jobNodes = { newNodes: jobNewNodes, existingNodes: jobExistingNodes };
   // The jobs to go on with: a screen before the target, when there are any. What could not be read about them is
   // said there, or on the target without one.
-  const hasJobs = unfinished.length > 0 || recentEnded.length > 0 || Boolean(groupLock);
+  const hasJobs = unfinished.length > 0 || recentEnded.length > 0;
   const showJobs = step === STEP_TARGET && !runJob && !jobsPassed && hasJobs;
   const back = () => {
     if (step === STEP_TARGET) {
@@ -624,7 +619,6 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
             title={W.recentEndedTitle} note={W.recentEndedNote} openLabel={W.recentEndedOpen}
           />
           {jobsNotes}
-          {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-group-lock" />}
         </section>
       )}
 

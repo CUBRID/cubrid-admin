@@ -82,7 +82,7 @@ export class HaController {
   }
 
   /**
-   * POC: the jobs of this host's CMS that hold the HA lock (either kind), and its HA group lock.
+   * POC: the HA jobs running on this host's CMS.
    *
    * @route POST /:hostUid/ha/add-nodes/held
    */
@@ -101,32 +101,6 @@ export class HaController {
   @Post('add-nodes/status')
   async addNodesStatus(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     return await this.haService.addNodesStatus(req.user.sub, hostUid, body);
-  }
-
-  /**
-   * POC: lets go of the HA lock of a stopped job whose undo cannot finish, after HA was brought back by hand
-   * (nothing of the job is undone).
-   *
-   * @route POST /:hostUid/ha/add-nodes/force-unlock
-   */
-  @LogAction('ha.force_unlock')
-  @Post('add-nodes/force-unlock')
-  async forceUnlockAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA node add: force unlock on host ${hostUid}`);
-    return await this.haService.forceUnlock(req.user.sub, hostUid, body);
-  }
-
-  /**
-   * POC: removes a job's HA group lock line from this node (another node of the job), after the job was let go by
-   * force on its host.
-   *
-   * @route POST /:hostUid/ha/add-nodes/force-unlock-line
-   */
-  @LogAction('ha.force_unlock_line')
-  @Post('add-nodes/force-unlock-line')
-  async forceUnlockLineAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
-    this.logger.log(`HA node add: force unlock line on host ${hostUid}`);
-    return await this.haService.forceUnlockLine(req.user.sub, hostUid, body);
   }
 
   /**

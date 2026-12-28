@@ -1,18 +1,15 @@
-import React, { useContext, useEffect, useRef, useState } from 'react';
-import { ReactReduxContext } from 'react-redux';
-import { findHostMatchingHaPeer } from '../../haPeerUtils';
+import React, { useEffect, useRef, useState } from 'react';
 import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, NO_LEFTOVERS, hasUndoLeft, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, jobRunNotes, stepTitle, takeCmsAnswer } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, NO_LEFTOVERS, hasUndoLeft, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, jobRunNotes, stepTitle, takeCmsAnswer } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import RelogModal from './RelogModal';
 import AbandonNodeModal from './AbandonNodeModal';
-import ForceUnlockModal from './ForceUnlockModal';
 import OldRecords, { OldRecordsRemoved } from './OldRecords';
 import BusyOwner from './BusyOwner';
 import ReplicationChecks from './ReplicationChecks';
@@ -62,23 +59,14 @@ export default function HaJobProgress({
   // A node gone for good the user is asked about leaving out of the undo, and the nodes the next undo leaves out.
   const [abandonAsk, setAbandonAsk] = useState(null);
   const [abandoning, setAbandoning] = useState([]);
-  // The forced release of the job's HA lock: asked (its confirm window), and its request on its way.
-  const [forceAsk, setForceAsk] = useState(false);
-  const [forcing, setForcing] = useState(false);
-  // An undo refused because a lost host's job holds the HA group lock: agreed again to take it over.
-  const [takeOverAgreed, setTakeOverAgreed] = useState(false);
-  // An undo CMS refused at once because another job holds the lock (busy): that job, and the undo offered again.
+  // An undo CMS refused at once because another job runs on the host (busy): that job, and the undo offered again.
   const [undoBusy, setUndoBusy] = useState(null);
-  // The other nodes keeping the job's HA group lock line, asked when the force unlock window opens: null while asked;
-  // each { node, hostUid } (hostUid null: not a host in NCA).
-  const [lockLines, setLockLines] = useState(null);
   // Undo over the files changed again after the job (CMS changed_after_job), agreed for this undo.
   const [overwriteAgreed, setOverwriteAgreed] = useState(false);
   // Nodes left out of the undo whose name does not resolve on the CMS host (abandon_node_unchecked): left out only
   // once the user agrees they checked elsewhere that the nodes are gone, for that undo only.
   const [uncheckedAsk, setUncheckedAsk] = useState(null);
   const [uncheckedAgreed, setUncheckedAgreed] = useState(false);
-  const reduxStore = useContext(ReactReduxContext)?.store;
   // An undo whose answer came late: the job's state before it, looked at again until the undo shows.
   const [undoLate, setUndoLate] = useState(null);
   const logRef = useRef(null);
@@ -128,61 +116,6 @@ export default function HaJobProgress({
       setCancelling(false);
     }
   };
-  // The force unlock window: the other nodes of the job, by their host in NCA; a node whose CMS lists no line of the
-  // job is left out (one that cannot be asked stays in).
-  const openForceUnlock = async () => {
-    setForceAsk(true);
-    setLockLines(null);
-    const hosts = reduxStore?.getState()?.host?.hosts ?? [];
-    const nodes = otherJobNodes(job, rollbackNodes).map((n) => ({
-      node: n.node,
-      hostUid: findHostMatchingHaPeer(hosts, { hostname: n.node, ip: n.ip })?.uid ?? null,
-    })).filter((n) => n.hostUid !== hostUid);
-    const found = await Promise.all(nodes.map(async (n) => {
-      if (!n.hostUid) return n;
-      const held = await hostApi.haHeldJobs(n.hostUid).catch(() => null);
-      return !held || held.group_lock?.uuid === job.uuid ? n : null;
-    }));
-    setLockLines(found.filter(Boolean));
-  };
-  // The job's lock on this host goes (nothing of it undone), then its line on each other node listed.
-  const forceUnlock = async () => {
-    setForceAsk(false);
-    setForcing(true);
-    const lines = lockLines ?? [];
-    try {
-      // CMS's answer is the result: lock_removed false only says this host's lock file had no line of the job left
-      // (the job is marked as not holding the lock either way).
-      const res = await hostApi.haAddNodesForceUnlock(hostUid, job.uuid);
-      if (tookAnswer(res)) return;
-      const lineResults = await Promise.all(lines.map(async ({ node, hostUid: uid }) => {
-        if (!uid) return { node, result: 'unregistered' };
-        try {
-          const r = await hostApi.haAddNodesForceUnlockLine(uid, job.uuid);
-          if (r?.refused) return { node, result: 'not_removed', detail: r.message || r.error };
-          return r?.group_lock_removed === true ? { node, result: 'removed' } : { node, result: 'not_removed', detail: `group_lock_removed=${String(r?.group_lock_removed)}` };
-        } catch (err) {
-          return { node, result: 'not_removed', detail: errorText(err) };
-        }
-      }));
-      setJob((prev) => ({
-        ...prev,
-        job_status: 'force_unlocked',
-        phase: 'done',
-        lock_held: false,
-        // CMS's status gives both from then on (force_unlocked_from, force_unlocked_at); until it is read again, the
-        // answer's previous state and now.
-        force_unlocked_from: res?.previous_status || prev.job_status,
-        force_unlocked_at: Math.floor(Date.now() / 1000),
-        forceUnlockLines: lineResults,
-        requestError: null,
-      }));
-    } catch (err) {
-      setJob((prev) => ({ ...prev, requestError: errorText(err) }));
-    } finally {
-      setForcing(false);
-    }
-  };
   const cleanupOld = async () => {
     try {
       const res = await hostApi.haAddNodesCleanup(hostUid, job.uuid, cleanupNodes);
@@ -210,16 +143,10 @@ export default function HaJobProgress({
     ...retryHosts,
   ])];
   const interrupted = job?.job_status === 'interrupted';
-  // A job killed without finishing keeps CMS's HA lock until it is undone (lock_held; an ended job holds none): the
-  // lock can be forced off when its undo cannot finish.
-  const heldLock = !isJobLive(job) && job?.lock_held === true;
-  // An undo CMS refused at the HA group lock because the host of the job holding it does not answer: tried again
-  // only with the takeover agreed (CMS does not keep a run's agreement for its rollback).
   // A rollback that did not start: CMS left the job as it was (its state and buttons) and says why.
   const notStarted = live ? '' : rollbackNotStarted(job);
   const refusedUndo = (code) => !live && (notStarted === code || (job?.action === 'rollback' && job?.error === code));
-  const lostOwnerUndo = refusedUndo('lock_owner_unreachable');
-  // An undo refused because another job holds the HA group lock (busy): offered again for a moment later.
+  // An undo refused because another job runs on the host (busy): offered again for a moment later.
   const busyUndo = refusedUndo('busy');
   // Files the job changed that were changed again after it: the undo refused them (or the automatic undo did not
   // run); undone over them only when agreed. Once undone over them, the copies kept of them.
@@ -228,7 +155,7 @@ export default function HaJobProgress({
   const changedUndo = refusedUndo('changed_after_job');
   // The undo is offered on a job that ended with what it changed left (undone from its record on request, then polled
   // again), and on one whose undo CMS refused for a reason that can be dealt with here.
-  const canUndo = Boolean(rollbackNodes) && (hasUndoLeft(job) || lostOwnerUndo || busyUndo || changedUndo);
+  const canUndo = Boolean(rollbackNodes) && (hasUndoLeft(job) || busyUndo || changedUndo);
   const stalled = job?.job_status === 'fail' && job?.error === 'master_start_stalled';
   // An undo stopped on a command that may still run on a node (rollback_blocked): which node and command, and
   // the undo again once it has ended.
@@ -252,14 +179,11 @@ export default function HaJobProgress({
     setUndoing(true);
     const kept = (list) => (list ?? []).filter((n) => !abandon.includes(n.host));
     try {
-      // The lost host's takeover goes only when agreed here, for this undo only (CMS does not keep it from the run).
       // Over the files changed after the job only when agreed here, for this undo only.
       const opts = {
-        ...(lostOwnerUndo && takeOverAgreed ? { takeOverLostOwner: true } : {}),
         ...(changedFiles.length > 0 && overwriteAgreed ? { overwriteChanged: true } : {}),
         ...(abandon.length > 0 && uncheckedAgreed ? { confirmAbandonUnchecked: true } : {}),
       };
-      setTakeOverAgreed(false);
       setOverwriteAgreed(false);
       setUncheckedAgreed(false);
       setUncheckedAsk(null);
@@ -274,7 +198,7 @@ export default function HaJobProgress({
       }
       setUndoLoginFailure(null);
       setRetryHosts([]);
-      // Another job holds the lock: the job's state stays as it was, the undo is offered again.
+      // Another job runs on the host: the job's state stays as it was, the undo is offered again.
       if (res?.busy) {
         setUndoBusy(res);
         return;
@@ -385,12 +309,9 @@ export default function HaJobProgress({
           {L.status}: <span className={STATE_STYLE[job.job_status] ?? ''}>{job.job_status}</span>
           {job.phase ? ` · ${L.phase}: ${job.phase}` : ''}
         </span>
-        {RS && heldLock && (
-          <Button size="sm" variant="secondary" onClick={openForceUnlock} disabled={forcing || undoing} data-testid="ha-job-force-unlock">{L.forceUnlockButton}</Button>
-        )}
         {PW && <Button size="sm" variant="secondary" onClick={() => (job.phase === 'rollback' ? setCancelUndoAsk(true) : cancel())} disabled={!live || cancelUndoAsk || cancelling} data-testid="ha-job-cancel">{L.cancel}</Button>}
         {RS && canUndo && !blocked && !stalled && (
-          <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || Boolean(undoLate) || (lostOwnerUndo && !takeOverAgreed) || (changedFiles.length > 0 && !overwriteAgreed)} data-testid="ha-job-undo">
+          <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || Boolean(undoLate) || (changedFiles.length > 0 && !overwriteAgreed)} data-testid="ha-job-undo">
             {busyUndo || undoBusy ? L.undoAgainLater : L.rollback}
           </Button>
         )}
@@ -439,23 +360,6 @@ export default function HaJobProgress({
           {changedKept.map((f) => <span key={f} className="font-mono break-all">{f}</span>)}
         </div>
       )}
-      {RS && canUndo && lostOwnerUndo && (
-        <Checkbox label={L.takeOverLostOwnerConfirm} checked={takeOverAgreed} onChange={(e) => setTakeOverAgreed(e.target.checked)} data-testid="ha-job-lost-owner-confirm" />
-      )}
-      {forceAsk && <ForceUnlockModal L={L} lines={lockLines} onCancel={() => setForceAsk(false)} onConfirm={forceUnlock} />}
-      {RS && job.job_status === 'force_unlocked' && Array.isArray(job.forceUnlockLines) && job.forceUnlockLines.length > 0 && (
-        <div className="flex flex-col gap-1 text-13" data-testid="ha-job-force-unlock-lines">
-          <Typography variant="label">{L.forceUnlockLinesResultTitle}</Typography>
-          {job.forceUnlockLines.map((l) => (
-            <span key={l.node} className={l.result === 'removed' ? '' : 'text-rose-600 dark:text-rose-300'} data-testid={`ha-job-force-unlock-line-${l.node}`}>
-              {l.node}: {l.result === 'removed' ? L.lineRemoved : l.result === 'unregistered' ? L.lineUnregistered : L.lineNotRemoved(l.detail)}
-            </span>
-          ))}
-        </div>
-      )}
-      {RS && job.job_status === 'force_unlocked' && (
-        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-force-unlocked">{L.forceUnlockedNote(job.force_unlocked_from, Number(job.force_unlocked_at) > 0 ? new Date(Number(job.force_unlocked_at) * 1000).toLocaleString() : '')}</span>
-      )}
       {info && runNotes.runWarnings.length > 0 && (
         <div className={box} data-testid="ha-job-run-warnings">
           <Typography variant="label">{L.runWarningsTitle}</Typography>
@@ -503,12 +407,9 @@ export default function HaJobProgress({
             {items.map((x) => <span key={x} className="font-mono break-all">{x}</span>)}
           </div>
         ))}
-      {RA && (leftovers.lockNodes.length > 0 || leftovers.backups.length > 0 || leftovers.listeners.length > 0) && (
+      {RA && (leftovers.backups.length > 0 || leftovers.listeners.length > 0) && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-end-left">
           <Typography variant="label">{L.endLeftTitle}</Typography>
-          {leftovers.lockNodes.length > 0 && (
-            <span data-testid="ha-job-lock-release-failed">{L.lockReleaseFailed}: <span className="font-mono">{leftovers.lockNodes.join(', ')}</span></span>
-          )}
           {leftovers.backups.length > 0 && (
             <span data-testid="ha-job-backup-left">
               {L.backupLeft}:
@@ -574,14 +475,13 @@ export default function HaJobProgress({
       {covers && Array.isArray(job.db_names) && job.db_names.length > 0 && (
         <span className="text-13">{L.databases}: {job.db_names.join(', ')}</span>
       )}
-      {/* Refused because another job holds the HA group lock: that job, to open. */}
       {RS && notStarted && (
         <span className="text-13 text-rose-600 dark:text-rose-300" data-testid="ha-job-rollback-not-started">{L.rollbackNotStarted(causes[notStarted]?.cause ?? notStarted)}</span>
       )}
       {RS && W && !live && job.error === 'busy' && notStarted !== 'busy' && !undoBusy && <BusyOwner busy={job} W={W} testId="ha-job-busy" />}
-      {/* The rollback refused as busy: the job that refused it (rollback_lock_owner, not the job's own lock_owner), to open. */}
+      {/* The rollback refused as busy: CMS's words for it. */}
       {RS && W && notStarted === 'busy' && !undoBusy && (
-        <BusyOwner busy={{ lock_owner: job.rollback_lock_owner, message: notStartedMessage(job) }} W={W} testId="ha-job-busy" />
+        <BusyOwner busy={{ message: notStartedMessage(job) }} W={W} testId="ha-job-busy" />
       )}
       {RS && undoBusy && (W ? <BusyOwner busy={undoBusy} W={W} testId="ha-job-undo-busy" /> : (
         <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-job-undo-busy">{undoBusy.message}</span>

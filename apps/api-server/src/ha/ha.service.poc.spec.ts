@@ -11,7 +11,7 @@ describe('HaService HA node add POC', () => {
   let service: HaService;
   let cmsClient: { postAuthenticated: jest.Mock };
   let isDbLoginActive: jest.Mock;
-  let registry: { add: jest.Mock; list: jest.Mock; markGone: jest.Mock; hostOf: jest.Mock };
+  let registry: { add: jest.Mock; list: jest.Mock; markGone: jest.Mock };
   const host = {
     uid: 'h1', id: 'admin', address: '10.0.0.1', port: 8001, token: 't', alias: 'm',
     dbProfiles: {
@@ -28,7 +28,7 @@ describe('HaService HA node add POC', () => {
   beforeEach(async () => {
     cmsClient = { postAuthenticated: jest.fn().mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', uuid: 'u1', job_status: 'running' }) };
     isDbLoginActive = jest.fn();
-    registry = { add: jest.fn(), list: jest.fn().mockResolvedValue([]), markGone: jest.fn().mockResolvedValue(true), hostOf: jest.fn().mockResolvedValue(undefined) };
+    registry = { add: jest.fn(), list: jest.fn().mockResolvedValue([]), markGone: jest.fn().mockResolvedValue(true) };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         HaService,
@@ -240,14 +240,20 @@ describe('HaService HA node add POC', () => {
     expect(res).toMatchObject({ uuid: 'u1', registry_error: 'ENOSPC: no space left on device' });
   });
 
-  it('asks nothing about other jobs before a start, and gives CMS\'s busy back as data, with the job that holds the lock when CMS names it', async () => {
+  it('asks nothing about other jobs before a start or an undo, and gives CMS\'s busy back as data, with the job running on this host when CMS names it', async () => {
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'busy: job u0 is running', task: 'ha_task' });
     const req = { action: 'plan' as const, newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
     expect(await service.addNodes('user', 'h1', req)).toMatchObject({ busy: true, error: 'busy', message: 'busy: job u0 is running' });
     expect(cmsClient.postAuthenticated.mock.calls.map((c) => [c[1].task, c[1].action])).toEqual([['getallsysparam', undefined], ['ha_task', 'plan']]);
-    const owner = { host: 'nodeB', uuid: 'u0', task: 'ha_task', status: 'rollback_blocked' };
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'busy', task: 'ha_task', error: 'busy', message: 'held by u0', lock_owner: owner });
-    expect(await service.addNodes('user', 'h1', req)).toMatchObject({ busy: true, message: 'held by u0', lock_owner: owner });
+    const owner = { host: 'hamaster', uuid: 'u0', task: 'ha_task', job: 'add_nodes', status: 'running' };
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'busy', task: 'ha_task', error: 'busy', message: 'another job runs on this server', lock_owner: owner });
+    const busy = { busy: true, error: 'busy', message: 'another job runs on this server', lock_owner: { ...owner, hostUid: 'h1' } };
+    expect(await service.addNodes('user', 'h1', req)).toMatchObject(busy);
+    expect(await service.addNodes('user', 'h1', { ...req, action: 'run' })).toMatchObject(busy);
+    expect(registry.add).not.toHaveBeenCalled();
+    cmsClient.postAuthenticated.mockClear();
+    expect(await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [] })).toMatchObject(busy);
+    expect(cmsClient.postAuthenticated.mock.calls.map((c) => [c[1].task, c[1].action])).toEqual([['ha_task', 'rollback']]);
   });
 
   it('undoes without the nodes gone for good when asked, and sends none otherwise', async () => {
@@ -256,25 +262,6 @@ describe('HaService HA node add POC', () => {
     cmsClient.postAuthenticated.mockClear();
     await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], abandonNodes: [] });
     expect(sent()).not.toHaveProperty('abandon_nodes');
-  });
-
-  it('names the NCA host of the job that holds the lock: CMS\'s own lock is the host asked, a group lock\'s job by its uuid', async () => {
-    const req = { action: 'plan' as const, newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'busy', task: 'ha_task', error: 'busy', lock_owner: { host: 'nodeA', uuid: 'j1', task: 'ha_task', status: 'running' } });
-    expect(await service.addNodes('user', 'h1', req)).toMatchObject({ busy: true, lock_owner: { uuid: 'j1', hostUid: 'h1' } });
-    // A job's status naming the job of another node: only when that job is known here.
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', job_status: 'fail', error: 'busy', lock_owner: { host: 'nodeB', uuid: 'j2', task: 'ha_task', status: 'running' } });
-    expect((await service.addNodesStatus('user', 'h1', { uuid: 'p1' }) as { lock_owner: object }).lock_owner).not.toHaveProperty('hostUid');
-    registry.hostOf.mockResolvedValue('h2');
-    expect(await service.addNodesStatus('user', 'h1', { uuid: 'p1' })).toMatchObject({ lock_owner: { uuid: 'j2', hostUid: 'h2' } });
-    expect(registry.hostOf).toHaveBeenCalledWith('user', 'j2');
-    // A rollback that did not start: the job that refused it, apart from the job's own lock owner.
-    registry.hostOf.mockImplementation(async (_u, uuid) => (uuid === 'j3' ? 'h3' : undefined));
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', job_status: 'interrupted', rollback_not_started: 'busy',
-      lock_owner: { host: 'nodeB', uuid: 'j2', task: 'ha_task', status: 'running' }, rollback_lock_owner: { host: 'nodeC', uuid: 'j3', task: 'ha_task', status: 'running' } });
-    const res = await service.addNodesStatus('user', 'h1', { uuid: 'p1' }) as { lock_owner: object; rollback_lock_owner: object };
-    expect(res.rollback_lock_owner).toEqual({ host: 'nodeC', uuid: 'j3', task: 'ha_task', status: 'running', hostUid: 'h3' });
-    expect(res.lock_owner).not.toHaveProperty('hostUid');
   });
 
   it('answers a job CMS no longer has as gone, and marks its record', async () => {
@@ -317,58 +304,14 @@ describe('HaService HA node add POC', () => {
     });
     expect(await service.rollbackAddNodes('user', 'h1', { uuid: 'c1', newNodes: [], existingNodes: [], abandonNodes: ['ns1'] }))
       .toEqual({ refused: true, error: 'abandon_node_unchecked', message: 'ns1 does not resolve on this server', error_action: 'Check it' });
-    // A force unlock of a job that holds no lock.
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'x', task: 'ha_task', error: 'not_held', message: 'job c1 holds no HA lock on this host' });
-    expect(await service.forceUnlock('user', 'h1', { uuid: 'c1' })).toMatchObject({ refused: true, error: 'not_held' });
     expect(registry.markGone).not.toHaveBeenCalled();
   });
 
-  it('lets go of a stopped job\'s lock with confirm=yes; refused while it runs', async () => {
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', uuid: 'f1', job_status: 'force_unlocked', previous_status: 'rollback_failed' });
-    expect(await service.forceUnlock('user', 'h1', { uuid: 'f1' })).toMatchObject({ job_status: 'force_unlocked', previous_status: 'rollback_failed' });
-    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_task', action: 'force_unlock', uuid: 'f1', confirm: 'yes' }));
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'the job is still running: f3', task: 'ha_task', error: 'job_running' });
-    expect(await service.forceUnlock('user', 'h1', { uuid: 'f3' })).toMatchObject({ refused: true, error: 'job_running' });
-  });
-
-  it('asks CMS for the jobs that hold the HA lock, with the group lock\'s host when it is known', async () => {
-    registry.hostOf.mockResolvedValue('h2');
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', jobs: [{ uuid: 'j1', task: 'ha_task', job_status: 'interrupted' }], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', since: 1 }, lock: '' });
+  it('asks CMS for the jobs running on this host', async () => {
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', jobs: [{ uuid: 'j1', task: 'ha_task', job: 'add_nodes', job_status: 'running' }], lock: 'running j1' });
     const res = await service.heldJobs('user', 'h1');
     expect(sent()).toEqual(expect.objectContaining({ task: 'ha_task', action: 'jobs' }));
-    expect(res).toMatchObject({ jobs: [{ uuid: 'j1' }], group_lock: { uuid: 'g1', hostUid: 'h2' } });
-  });
-
-  it('takes over stale group locks only with run and only when agreed', async () => {
-    const base = { newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
-    await service.addNodes('user', 'h1', { ...base, action: 'plan', clearStaleLocks: true });
-    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('clear_stale_locks');
-    cmsClient.postAuthenticated.mockClear();
-    await service.addNodes('user', 'h1', { ...base, action: 'run', clearStaleLocks: true });
-    expect(sent()).toEqual(expect.objectContaining({ clear_stale_locks: 'yes' }));
-  });
-
-  it('takes over a lost host\'s group lock only with run and only when agreed', async () => {
-    const base = { newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
-    await service.addNodes('user', 'h1', { ...base, action: 'plan', takeOverLostOwner: true });
-    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('take_over_lost_owner');
-    cmsClient.postAuthenticated.mockClear();
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', uuid: 'r1' });
-    await service.addNodes('user', 'h1', { ...base, action: 'run', takeOverLostOwner: true });
-    expect(sent()).toEqual(expect.objectContaining({ take_over_lost_owner: 'yes' }));
-  });
-
-  it('sends the lost host\'s takeover with a rollback only when agreed for it, not because its run was', async () => {
-    const rb = { uuid: 'r1', newNodes: [], existingNodes: [node('hasl1')] };
-    await service.rollbackAddNodes('user', 'h1', rb);
-    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('take_over_lost_owner');
-    cmsClient.postAuthenticated.mockClear();
-    await service.rollbackAddNodes('user', 'h1', { ...rb, takeOverLostOwner: true });
-    expect(sent()).toEqual(expect.objectContaining({ action: 'rollback', take_over_lost_owner: 'yes' }));
-    cmsClient.postAuthenticated.mockClear();
-    registry.list.mockResolvedValue([{ uuid: 'r1', takeOverLostOwner: true }]);
-    await service.rollbackAddNodes('user', 'h1', rb);
-    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('take_over_lost_owner');
+    expect(res).toMatchObject({ jobs: [{ uuid: 'j1', job_status: 'running' }], lock: 'running j1' });
   });
 
   it('keeps no record of a plan', async () => {
@@ -396,16 +339,6 @@ describe('HaService HA node add POC', () => {
     expect(sent()).toEqual(expect.objectContaining({ task: 'ha_task', action: 'cleanup', uuid: 'u1', new_nodes: [{ role: 'slave', ...cmsNode('nx1') }] }));
   });
 
-  it('removes a job\'s group lock line from another node with confirm yes, a refusal as data', async () => {
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', uuid: 'u1', job_status: 'group_lock_line_removed', group_lock_removed: true, lock_removed: false, lock_host: 'hamaster' });
-    const res = await service.forceUnlockLine('user', 'h2', { uuid: 'u1' });
-    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_task', action: 'force_unlock', uuid: 'u1', confirm: 'yes' }));
-    expect(res).toMatchObject({ job_status: 'group_lock_line_removed', group_lock_removed: true });
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: u1', task: 'ha_task', error: 'no_such_job' });
-    expect(await service.forceUnlockLine('user', 'h2', { uuid: 'u1' })).toEqual({ refused: true, error: 'no_such_job', message: 'no such job: u1', error_action: undefined });
-    expect(cmsClient.postAuthenticated.mock.calls[1][1]).toMatchObject({ task: 'ha_task', action: 'force_unlock' });
-  });
-
   it('sends overwrite_changed and confirm_abandon_unchecked with an undo only when agreed for it', async () => {
     await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], overwriteChanged: true });
     expect(sent()).toMatchObject({ action: 'rollback', overwrite_changed: 'yes' });
@@ -416,20 +349,5 @@ describe('HaService HA node add POC', () => {
     cmsClient.postAuthenticated.mockClear();
     await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], abandonNodes: ['ns1'], confirmAbandonUnchecked: true });
     expect(sent()).toMatchObject({ action: 'rollback', abandon_nodes: ['ns1'], confirm_abandon_unchecked: 'yes' });
-  });
-
-  it('sends an HA start, stop or reload without asking about HA jobs first, and leaves CMS\'s refusal for one that holds the node as it is', async () => {
-    const note = 'refused: an HA job holds the HA group lock: this node\'s HA group lock has a line of job g1 (ha_task add_nodes, run from hasl1). Wait until that job ends, or roll it back if it stopped without finishing.';
-    const locked = { status: 'failure', note, task: 'ha_start', error: 'ha_job_locked', lock_owner: 'g1', lock_host: 'hasl1', lock_task: 'ha_task', lock_job: 'add_nodes' };
-    cmsClient.postAuthenticated.mockResolvedValue(locked);
-    for (const send of [
-      () => service.haStart('user', 'h1', 'hadb'), () => service.haStop('user', 'h1', 'hadb'),
-      () => service.haStartNode('user', 'h1'), () => service.haStopNode('user', 'h1'), () => service.haReload('user', 'h1'),
-    ]) {
-      await expect(send()).rejects.toMatchObject({ kind: 'CMS', additionalData: { response: { note, error: 'ha_job_locked' } } });
-    }
-    const bodies = cmsClient.postAuthenticated.mock.calls.map((c) => c[1]);
-    expect(bodies.map((b) => b.task)).toEqual(['ha_start', 'ha_stop', 'ha_start', 'ha_stop', 'ha_reload']);
-    for (const body of bodies) expect(body).not.toHaveProperty('ignore_ha_job');
   });
 });

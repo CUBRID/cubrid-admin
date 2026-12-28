@@ -19,7 +19,6 @@ export const STATE_STYLE = {
   pending: 'text-slate-400',
   abandoned: 'text-amber-600',
   gone: 'text-slate-500',
-  force_unlocked: 'text-amber-600',
   // An undo cancelled on request: what is left waits for the next undo.
   rollback_cancelled: 'text-amber-600',
 };
@@ -34,7 +33,7 @@ export const TERMINAL_JOB_STATES = new Set(['success', 'fail', 'failure', 'cance
 // An undo is still to do after these ends: killed without finishing, or an undo that stopped, was cancelled or failed.
 const UNDO_LEFT = new Set(['interrupted', 'rollback_blocked', 'rollback_cancelled', 'rollback_failed']);
 /**
- * An ended job that left what it changed, so its undo is still to do (CMS lets a job's locks go at every end, so
+ * An ended job that left what it changed, so its undo is still to do (CMS lists only the jobs that run, so
  * nothing else says so): one of the ends above, the HA group left stopped, or a run that failed or was cancelled
  * with changes (changes) not all undone (undone not "yes").
  */
@@ -48,11 +47,11 @@ export const JOB_GONE = 'gone';
 export const isJobGone = (job) => job?.job_status === JOB_GONE;
 
 // What this screen keeps on a job itself (CMS never gives these): the log read so far and where it ends, the poll's
-// failures, its own errors and the force unlock's results per node; the steps until an answer has them again.
-const OWN_JOB_FIELDS = ['uuid', 'log', 'offset', 'steps', 'pollFailures', 'pollError', 'requestError', 'registryError', 'forceUnlockLines'];
+// failures and its own errors; the steps until an answer has them again.
+const OWN_JOB_FIELDS = ['uuid', 'log', 'offset', 'steps', 'pollFailures', 'pollError', 'requestError', 'registryError'];
 /**
  * The job with a CMS answer taken in place of the last one: every CMS field comes from `res` only, since CMS leaves a
- * field out once it no longer holds (waiting_for after the wait, rollback_not_started and rollback_lock_owner after a
+ * field out once it no longer holds (waiting_for after the wait, rollback_not_started after a
  * rollback started, failure and rollback_failed_node after a rollback that ended well); the screen's own fields stay.
  */
 export const takeCmsAnswer = (prev, res) => ({
@@ -77,18 +76,16 @@ export const rollbackWarnings = (job) => (job?.rollback_result === 'rolled_back_
   : []);
 
 /**
- * What a job could not tidy up at its end (CMS status): the nodes whose HA group lock line stayed
- * (lock_release_failed, space separated), the backup files left ("host:path;": backup_left) and the port test
- * listeners that could not be stopped ("; ": listener_left).
+ * What a job could not tidy up at its end (CMS status): the backup files left ("host:path;": backup_left) and the
+ * port test listeners that could not be stopped ("; ": listener_left).
  */
 const nodeList = (v) => (typeof v === 'string' ? v.split(' ').filter(Boolean) : []);
 const itemList = (v, sep) => (typeof v === 'string' ? v.split(sep).map((x) => x.trim()).filter(Boolean) : []);
 export const endLeftovers = (job) => ({
-  lockNodes: nodeList(job?.lock_release_failed),
   backups: itemList(job?.backup_left, ';'),
   listeners: itemList(job?.listener_left, ';'),
 });
-export const NO_LEFTOVERS = { lockNodes: [], backups: [], listeners: [] };
+export const NO_LEFTOVERS = { backups: [], listeners: [] };
 /**
  * An undo cancelled on request (CMS ha_task takes a cancel during a rollback): the step and node it stopped at, the
  * cleanup it left undone and the processes that were starting when it stopped (they may still run). null for any
@@ -164,7 +161,7 @@ export const nodeFindings = (job) => ({
 const NOT_STARTED_TEXT = /the rollback did not start \(([a-z_]+)[:)]/;
 /**
  * A rollback that did not start (refused or failed before it undid anything): CMS leaves the job as it was and
- * names why (rollback_not_started: busy, lock_owner_unreachable, ...); its list of held jobs only has the message
+ * names why (rollback_not_started: busy, ...); its list of running jobs only has the message
  * ("the rollback did not start (<code>: ...)"). The code, or ''.
  */
 export const rollbackNotStarted = (job) => {
@@ -181,17 +178,17 @@ export const notStartedMessage = (job) => {
   return at >= 0 ? job.message.slice(at) : '';
 };
 
-// How long a job that ended unwell with no undo left to do (its lock forced off, or undone with warnings) stays in
+// How long a job that ended unwell with no undo left to do (undone with warnings) stays in
 // the list of recently ended jobs, to be opened again.
 export const RECENT_ENDED_MS = 24 * 60 * 60 * 1000;
 /** Such a job: CMS does not list it, and the screen would have no way to show its result again. */
-export const isRecentEndedJob = (st) => st?.job_status === 'force_unlocked' || st?.rollback_result === 'rolled_back_with_warnings';
-/** When it ended (epoch ms): its lock forced off, else its end; null when CMS gives neither. */
+export const isRecentEndedJob = (st) => st?.rollback_result === 'rolled_back_with_warnings';
+/** When it ended (epoch ms); null when CMS does not give it. */
 export const endedAtMs = (st) => {
-  const sec = Number(st?.force_unlocked_at) > 0 ? Number(st.force_unlocked_at) : Number(st?.ended_at);
+  const sec = Number(st?.ended_at);
   return sec > 0 ? sec * 1000 : null;
 };
-// Only runs started in the last week count as recently ended (a lock is forced off, or an undo done, after its run).
+// Only runs started in the last week count as recently ended (an undo is done after its run).
 const RECENT_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * This NCA's runs (`records`, newest first) with their state, apart from the ones listed already (`items`):
@@ -240,8 +237,7 @@ export function pathProblems(detail) {
 export const POC_RECOVERY = false;
 
 /** A run that ended without success: failed, cancelled, stopped, or after an undo. */
-// force_unlocked: its lock let go by hand (CMS force_unlock), nothing of it undone: what it changed stays shown.
-export const ENDED_UNWELL = new Set(['fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked', 'rollback_cancelled', 'force_unlocked']);
+export const ENDED_UNWELL = new Set(['fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked', 'rollback_cancelled']);
 
 /** The steps that promote a single server to an HA master (the convert_* ids). */
 export const isPromoteStep = (step) => String(step?.id ?? '').startsWith('convert_');
@@ -317,9 +313,9 @@ export const todoLines = (known, cmsLine, labels) => {
 };
 
 /**
- * The unfinished runs as CMS lists them (action jobs: the jobs that hold the HA lock, running or killed without
- * finishing), each with NCA's record of the run (its nodes, for an undo) when there is one, else a record of its uuid
- * and start only (noRecord). `held`: CMS's answer; `records`: NCA's records of this host's runs.
+ * The runs going on as CMS lists them (action jobs: the jobs running on the host), each with NCA's record of
+ * the run (its nodes, for an undo) when there is one, else a record of its uuid and start only (noRecord).
+ * `held`: CMS's answer; `records`: NCA's records of this host's runs.
  */
 export const unfinishedFromHeld = (held, records) => {
   const kept = (Array.isArray(records) ? records : []).filter((r) => r && typeof r.uuid === 'string');
@@ -334,19 +330,6 @@ export const unfinishedFromHeld = (held, records) => {
     status: j,
     job: typeof j.job === 'string' && j.job ? j.job : undefined,
   }));
-};
-
-/**
- * The other nodes of a job (not the host it ran from), which may keep its HA group lock line after it was let go by
- * force on its host: its status's nodes and the nodes of its record (their address when one was given).
- */
-export const otherJobNodes = (job, recordNodes) => {
-  const out = new Map();
-  for (const n of rowsOf(job?.nodes)) if (typeof n.host === 'string' && n.host && !n.local) out.set(n.host, { node: n.host });
-  for (const n of [...(recordNodes?.newNodes ?? []), ...(recordNodes?.existingNodes ?? [])]) {
-    if (n && typeof n.host === 'string' && n.host) out.set(n.host, { node: n.host, ...(n.ip ? { ip: n.ip } : {}) });
-  }
-  return [...out.values()];
 };
 /** Space-separated items of a CMS field ("host:path host:path"). */
 export const spaceItems = (v) => (typeof v === 'string' ? v.split(' ').filter(Boolean) : []);
