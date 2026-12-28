@@ -13,7 +13,8 @@ import { delayLevel, estimateDelays, lsaPage, pairKey, sectionRows } from './app
 // gethaapplyinfo all), as two tabs: apply (applyinfo) and copy (copyinfo).
 // Only the databases logged in to are asked for; the others show "log in
 // first". It reads at the dashboard's interval, only while the dashboard is in
-// view, the next request after the last one ends. Its height stays bounded:
+// view, the next request after the last one ends, and again on a refresh the
+// user asks for (refreshKey); paused, only on opening and on that refresh. Its height stays bounded:
 // one table at a time with its rows in a box of their own, and one pair's
 // details at a time below it.
 
@@ -30,8 +31,10 @@ const secText = (sec, W) => {
   if (sec === Infinity) return W.stalled;
   return W.seconds(sec < 10 ? sec.toFixed(1) : Math.round(sec));
 };
+// No page count (not run, timed out, a replica's state only): nothing to estimate either.
+const delayText = (delay, sec, W) => (delay?.delayed_log_page_count == null ? '-' : W.delay(delay.delayed_log_page_count, secText(sec, W)));
 
-export default function HaReplicationSection({ hostUid, isTabActive, intervalSec }) {
+export default function HaReplicationSection({ hostUid, isTabActive, intervalSec, refreshKey = 0 }) {
   const CM = useCM();
   const W = CM.haApplyInfo;
   const haDbNames = useSelector((state) => state.database.haDbNamesByHost?.[hostUid] ?? NONE);
@@ -81,7 +84,8 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
     const controller = new AbortController();
     async function read() {
       if (stopped) return;
-      if (document.visibilityState !== 'visible') { again(); return; }
+      // Paused: the one reading on opening (or on a refresh) goes ahead, so no row is left being read.
+      if (document.visibilityState !== 'visible' && intervalSec > 0) { again(); return; }
       setLoading(true);
       try {
         const ask = askRef.current;
@@ -119,7 +123,7 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
       // The reading ended here does not end itself (stopped): "reading" goes with it.
       setLoading(false);
     };
-  }, [hostUid, isTabActive, intervalSec, askKey, askRef]);
+  }, [hostUid, isTabActive, intervalSec, askKey, askRef, refreshKey]);
 
   if (haDbNames.length === 0) return null;
 
@@ -144,7 +148,7 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
         <>
           <td className={`${cell} font-mono whitespace-nowrap`}>{a ? W.counts(a.insert_count, a.update_count, a.delete_count, a.commit_count, a.fail_count) : '-'}</td>
           <td className={`${cell} ${LEVEL_STYLE[delayLevel(peer.apply_delay, est.applySec)]}`} data-testid={`ha-repl-apply-delay-${key}`}>
-            {W.delay(peer.apply_delay?.delayed_log_page_count ?? '-', secText(est.applySec, W))}
+            {delayText(peer.apply_delay, est.applySec, W)}
           </td>
         </>
       );
@@ -156,7 +160,7 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
           <span className={sub}>{peer.active?.ha_server_state ?? '-'}{peer.copied_active?.ha_file_status ? ` · ${peer.copied_active.ha_file_status}` : ''}</span>
         </td>
         <td className={`${cell} ${LEVEL_STYLE[delayLevel(peer.copy_delay, est.copySec)]}`} data-testid={`ha-repl-copy-delay-${key}`}>
-          {W.delay(peer.copy_delay?.delayed_log_page_count ?? '-', secText(est.copySec, W))}
+          {delayText(peer.copy_delay, est.copySec, W)}
         </td>
       </>
     );
@@ -216,10 +220,10 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
     });
   });
 
-  // The open pair of this tab, when it is still in the answer.
+  // The open pair of this tab, when it is still in the answer and its database still logged in to.
   const openKey = open[tab];
   const openDb = openKey ? openKey.split('|')[0] : null;
-  const openPeer = openKey ? (byDb[openDb]?.peers ?? []).find((p) => pairKey(openDb, p.node) === openKey) : null;
+  const openPeer = openKey && !notLogged.includes(openDb) ? (byDb[openDb]?.peers ?? []).find((p) => pairKey(openDb, p.node) === openKey) : null;
   const th = `${cell} sticky top-0 z-10 bg-white dark:bg-background-dark font-medium`;
 
   return (

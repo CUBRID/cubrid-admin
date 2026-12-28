@@ -12,6 +12,7 @@ vi.mock('./SystemInfo', () => ({ default: () => null }));
 vi.mock('./server/SystemStatusSection', () => ({ default: () => null }));
 vi.mock('./server/DatabaseListSection', () => ({ default: () => null }));
 vi.mock('./server/HaClusterStatusSection', () => ({ default: () => null }));
+vi.mock('./haApplyInfo/HaReplicationSection', () => ({ default: vi.fn(() => null) }));
 vi.mock('../../user/components/MonitoringSettingsPopover', () => ({ default: () => null }));
 vi.mock('../../host/hostApi', () => ({
   hostApi: { getHostConfig: vi.fn(() => Promise.resolve({ conflist: [{ confdata: [] }] })) },
@@ -36,6 +37,7 @@ vi.mock('../monitoringSlice', () => ({
 import ServerContent from './ServerContent';
 import { CM } from '../../../constants/cmLabels';
 import DatabaseVolumes from './DatabaseVolumes';
+import HaReplicationSection from './haApplyInfo/HaReplicationSection';
 
 const HOST = 'host1';
 const startInfo = {
@@ -57,12 +59,14 @@ let dispatched;
 
 const countOf = (type) => dispatched.filter((a) => a.type === type).length;
 const volumesRefreshKey = () => DatabaseVolumes.mock.calls.at(-1)[0].refreshKey;
+const replRefreshKey = () => HaReplicationSection.mock.calls.at(-1)[0].refreshKey;
 
 beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   dispatched = [];
   DatabaseVolumes.mockClear();
+  HaReplicationSection.mockClear();
   const recorder = () => (next) => (action) => {
     if (action.type.startsWith('test/fetch')) dispatched.push(action);
     // The start-info thunk result is unwrapped by the dashboard.
@@ -140,4 +144,15 @@ it('asks the storage volume table to re-read on every refresh of the open dashbo
   });
   expect(countOf('test/fetchDatabaseStartInfo')).toBe(3);
   expect(volumesRefreshKey()).toBe(3);
+});
+
+it('asks the HA replication section to read again only on a refresh the user asks for', async () => {
+  expect(replRefreshKey()).toBe(0);
+  await tick();
+  expect(countOf('test/fetchDatabaseStartInfo')).toBe(2);
+  expect(replRefreshKey()).toBe(0);
+  await act(async () => {
+    container.querySelector('[data-testid="server-dashboard-refresh-btn"]').click();
+  });
+  expect(replRefreshKey()).toBe(1);
 });

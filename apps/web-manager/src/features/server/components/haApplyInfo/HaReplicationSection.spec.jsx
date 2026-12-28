@@ -31,13 +31,13 @@ afterEach(async () => {
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
-const render = ({ isTabActive = true, loggedIn = ['h1:hadb'], haDbs = ['hadb', 'hadb2'], intervalSec = 10 } = {}) => act(async () => {
+const render = ({ isTabActive = true, loggedIn = ['h1:hadb'], haDbs = ['hadb', 'hadb2'], intervalSec = 10, refreshKey = 0 } = {}) => act(async () => {
   const fixed = {
     user: { preferences: { uiLocale: 'en' } },
     database: { haDbNamesByHost: { h1: haDbs }, loggedInDatabases: loggedIn },
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([k, v]) => [k, () => v])) });
-  root.render(<Provider store={store}><HaReplicationSection hostUid="h1" isTabActive={isTabActive} intervalSec={intervalSec} /></Provider>);
+  root.render(<Provider store={store}><HaReplicationSection hostUid="h1" isTabActive={isTabActive} intervalSec={intervalSec} refreshKey={refreshKey} /></Provider>);
 });
 const q = (id) => container.querySelector(`[data-testid="${id}"]`);
 const click = (id) => act(async () => q(id).click());
@@ -233,4 +233,54 @@ it('drops "reading" when the dashboard goes out of view during a reading', async
   expect(q('ha-repl-reading')).not.toBeNull();
   await render({ isTabActive: false });
   expect(q('ha-repl-reading')).toBeNull();
+});
+
+it('closes the open details of a database logged out, before the next answer', async () => {
+  mocks.all.mockResolvedValueOnce(answer(100, 100, 0)).mockImplementationOnce(() => new Promise(() => undefined));
+  await render({ loggedIn: ['h1:hadb', 'h1:hadb2'] });
+  await click('ha-repl-apply-toggle-hadb|hamaster');
+  expect(q('ha-repl-apply-detail-hadb|hamaster')).not.toBeNull();
+  await render({ loggedIn: ['h1:hadb2'] });
+  expect(q('ha-repl-apply-detail-hadb|hamaster')).toBeNull();
+});
+
+it('shows no delay for a pair with no page count', async () => {
+  const a = answer(100, 100, 0);
+  const peer = a.databases[0].peers[0];
+  Object.assign(peer, { result: 'not_run', applied: null, copy_delay: null, apply_delay: null });
+  mocks.all.mockResolvedValue(a);
+  await render();
+  expect(q('ha-repl-apply-delay-hadb|hamaster').textContent).toBe('-');
+  await click('ha-repl-tab-copy');
+  expect(q('ha-repl-copy-delay-hadb|hamaster').textContent).toBe('-');
+});
+
+it('paused, reads on opening and on a refresh the user asks for, and not by itself', async () => {
+  mocks.all.mockResolvedValue(answer(100, 100, 0));
+  await render({ intervalSec: 0 });
+  expect(mocks.all).toHaveBeenCalledTimes(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(mocks.all).toHaveBeenCalledTimes(1);
+  await render({ intervalSec: 0, refreshKey: 1 });
+  expect(mocks.all).toHaveBeenCalledTimes(2);
+});
+
+it('reads again on a refresh the user asks for while reading at an interval', async () => {
+  mocks.all.mockResolvedValue(answer(100, 100, 0));
+  await render();
+  expect(mocks.all).toHaveBeenCalledTimes(1);
+  await render({ refreshKey: 1 });
+  expect(mocks.all).toHaveBeenCalledTimes(2);
+});
+
+it('paused, still reads on opening in a hidden window, so no row is left being read', async () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  try {
+    mocks.all.mockResolvedValue(answer(100, 100, 0));
+    await render({ intervalSec: 0 });
+    expect(mocks.all).toHaveBeenCalledTimes(1);
+    expect(q('ha-repl-apply-hadb|hamaster').textContent).toContain('10/2/0/12/0');
+  } finally {
+    visibility.mockRestore();
+  }
 });

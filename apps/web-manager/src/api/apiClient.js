@@ -87,7 +87,7 @@ const CMS_TLS_ERROR_TYPE = '/errors/cms/tls_error';
 const CMS_REQUEST_FAILED_TYPE = '/errors/cms/request_failed';
 const CMS_UNREACHABLE_REASONS = new Set(['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND', 'EAI_AGAIN']);
 const CMS_SLOW_REASONS = new Set(['ECONNABORTED', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET']);
-const CMS_LONG_REQUEST_PATHS = ['/log/', '/cms-auth/'];
+const CMS_LONG_REQUEST_PATHS = ['/log/', '/cms-auth/', '/ha/applyinfo/'];
 export const CMS_NO_RESPONSE_MAX_TIMEOUTS = 3;
 export const CMS_NO_RESPONSE_SAME_MOMENT_MS = 10000;
 const CMS_NO_RESPONSE_WINDOW_MS = 5 * 60 * 1000;
@@ -902,7 +902,7 @@ apiClient.interceptors.response.use(
       const unreachable = Boolean(hostUid) && !reconnectingHosts.has(hostUid) && isHostUnreachableError(hostUid, requestUrl, apiData);
       // CMS did not answer, but not (yet) enough to open the reconnect
       // window: the host is shown as not responding until it answers again.
-      // A long read (log) that timed out is not counted, as above.
+      // A long read (log, HA applyinfo) that timed out is not counted, as above.
       const errorType = apiData?.data?.type || apiData?.type;
       if (hostUid && !unreachable && !reconnectingHosts.has(hostUid) &&
           [CMS_NO_RESPONSE_TYPE, CMS_TLS_ERROR_TYPE].includes(errorType) &&
