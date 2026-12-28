@@ -44,7 +44,7 @@ it('asks about the kept run at mounting under StrictMode too, and shows it while
   expect(onLive).toHaveBeenCalledWith({ hostUid: 'h1', uuid: 'u1' });
 });
 
-it('asks CMS about a run another tab kept, and drops the lock when it has ended, without opening it', async () => {
+it('asks CMS about a run another tab kept, and drops its run mark when it has ended, without opening it', async () => {
   const fetchStatus = vi.fn().mockResolvedValue({ job_status: 'success' });
   const onLive = vi.fn();
   await render({ fetchStatus, onLive });
@@ -59,7 +59,7 @@ it('asks CMS about a run another tab kept, and drops the lock when it has ended,
   expect(seen.hint.pending).toBeNull();
 });
 
-it('keeps the lock of a run another tab kept while CMS says it goes on, without opening it', async () => {
+it('keeps the run mark of a run another tab kept while CMS says it goes on, without opening it', async () => {
   const fetchStatus = vi.fn().mockResolvedValue({ job_status: 'running' });
   const onLive = vi.fn();
   await render({ fetchStatus, onLive });

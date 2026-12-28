@@ -180,19 +180,6 @@ export class HaAddNodesDto {
   @IsBoolean()
   autoRollback?: boolean;
 
-  /** run only: take over the HA group lock that ended jobs left on nodes (the plan's stale_locks, agreed). */
-  @IsOptional()
-  @IsBoolean()
-  clearStaleLocks?: boolean;
-
-  /**
-   * run only: take over the HA group lock of a job whose host no longer answers (the plan's stale_locks with
-   * status owner_unreachable, agreed). CMS tries that host again first and takes nothing while it answers.
-   */
-  @IsOptional()
-  @IsBoolean()
-  takeOverLostOwner?: boolean;
-
   /**
    * run only: remove what an earlier node of a name being added left on the nodes (the plan's old_records, agreed),
    * with the dba password of each database in the plan's dba_password_needed (`dbaPasswords`). The passwords go only
@@ -286,14 +273,6 @@ export class HaAddNodesRollbackDto {
   @IsString({ each: true })
   @IsNotEmpty({ each: true })
   abandonNodes?: string[];
-
-  /**
-   * Take over the HA group lock of a job whose host no longer answers, agreed again for this undo (CMS does not
-   * keep a run's agreement for its rollback).
-   */
-  @IsOptional()
-  @IsBoolean()
-  takeOverLostOwner?: boolean;
 
   /**
    * Undo also over the files the job changed that were changed again after it (CMS changed_after_job); CMS keeps

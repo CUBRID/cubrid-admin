@@ -5,11 +5,11 @@ import { STATE_STYLE, hasUndoLeft, rollbackNotStarted } from './haPocShared';
 
 /**
  * POC (HA node add job): this host's runs that still go on or ended with an undo still to do:
- * { record, status, job? } each (CMS's held jobs, with NCA's record of the run when there is one:
+ * { record, status, job? } each (CMS's running jobs, with NCA's record of the run when there is one:
  * record.noRecord when not, so its undo cannot be asked from here; and NCA's records of the runs that ended
  * with what they changed left, said with the nodes it is left on), opened with `onOpen(item)` when
- * `canOpen(item)`. `nodesOf(record)`: the nodes named per run (the new ones for a node add, the others for
- * a settings apply). A rollback that did not start is said so. `title`, `note`, `openLabel`: for another list of
+ * `canOpen(item)`. `nodesOf(record)`: the nodes named per run (the new ones for a node add).
+ * A rollback that did not start is said so. `title`, `note`, `openLabel`: for another list of
  * jobs (the recently ended ones).
  */
 export default function UnfinishedJobs({

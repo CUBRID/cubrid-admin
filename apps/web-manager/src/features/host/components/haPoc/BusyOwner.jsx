@@ -5,7 +5,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { useHaJobOpener } from './haJobOpener';
 
 /**
- * POC (HA node add job): a start refused because another job holds the group (CMS's busy): which job and
+ * POC (HA node add job): a start refused because another job runs on the host (CMS's busy): which job and
  * where, and the way to open it when it can be.
  */
 export default function BusyOwner({ busy, W, openers, testId = 'ha-busy' }) {
@@ -20,7 +20,7 @@ export default function BusyOwner({ busy, W, openers, testId = 'ha-busy' }) {
       <Typography variant="h4">{W.busyTitle}</Typography>
       {owner && (
         <span data-testid={`${testId}-owner`}>
-          {W.busyTask[owner.job] ?? String(owner.job ?? owner.task ?? '-')} · <b className="font-mono">{host?.alias || host?.address || String(owner.host || owner.hostUid || '-')}</b>
+          {W.busyTask[owner.job] ?? String(owner.job || owner.task || '-')} · <b className="font-mono">{host?.alias || host?.address || String(owner.host || owner.hostUid || '-')}</b>
           {owner.status ? ` · ${owner.status}` : ''}
         </span>
       )}
@@ -32,7 +32,6 @@ export default function BusyOwner({ busy, W, openers, testId = 'ha-busy' }) {
       ) : (
         <span>{W.busyNote}</span>
       )}
-      <span className="text-slate-500">{W.busyRetry}</span>
     </div>
   );
 }

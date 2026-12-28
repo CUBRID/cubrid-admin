@@ -22,6 +22,8 @@ let recovery = false;
 // The window's callback: the live run's uuid, or null; and a run to show at once.
 let onRunChange;
 let resumeUuid;
+// The host's last ended job as the browser kept it, to show as its result.
+let savedJob;
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,6 +34,7 @@ beforeEach(() => {
   recovery = false;
   onRunChange = vi.fn();
   resumeUuid = undefined;
+  savedJob = undefined;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -50,7 +53,7 @@ const render = (database) => act(async () => {
     database,
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
-  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" recovery={recovery} onRunChange={onRunChange} resumeUuid={resumeUuid} /></Provider>);
+  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" recovery={recovery} onRunChange={onRunChange} resumeUuid={resumeUuid} savedJob={savedJob} /></Provider>);
 });
 
 const text = () => container.textContent;
@@ -381,11 +384,11 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
     await poll();
     expect(current()).toBe('progress');
     expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this serverrunning');
-    // The plan did not lock anything; the run does, until it ends.
+    // The plan is not told as a run; the run is, until it ends, then with the job as it ended.
     expect(onRunChange.mock.calls.map((c) => c[0])).toEqual(['r1']);
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '' });
     await poll();
-    expect(onRunChange).toHaveBeenLastCalledWith(null, undefined);
+    expect(onRunChange).toHaveBeenLastCalledWith(null, { ended: expect.objectContaining({ uuid: 'r1', job_status: 'success' }) });
   } finally {
     vi.useRealTimers();
   }
@@ -690,25 +693,30 @@ it('lists a full restart whose old master did not become active, and reaches its
   expect(stalled.querySelector('[data-testid="ha-job-stalled-undo"]').disabled).toBe(false);
 });
 
-it('shows the job that holds the group when the start is refused as busy, with a way to open it when it is on one of this user\'s hosts', async () => {
+it('shows the job that runs on the host when the start is refused as busy, with a way to open it', async () => {
   await toSummary(haDb);
-  mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held', lock_owner: { hostUid: 'h1', uuid: 'o1', task: 'ha_task', job: 'add_nodes', status: 'rollback_blocked' } });
+  mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'busy: job o1 is running', lock_owner: { host: 'cmshost', hostUid: 'h1', uuid: 'o1', task: 'ha_task', job: 'add_nodes', status: 'running' } });
   await click(button('Get the plan'));
   const box = container.querySelector('[data-testid="ha-busy"]');
-  expect(box.querySelector('[data-testid="ha-busy-owner"]').textContent).toBe('HA node add · hamaster · rollback_blocked');
+  expect(box.querySelector('[data-testid="ha-busy-owner"]').textContent).toBe('HA node add · hamaster · running');
   expect(box.querySelector('[data-testid="ha-busy-open"]').textContent).toBe('Open that job');
-  // CMS naming a node that is not one of this user's hosts: told, with no button.
-  mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held', lock_owner: { host: 'nodeZ', uuid: 'o2', task: 'ha_task', job: 'add_nodes', status: 'running' } });
+  // A job only starting, its kind not known yet: told by its task, with no button.
+  mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', lock_owner: { host: 'cmshost', hostUid: 'h1', uuid: 'o2', task: 'ha_task', job: '', status: 'starting' } });
+  await click(button('Get the plan'));
+  expect(container.querySelector('[data-testid="ha-busy-owner"]').textContent).toBe('ha_task · hamaster · starting');
+  expect(container.querySelector('[data-testid="ha-busy-open"]')).toBeNull();
+  // CMS not naming the job: told, with no button.
+  mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'busy: another job is starting' });
   await click(button('Get the plan'));
   expect(container.querySelector('[data-testid="ha-busy-open"]')).toBeNull();
   expect(container.querySelector('[data-testid="ha-busy"]').textContent).toContain('Wait until it ends');
 });
 
-it('lists the jobs CMS says hold the HA lock with NCA\'s record for the undo, a run of this NCA that ended with what it changed left, and another node\'s group lock', async () => {
+it('lists the jobs CMS says run on the host with NCA\'s record, and the runs of this NCA that ended with what they changed left', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   const record = { uuid: 'j1', action: 'run', startedAt: '2026-12-11T01:00:00Z', newNodes: [{ role: 'slave', host: 'ns1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:s' }], existingNodes: [] };
-  // 'old' ended well an hour ago. 'f1' failed ten days ago with what it changed left: CMS let its lock go, so only
-  // this NCA's record finds it, however long ago.
+  // 'old' ended well an hour ago. 'f1' failed ten days ago with what it changed left: CMS lists only the jobs that
+  // run, so only this NCA's record finds it, however long ago.
   mocks.jobs.mockResolvedValue([
     record,
     { ...record, uuid: 'old', startedAt: new Date(Date.now() - 3600 * 1000).toISOString() },
@@ -718,19 +726,22 @@ it('lists the jobs CMS says hold the HA lock with NCA\'s record for the undo, a 
   ]);
   const changes = [{ node: 'ns1', kind: 'file', path: '/c/cubrid_ha.conf' }, { node: 'hamaster', kind: 'file', path: '/c/cubrid_ha.conf' }, { node: 'ns1', kind: 'folder', path: '/d/hadb' }];
   const ended = {
-    f1: { action: 'run', job_status: 'fail', error: 'ssh_failed', lock_held: false, undone: 'no', changes },
+    f1: { action: 'run', job_status: 'fail', error: 'ssh_failed', undone: 'no', changes, group_down: true },
     // An undo that left one node's file, and one that put everything back but found HA not running.
-    f2: { action: 'rollback', job_status: 'rollback_failed', lock_held: false, undone: 'partly', changes, unrestored: [{ node: 'hamaster', kind: 'file', path: '/c/cubrid_ha.conf' }] },
-    f3: { action: 'run', job_status: 'rollback_failed', lock_held: false, undone: 'partly', changes, unrestored: [] },
+    f2: { action: 'rollback', job_status: 'rollback_failed', undone: 'partly', changes, unrestored: [{ node: 'hamaster', kind: 'file', path: '/c/cubrid_ha.conf' }] },
+    f3: { action: 'run', job_status: 'rollback_failed', undone: 'partly', changes, unrestored: [] },
   };
-  mocks.status.mockImplementation(async (_host, uuid) => ({ uuid, ...(ended[uuid] ?? { action: 'run', job_status: 'success', phase: 'done' }) }));
+  // One whose state cannot be read ('old'): counted, not listed.
+  mocks.status.mockImplementation(async (_host, uuid) => {
+    if (uuid === 'old') throw new Error('no answer');
+    return { uuid, ...ended[uuid] };
+  });
   mocks.held.mockResolvedValue({
     jobs: [
-      { uuid: 'j1', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'interrupted', group_down: true, started_at: 1765414800 },
-      { uuid: 'j9', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'interrupted', started_at: 1765414000 },
-      { uuid: 'a1', task: 'ha_task', job: 'other_job', action: 'run', job_status: 'interrupted', started_at: 1765414000 },
+      { uuid: 'j1', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'running', started_at: 1765414800 },
+      { uuid: 'j9', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'running', started_at: 1765414000 },
+      { uuid: 'a1', task: 'ha_task', job: 'other_job', action: 'run', job_status: 'running', started_at: 1765414000 },
     ],
-    group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'other_job', since: 1765414000 },
     lock: '',
   });
   await render(haDb);
@@ -738,8 +749,9 @@ it('lists the jobs CMS says hold the HA lock with NCA\'s record for the undo, a 
   expect(mocks.status.mock.calls.map((c) => c[1])).toEqual(['old', 'f1', 'f2', 'f3']);
   const row = (uuid) => container.querySelector(`[data-testid="ha-unfinished-${uuid}"]`);
   expect(row('j1').textContent).toContain('ns1');
-  expect(row('j1').textContent).toContain('HA group stopped');
+  expect(row('f1').textContent).toContain('HA group stopped');
   expect(row('old')).toBeNull();
+  expect(tid('ha-unfinished-unread').textContent).toBe('The state of 1 job(s) could not be read from CMS.');
   expect(tid('ha-unfinished-j1-left')).toBeNull();
   expect(tid('ha-unfinished-f1-left').textContent).toBe('Changes left on: ns1, hamaster');
   expect(tid('ha-unfinished-f1-open')).not.toBeNull();
@@ -752,7 +764,6 @@ it('lists the jobs CMS says hold the HA lock with NCA\'s record for the undo, a 
   expect(row('a1').textContent).toContain('other_job');
   expect(tid('ha-unfinished-a1-open')).toBeNull();
   expect(tid('ha-unfinished-j9-open')).not.toBeNull();
-  expect(container.querySelector('[data-testid="ha-group-lock-owner"]').textContent).toBe('other_job · nodeB');
 
   mocks.status.mockResolvedValue({ uuid: 'j9', action: 'run', job_status: 'interrupted', phase: 'done', steps: [], output: '' });
   await click([...row('j9').querySelectorAll('button')].find((b) => b.textContent === 'Open'));
@@ -770,7 +781,7 @@ it('keeps the target from going on until the unfinished jobs are read, then show
   expect(tid('ha-wizard-steps').getAttribute('data-jobs-read')).toBe('false');
   expect(tid('ha-jobs-reading')).not.toBeNull();
   expect(tid('ha-wizard-next').disabled).toBe(true);
-  await act(async () => answer({ jobs: [], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'add_nodes', since: 1765414000 }, lock: '' }));
+  await act(async () => answer({ jobs: [{ uuid: 'j1', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'running', started_at: 1765414000 }], lock: 'running j1' }));
   expect(tid('ha-wizard-steps').getAttribute('data-jobs-read')).toBe('true');
   expect(current()).toBe('jobs');
 });
@@ -778,19 +789,19 @@ it('keeps the target from going on until the unfinished jobs are read, then show
 it('shows the jobs to go on with on a screen of their own before the target, and goes back to it from the target', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   mocks.jobs.mockResolvedValue([]);
-  mocks.held.mockResolvedValue({ jobs: [], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_task', job: 'add_nodes', since: 1765414000 }, lock: '' });
+  mocks.held.mockResolvedValue({ jobs: [{ uuid: 'j1', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'running', started_at: 1765414000 }], lock: 'running j1' });
   await render(haDb);
   expect(current()).toBe('jobs');
   expect(tid('ha-wizard-steps').getAttribute('data-jobs-read')).toBe('true');
   expect(tid('ha-wizard-step-jobs')).not.toBeNull();
-  expect(tid('ha-group-lock')).not.toBeNull();
+  expect(tid('ha-unfinished-j1')).not.toBeNull();
   expect(tid('ha-wizard-prev').disabled).toBe(true);
   // The step bar names it first.
   expect(tid('ha-wizard-steps').getAttribute('data-index')).toBe('0');
   await click(tid('ha-wizard-next'));
   expect(current()).toBe('target');
   expect(tid('ha-wizard-steps').getAttribute('data-index')).toBe('1');
-  expect(tid('ha-group-lock')).toBeNull();
+  expect(tid('ha-unfinished-j1')).toBeNull();
   await click(tid('ha-wizard-prev'));
   expect(current()).toBe('jobs');
 });
@@ -843,51 +854,49 @@ it('reads the plan once it comes, keeps it going back to the request, and asks i
   }
 });
 
-it('lists this NCA\'s recently ended runs CMS no longer holds (lock forced off, undone with warnings) and opens their result', async () => {
+it('lists this NCA\'s runs undone with warnings in the last day, and opens their result', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   const now = Date.now();
   const rec = (uuid, hoursAgo) => ({ uuid, action: 'run', startedAt: new Date(now - hoursAgo * 3600000).toISOString(), newNodes: [{ role: 'slave', host: `n-${uuid}`, sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:s' }], existingNodes: [] });
-  mocks.jobs.mockResolvedValue([rec('f1', 30), rec('w1', 2), rec('ok1', 1), rec('stale', 40), rec('h1j', 1)]);
-  mocks.held.mockResolvedValue({ jobs: [{ uuid: 'h1j', task: 'ha_task', job: 'add_nodes', action: 'run', job_status: 'interrupted', message: 'x; the rollback did not start (busy: held)' }], lock: '' });
+  mocks.jobs.mockResolvedValue([rec('w1', 2), rec('ok1', 1), rec('stale', 40), rec('h1j', 1)]);
+  mocks.held.mockResolvedValue({ jobs: [], lock: '' });
   const sec = (hoursAgo) => Math.floor((now - hoursAgo * 3600000) / 1000);
   const states = {
-    // Started 30 hours ago, its lock forced off an hour ago: listed.
-    f1: { uuid: 'f1', job_status: 'force_unlocked', force_unlocked_from: 'interrupted', force_unlocked_at: sec(1), steps: [], output: 'forced log' },
     w1: { uuid: 'w1', job_status: 'rolled_back', rollback_result: 'rolled_back_with_warnings', rollback_warnings: 'n1: HA does not run', ended_at: sec(1), steps: [], output: '' },
     ok1: { uuid: 'ok1', job_status: 'success', ended_at: sec(1), steps: [], output: '' },
-    // Forced off more than a day ago: not listed.
-    stale: { uuid: 'stale', job_status: 'force_unlocked', force_unlocked_at: sec(30), steps: [], output: '' },
+    // Ended more than a day ago: not listed.
+    stale: { uuid: 'stale', job_status: 'rolled_back', rollback_result: 'rolled_back_with_warnings', ended_at: sec(30), steps: [], output: '' },
+    h1j: { uuid: 'h1j', action: 'run', job_status: 'interrupted', rollback_not_started: 'busy', message: 'x; the rollback did not start (busy: another job runs on this server)', steps: [], output: '' },
   };
   mocks.status.mockImplementation(async (_h, uuid) => states[uuid]);
   await render(haDb);
   const row = (uuid) => container.querySelector(`[data-testid="ha-recent-ended-${uuid}"]`);
   expect(container.querySelector('[data-testid="ha-recent-ended"]').textContent).toContain('Recently ended node add jobs');
-  expect(row('f1').textContent).toContain('force_unlocked');
   expect(row('w1').textContent).toContain('rolled_back · Every change was undone, with warnings to check');
   expect(row('ok1')).toBeNull();
   expect(row('stale')).toBeNull();
-  // A held job whose rollback did not start: said so in the unfinished list.
+  // A killed job whose rollback did not start: said so in the unfinished list.
   expect(container.querySelector('[data-testid="ha-unfinished-h1j-not-started"]').textContent)
-    .toBe('The rollback did not start (Another HA job is running on this group)');
-  await click([...row('f1').querySelectorAll('button')].find((b) => b.textContent === 'See the result'));
-  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('was: interrupted');
+    .toBe('The rollback did not start (Another HA job is running on this host)');
+  await click([...row('w1').querySelectorAll('button')].find((b) => b.textContent === 'See the result'));
+  expect(tid('ha-job-status').getAttribute('data-status')).toBe('rolled_back');
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
 });
 
-it('lists a run whose lock was just forced off when CMS holds no job, while the HA nodes are still being read', async () => {
+it('lists a run just undone with warnings when CMS lists no job, while the HA nodes are still being read', async () => {
   // The heartbeat list never answers: the target step keeps "Reading the HA nodes...".
   mocks.heartbeat.mockReturnValue(new Promise(() => {}));
   const now = Date.now();
   mocks.jobs.mockResolvedValue([{ uuid: 'f2', action: 'run', startedAt: new Date(now - 600000).toISOString(), newNodes: [{ role: 'slave', host: 'haxn', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:s' }], existingNodes: [] }]);
   mocks.held.mockResolvedValue({ jobs: [], lock: '' });
-  mocks.status.mockResolvedValue({ uuid: 'f2', job_status: 'force_unlocked', force_unlocked_from: 'interrupted', force_unlocked_at: Math.floor(now / 1000) - 60, steps: [], output: '' });
+  mocks.status.mockResolvedValue({ uuid: 'f2', job_status: 'rolled_back', rollback_result: 'rolled_back_with_warnings', rollback_warnings: 'n1: HA does not run', ended_at: Math.floor(now / 1000) - 60, steps: [], output: '' });
   await render(haDb);
   expect(current()).toBe('jobs');
   expect(container.querySelector('[data-testid="ha-unfinished"]')).toBeNull();
   const row = container.querySelector('[data-testid="ha-recent-ended-f2"]');
-  expect(row.textContent).toContain('force_unlocked');
+  expect(row.textContent).toContain('rolled_back');
   await click([...row.querySelectorAll('button')].find((b) => b.textContent === 'See the result'));
-  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('was: interrupted');
+  expect(tid('ha-job-status').getAttribute('data-status')).toBe('rolled_back');
 });
 
 it('shows CMS\'s failure to list its held jobs (jobs folder unreadable) instead of an empty list', async () => {
@@ -915,77 +924,16 @@ it('shows no list failure when CMS lists its held jobs', async () => {
   expect(container.querySelector('[data-testid="ha-held-error"]')).toBeNull();
 });
 
-it('shows the job that holds the HA group lock when the plan ends busy', async () => {
+it('says another job runs on the host when the plan ends busy', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     await toSummary(haDb);
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', steps: [], output: '', error: 'busy', message: 'nodeB holds it',
-      lock_owner: { host: 'nodeB', uuid: 'o1', task: 'ha_task', job: 'add_nodes', status: 'running', hostUid: 'h1' } });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', steps: [], output: '', error: 'busy', message: 'another job runs on this server: running o1' });
     await click(button('Get the plan'));
     await poll();
-    expect(container.querySelector('[data-testid="ha-plan-busy-owner"]').textContent).toBe('HA node add · hamaster · running');
-    expect(container.querySelector('[data-testid="ha-plan-busy"]').textContent).toContain('try again in a moment');
-    expect(container.querySelector('[data-testid="ha-plan-busy-open"]')).not.toBeNull();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it('agrees to take the stale group locks over in their own box, and sends it with the run', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    await toSummary(haDb);
-    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: {
-      local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null, changes: [], steps: [],
-      confirm_required: ['clear_stale_locks'], stale_locks: [{ node: 'hasl1', holder_host: 'nodeZ', uuid: 'x1', task: 'ha_task', job: 'add_nodes', status: 'fail' }],
-    } });
-    await click(button('Get the plan'));
-    await poll();
-    await toAgree();
-    expect(container.querySelector('[data-testid="ha-plan-stale-lock-hasl1"]').textContent).toBe('hasl1nodeZx1HA node addfail');
-    expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
-    expect(button('Start').disabled).toBe(true);
-    await click(container.querySelector('[data-testid="ha-plan-stale-locks"] input[type="checkbox"]'));
-    expect(button('Start').disabled).toBe(false);
-    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });
-    await click(button('Start'));
-    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', clearStaleLocks: true });
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it('shows a lost host\'s group lock as such, and takes it over only with its own agreement', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    await toSummary(haDb);
-    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: {
-      local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null, changes: [], steps: [],
-      confirm_required: ['clear_stale_locks', 'take_over_lost_owner'],
-      stale_locks: [
-        { node: 'hasl1', holder_host: 'nodeZ', uuid: 'x1', task: 'ha_task', job: 'add_nodes', status: 'fail' },
-        { node: 'hareplica', holder_host: 'nodeY', uuid: 'x2', task: 'ha_task', job: 'other_job', status: 'owner_unreachable' },
-      ],
-    } });
-    await click(button('Get the plan'));
-    await poll();
-    await toAgree();
-    expect(container.querySelector('[data-testid="ha-plan-stale-lock-hareplica"]').textContent).toBe('hareplicanodeYx2other_jobOwner host not answering');
-    expect(container.querySelector('[data-testid="ha-plan-lost-owner-note"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
-    const box = (id) => container.querySelector(`[data-testid="${id}"] input, input[data-testid="${id}"]`);
-    await click(box('ha-plan-stale-locks-confirm'));
-    expect(button('Start').disabled).toBe(true);
-    await click(box('ha-plan-lost-owner-confirm'));
-    expect(button('Start').disabled).toBe(false);
-    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });
-    await click(button('Start'));
-    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', clearStaleLocks: true, takeOverLostOwner: true });
+    expect(container.querySelector('[data-testid="ha-plan-busy"]').textContent).toBe('Another HA job is running on this hostanother job runs on this server: running o1Wait until it ends.');
+    expect(container.querySelector('[data-testid="ha-plan-busy-open"]')).toBeNull();
   } finally {
     vi.useRealTimers();
   }
@@ -1051,7 +999,7 @@ it('shows at once a run found going on when the app opened, by its own state, an
   mocks.jobs.mockResolvedValue([]);
   mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'failure', phase: 'done', error: 'not_started', steps: [], output: '' });
   await render(haOne);
-  expect(onRunChange).toHaveBeenLastCalledWith(null);
+  expect(onRunChange).toHaveBeenLastCalledWith(null, { ended: expect.objectContaining({ uuid: 'r9', job_status: 'failure', error: 'not_started' }) });
   expect(container.querySelector('[data-testid="ha-job-steps"]')).toBeNull();
 });
 
@@ -1069,8 +1017,8 @@ it('keeps a resumed run whose state cannot be read, says so after a few tries, a
     const notice = container.querySelector('[data-testid="ha-job-poll-failing"]');
     expect(notice.textContent).toContain("The job's state could not be read 5 times in a row: no such job: r9");
     await click([...notice.querySelectorAll('button')].find((b) => b.textContent === 'Stop watching'));
-    // Asked first: it may still run, and changes stay blocked; kept watching when the user says so.
-    expect(notice.querySelector('[data-testid="ha-job-stop-confirm"]').textContent).toContain('Changes stay blocked until it is known to have ended');
+    // Asked first: it may still run; kept watching when the user says so.
+    expect(notice.querySelector('[data-testid="ha-job-stop-confirm"]').textContent).toContain('The job may still be running. Stop watching it here?');
     expect(onRunChange).not.toHaveBeenCalled();
     await click([...notice.querySelectorAll('button')].find((b) => b.textContent === 'Keep watching'));
     expect(notice.querySelector('[data-testid="ha-job-stop-confirm"]')).toBeNull();
@@ -1102,8 +1050,8 @@ it('stops asking about a run CMS no longer has, says so once, and releases it wi
     mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: r9' });
     await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
     expect(container.querySelectorAll('[data-testid="ha-job-gone"]')).toHaveLength(1);
-    // Ended, not only unwatched: the window forgets it and drops the lock.
-    expect(onRunChange).toHaveBeenLastCalledWith(null, undefined);
+    // Ended, not only unwatched: the window forgets it.
+    expect(onRunChange).toHaveBeenLastCalledWith(null, { ended: expect.objectContaining({ uuid: 'r9', job_status: 'gone' }) });
     // The steps seen so far stay, in the progress; no undo, and no more asking.
     expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
     await act(async () => container.querySelector('[data-testid="ha-wizard-view-progress"]').click());
@@ -1471,4 +1419,23 @@ it('asks to get the plan again when its answer came late, and looks for a run wh
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('shows a kept job as its result without asking CMS, and offers no undo from it', async () => {
+  recovery = true;
+  savedJob = {
+    uuid: 'k1', action: 'run', job_status: 'fail', phase: 'done', error: 'ssh_failed', undone: 'no',
+    changes: [{ node: 'ns1', kind: 'file', path: '/c/cubrid_ha.conf' }],
+    steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'failed' }],
+    log: 'the end of its log', offset: 4000,
+  };
+  await render(haOne);
+  expect(current()).toBe('result');
+  expect(tid('ha-job-status').getAttribute('data-status')).toBe('fail');
+  expect(tid('ha-job-undo')).toBeNull();
+  expect(tid('ha-no-record')).toBeNull();
+  await click(tid('ha-wizard-view-progress'));
+  expect(tid('ha-job-steps').textContent).toContain('Check this server');
+  for (const call of [mocks.status, mocks.held, mocks.jobs, mocks.heartbeat]) expect(call).not.toHaveBeenCalled();
+  expect(onRunChange).not.toHaveBeenCalled();
 });

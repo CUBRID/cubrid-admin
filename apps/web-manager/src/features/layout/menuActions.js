@@ -129,12 +129,11 @@ export const DESKTOP_WORKSPACE_PATH = '/desktop/workspace';
 /**
  * Runs one menu action. Callers check the enabled flag first.
  * `navigate` is react-router's, for actions that leave the dashboard.
- * `dirtyTabs` (tabs with unsaved changes), `anyModalOpen` and `haRunning` (an HA node add run, whose
- * wizard leaving the dashboard would drop) guard the
+ * `dirtyTabs` (tabs with unsaved changes) and `anyModalOpen` guard the
  * workspace switch, which leaves the dashboard and drops both.
  * @returns {boolean} false when the id is unknown
  */
-export function runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHostUid, navigate, dirtyTabs = [], anyModalOpen = false, haRunning = false }) {
+export function runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHostUid, navigate, dirtyTabs = [], anyModalOpen = false }) {
   switch (id) {
     case MENU_ACTIONS.addHost:
       dispatch(openAddHostModal());
@@ -149,8 +148,8 @@ export function runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHo
       dispatch(openImportExportModal('import'));
       return true;
     case MENU_ACTIONS.switchWorkspace:
-      // Leaving the dashboard would close an open modal with what it holds (or a run's wizard put aside).
-      if (anyModalOpen || haRunning) return true;
+      // Leaving the dashboard would close an open modal with what it holds.
+      if (anyModalOpen) return true;
       // ... and drop unsaved conf edits: ask first (WorkspaceSwitchConfirm).
       if (dirtyTabs.length > 0) {
         dispatch(askWorkspaceSwitch());
@@ -165,7 +164,7 @@ export function runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHo
       return true;
     // Ends in a switch to the imported workspace: the same checks as Switch Workspace.
     case MENU_ACTIONS.importWorkspace:
-      if (anyModalOpen || haRunning) return true;
+      if (anyModalOpen) return true;
       if (dirtyTabs.length > 0) {
         dispatch(askWorkspaceSwitch('import'));
         return true;
