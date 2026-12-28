@@ -40,6 +40,9 @@ export class HaJobRegistry {
   // Each registry file as last read, by path: read again only when its time or size changed (recent() runs on
   // every status poll after this server restarted).
   private readonly read = new Map<string, { mtimeMs: number; size: number; records: unknown }>();
+  // The last change of each registry file still to end: a change reads the file and writes it back, so changes of one
+  // file run one after another (two at once would each write what it read, and one would be lost).
+  private readonly changing = new Map<string, Promise<unknown>>();
 
   private file(userId: string, hostUid: string): string {
     const user = createHash('sha256').update(userId).digest('hex');
@@ -67,12 +70,16 @@ export class HaJobRegistry {
     try {
       names = await fs.readdir(dir);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return [];
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        this.forgetReadsIn(dir, new Set());
+        return [];
+      }
       throw err;
     }
     const found: { hostUid: string; kind: 'add-nodes' | 'restart'; record: HaJobRecord }[] = [];
     // A file of the settings apply runs (removed) is not read: its runs are not of any kind kept now.
     const files = names.filter((n) => n.endsWith('.json') && !n.endsWith('.apply-config.json'));
+    this.forgetReadsIn(dir, new Set(files.map((name) => path.join(dir, name))));
     const contents = await Promise.all(files.map((name) => this.readRecords(path.join(dir, name))));
     for (const [i, name] of files.entries()) {
       const restart = name.endsWith('.restart.json');
@@ -87,6 +94,22 @@ export class HaJobRegistry {
       }
     }
     return found;
+  }
+
+  /** Drops what was read of the files in `dir` that are no longer there (a host or user removed). */
+  private forgetReadsIn(dir: string, present: Set<string>) {
+    for (const file of [...this.read.keys()]) if (path.dirname(file) === dir && !present.has(file)) this.read.delete(file);
+  }
+
+  /** Runs `change` of `file` after the changes of it already asked for have ended. */
+  private changeOf<T>(file: string, change: () => Promise<T>): Promise<T> {
+    const run = (this.changing.get(file) ?? Promise.resolve()).then(change, change);
+    const settled = run.catch(() => undefined);
+    this.changing.set(file, settled);
+    void settled.then(() => {
+      if (this.changing.get(file) === settled) this.changing.delete(file);
+    });
+    return run;
   }
 
   /** A registry file's records (undefined when it cannot be read or parsed), from the last read while unchanged. */
@@ -106,18 +129,23 @@ export class HaJobRegistry {
 
   async add(userId: string, hostUid: string, record: HaJobRecord): Promise<void> {
     const file = this.file(userId, hostUid);
-    const records = [record, ...(await this.list(userId, hostUid)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);
-    await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-    await fs.writeFile(file, JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+    return this.changeOf(file, async () => {
+      const records = [record, ...(await this.list(userId, hostUid)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);
+      await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      await fs.writeFile(file, JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+    });
   }
 
   /** Marks a run CMS no longer has (no such job): kept in the list as such, no longer asked about. */
   async markGone(userId: string, hostUid: string, uuid: string): Promise<boolean> {
-    const records = await this.list(userId, hostUid);
-    const record = records.find((r) => r.uuid === uuid);
-    if (!record || record.gone) return false;
-    record.gone = new Date().toISOString();
-    await fs.writeFile(this.file(userId, hostUid), JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
-    return true;
+    const file = this.file(userId, hostUid);
+    return this.changeOf(file, async () => {
+      const records = await this.list(userId, hostUid);
+      const record = records.find((r) => r.uuid === uuid);
+      if (!record || record.gone) return false;
+      record.gone = new Date().toISOString();
+      await fs.writeFile(file, JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+      return true;
+    });
   }
 }
