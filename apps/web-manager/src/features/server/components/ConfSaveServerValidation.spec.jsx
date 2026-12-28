@@ -340,6 +340,12 @@ it('offers the restart of this node only when every changed key takes effect wit
   await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_sync_mode=sync\nha_port_id=59902');
   await act(async () => q('cubrid-config-save-btn').click());
   expect(q('ha-saved-node-restart-btn')).toBeNull();
+
+  // Only a key that cubrid heartbeat reload applies: no restart offered.
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_sync_mode=sync\nha_port_id=59902\nha_ping_hosts=10.0.0.1');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-reload').textContent).toBe(CM.haSaved.reload('ha_ping_hosts'));
+  expect(q('ha-saved-node-restart-btn')).toBeNull();
 });
 
 it('names a key not to be changed while the group runs only as that, with no restart of this node offered', async () => {

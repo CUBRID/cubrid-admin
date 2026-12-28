@@ -255,8 +255,8 @@ export default function CubridConfigEditor({ hostUid, confname }) {
 
       <HaSavedNotice
         changes={haSaved}
-        // Only when every changed key takes effect with a restart of this node.
-        onNodeRestart={haSaved && haSaved.group.length === 0 && haSaved.groupOnly.length === 0 && haSaved.notWhileRunning.length === 0 ? () => dispatch(openHaNodeRestart({ hostUid })) : undefined}
+        // Only when a changed key takes effect with a restart of this node and none needs more.
+        onNodeRestart={haSaved && haSaved.node.length > 0 && haSaved.group.length === 0 && haSaved.groupOnly.length === 0 && haSaved.notWhileRunning.length === 0 ? () => dispatch(openHaNodeRestart({ hostUid })) : undefined}
         onClose={() => setHaSaved(null)}
       />
 
