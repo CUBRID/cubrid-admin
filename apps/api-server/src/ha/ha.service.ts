@@ -37,6 +37,10 @@ const CMS_JOB = 'add_nodes';
 // action check_ssh: a key scan, the login methods and the login, about 50 s at most (v5); under the
 // browser's 60 s.
 const SSH_CHECK_TIMEOUT_MS = 55_000;
+// After CMS gave up answering a run's start (its http_timeout, 30 s by default): how many times, and how far apart,
+// its jobs are asked for the run. About 10 s more, so the answer still comes well under the browser's 60 s.
+const LATE_RUN_LOOKS = 6;
+const LATE_RUN_LOOK_MS = 2000;
 // CMS's note when it has no job of that uuid (status, rollback), and the state the screen gets for it.
 const NO_SUCH_JOB = 'no such job';
 const JOB_GONE = 'gone';
@@ -401,8 +405,8 @@ export class HaService extends BaseService {
     try {
       res = await start();
     } catch (err) {
-      // CMS gave up answering a run's start while it goes on starting it: the run is the one its lock line names now,
-      // so it is answered, and kept below, as started. Not found there: the failure stays.
+      // CMS gave up answering a run's start while it goes on starting it: the run is the one its lock line names, and
+      // once its script is seen running it is answered, and kept below, as started. Not seen running: the failure stays.
       const uuid = run && isCmsTimeout(err) ? await this.runOnLock(userId, hostUid).catch(() => '') : '';
       if (!uuid) throw err;
       res = { uuid, job: CMS_JOB, action: 'run', job_status: 'running' };
@@ -430,18 +434,32 @@ export class HaService extends BaseService {
   }
 
   /**
-   * The uuid of the node add run this host's CMS is starting or running now, or ''. CMS reserves its lock for a job
+   * The uuid of the node add run this host's CMS has running now, or ''. CMS reserves its lock for a job
    * before it logs in to the nodes ("starting <uuid> <epoch> <job> <action>"), the job's script then holds it
-   * ("running <uuid> ..."), and one HA job at a time has it: its jobs answer gives that line.
+   * ("running <uuid> ..."), and one HA job at a time has it: its jobs answer gives that line. A run only reserved is
+   * asked about again until its script runs: its start can still fail (a node's login), which leaves no job.
    */
   private async runOnLock(userId: string, hostUid: string): Promise<string> {
-    const res = await this.pocCall(userId, hostUid, this.taskRequest('jobs', {})) as { lock?: unknown; jobs?: unknown };
-    const [what, uuid, , job, action] = (typeof res?.lock === 'string' ? res.lock : '').trim().split(/\s+/);
-    if (what === 'starting') return job === CMS_JOB && action === 'run' ? uuid : '';
-    if (what !== 'running' || !uuid) return '';
-    // Its job row comes once the script wrote its first state: then it must be a run of this job.
-    const row = (Array.isArray(res.jobs) ? res.jobs : []).find((j) => j?.uuid === uuid) as { job?: unknown; action?: unknown } | undefined;
-    return !row || (row.job === CMS_JOB && row.action === 'run') ? uuid : '';
+    let reserved = '';
+    for (let look = 0; look < LATE_RUN_LOOKS; look += 1) {
+      if (look > 0) await this.wait(LATE_RUN_LOOK_MS);
+      const res = await this.pocCall(userId, hostUid, this.taskRequest('jobs', {})) as { lock?: unknown; jobs?: unknown };
+      const [what, uuid, , job, action] = (typeof res?.lock === 'string' ? res.lock : '').trim().split(/\s+/);
+      // Another job's line, or none: the run reserved did not start.
+      if (!uuid || (reserved && uuid !== reserved)) return '';
+      if (what === 'running') {
+        // Its job row comes once the script wrote its first state: then it must be a run of this job.
+        const row = (Array.isArray(res.jobs) ? res.jobs : []).find((j) => j?.uuid === uuid) as { job?: unknown; action?: unknown } | undefined;
+        return !row || (row.job === CMS_JOB && row.action === 'run') ? uuid : '';
+      }
+      if (what !== 'starting' || job !== CMS_JOB || action !== 'run') return '';
+      reserved = uuid;
+    }
+    return '';
+  }
+
+  private wait(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /** POC: the runs started on this host (newest first), each with its nodes' logins but no password. */

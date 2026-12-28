@@ -273,29 +273,42 @@ describe('HaService HA node add POC', () => {
 
   it('answers and keeps a run CMS gave up answering the start of, by the lock line of its jobs answer', async () => {
     const req = { action: 'run' as const, newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [node('hasl1')] };
-    // CMS gives up answering every start; its jobs answer has `lock` and `rows`.
-    const cms = (lock: string, rows: unknown[] = []) => cmsClient.postAuthenticated.mockReset().mockImplementation(async (_host: unknown, r: { task: string; action?: string }) => {
-      if (r.task !== 'ha_task') return { status: 'failure', note: 'cannot open', task: r.task };
-      if (r.action === 'jobs') return { status: 'success', note: 'none', task: 'ha_task', jobs: rows, lock };
-      return { status: 'failure', note: 'timeout', task: 'ha_task' };
-    });
-    // Still logging in to the nodes: reserved for this run.
-    cms('starting r7 1765414800 add_nodes run');
+    const wait = jest.spyOn(service as unknown as { wait: (ms: number) => Promise<void> }, 'wait').mockResolvedValue(undefined);
+    const jobsAsked = () => cmsClient.postAuthenticated.mock.calls.filter((c) => c[1].action === 'jobs').length;
+    // CMS gives up answering every start; its jobs answers have `locks` in turn (the last one from then on) and `rows`.
+    const cms = (locks: string[], rows: unknown[] = []) => {
+      let asked = 0;
+      cmsClient.postAuthenticated.mockReset().mockImplementation(async (_host: unknown, r: { task: string; action?: string }) => {
+        if (r.task !== 'ha_task') return { status: 'failure', note: 'cannot open', task: r.task };
+        if (r.action !== 'jobs') return { status: 'failure', note: 'timeout', task: 'ha_task' };
+        const lock = locks[Math.min(asked, locks.length - 1)];
+        asked += 1;
+        return { status: 'success', note: 'none', task: 'ha_task', jobs: lock.startsWith('running') ? rows : [], lock };
+      });
+    };
+    // Still logging in to the nodes (reserved for this run), then its script runs: only then is it answered and kept.
+    cms(['starting r7 1765414800 add_nodes run', 'starting r7 1765414802 add_nodes run', 'running r7 4242 1765414900']);
     expect(await service.addNodes('user', 'h1', req)).toMatchObject({ uuid: 'r7', action: 'run', job_status: 'running' });
     expect(registry.add).toHaveBeenCalledWith('user', 'h1', expect.objectContaining({ uuid: 'r7', action: 'run' }));
+    expect(jobsAsked()).toBe(3);
+    expect(wait).toHaveBeenCalledTimes(2);
     // Its script already runs.
-    cms('running r8 4242 1765414900', [{ uuid: 'r8', job: 'add_nodes', action: 'run', job_status: 'running' }]);
+    cms(['running r8 4242 1765414900'], [{ uuid: 'r8', job: 'add_nodes', action: 'run', job_status: 'running' }]);
     expect(await service.addNodes('user', 'h1', req)).toMatchObject({ uuid: 'r8' });
-    // No job on the lock, or not a run of this job: the failure stays and nothing is kept.
+    // Reserved but never seen running (its start failed and left no job, another job runs instead, or it is still on
+    // its way after the last look), no job on the lock, or not a run of this job: the failure stays and nothing is kept.
     registry.add.mockClear();
-    for (const lock of ['', 'starting p1 1765414800 add_nodes plan', 'starting x1 1765414800 other_job run']) {
-      cms(lock);
+    for (const locks of [['starting r9 1765414800 add_nodes run', ''], ['starting r9 1765414800 add_nodes run', 'running z1 4242 1765414900'], [''], ['starting p1 1765414800 add_nodes plan'], ['starting x1 1765414800 other_job run']]) {
+      cms(locks);
       await expect(service.addNodes('user', 'h1', req)).rejects.toBeTruthy();
     }
-    cms('running p2 4242 1765414900', [{ uuid: 'p2', job: 'add_nodes', action: 'plan', job_status: 'running' }]);
+    cms(['starting r9 1765414800 add_nodes run']);
+    await expect(service.addNodes('user', 'h1', req)).rejects.toBeTruthy();
+    expect(jobsAsked()).toBe(6);
+    cms(['running p2 4242 1765414900'], [{ uuid: 'p2', job: 'add_nodes', action: 'plan', job_status: 'running' }]);
     await expect(service.addNodes('user', 'h1', req)).rejects.toBeTruthy();
     // A plan's start is not looked for.
-    cms('starting p3 1765414800 add_nodes plan');
+    cms(['starting p3 1765414800 add_nodes plan']);
     await expect(service.addNodes('user', 'h1', { ...req, action: 'plan' })).rejects.toBeTruthy();
     expect(cmsClient.postAuthenticated.mock.calls.map((c) => c[1].action)).not.toContain('jobs');
     expect(registry.add).not.toHaveBeenCalled();
