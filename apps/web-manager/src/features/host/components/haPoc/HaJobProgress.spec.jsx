@@ -603,8 +603,8 @@ it('offers to leave a node gone for good out of an undo that stopped, asks first
   const show = () => act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} /></Provider>));
   await show();
   const offer = container.querySelector('[data-testid="ha-job-abandon"]');
-  expect([...offer.querySelectorAll('[data-testid^="ha-job-abandon-"]')].map((r) => r.querySelector('b').textContent)).toEqual(['haxs1', 'hasl1']);
-  await act(async () => offer.querySelector('[data-testid="ha-job-abandon-haxs1"] button').click());
+  expect([...offer.querySelectorAll(':scope > [data-testid^="ha-job-abandon-"]')].map((r) => r.querySelector('b').textContent)).toEqual(['haxs1', 'hasl1']);
+  await act(async () => offer.querySelector('[data-testid="ha-job-abandon-haxs1-open"]').click());
   const dialog = document.querySelector('[data-testid="ha-abandon-modal"]');
   expect(dialog.querySelector('[data-testid="ha-abandon-items"]').textContent).toBe('Left on this nodedir · /d/hadb');
   expect(dialog.querySelector('[data-testid="ha-abandon-master"]')).toBeNull();
@@ -1134,6 +1134,45 @@ it('shows only its progress, or only its result, when a wizard shows them as two
   // All of it by default (the windows that show the job in one place).
   await show(undefined);
   for (const id of ['ha-job-steps', 'ha-job-log', 'ha-job-cancel', 'ha-job-undo', 'ha-job-unrestored']) expect(q(id)).not.toBeNull();
+});
+
+it('splits its progress into steps and log, and its result into a summary and details, the state line on each', async () => {
+  const nodes = { newNodes: [{ host: 'ns1' }], existingNodes: [] };
+  const job = {
+    uuid: 'u1', action: 'run', job_status: 'fail', lock_held: true, phase: 'done', step_no: 1, step_count: 2, db_names: ['hadb'], error: 'node_check_failed',
+    steps: [{ no: 1, id: 'precheck', title: 'Check', state: 'failed' }], log: 'L1\n',
+    failure: { no: 1, step: 'precheck', node: 'ns1', cause: 'node_check_failed' },
+    changes: [{ node: 'ns1', kind: 'file', path: '/c/x' }],
+    unrestored: [{ node: 'ns1', kind: 'config', path: '/c/x' }],
+  };
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const show = (view) => act(async () => root.render(
+    <HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} W={CM.haAddSlave} sshLabels={CM.haAddSlave.sshLabels} causes={CM.haAddSlave.sshCauses} rollbackNodes={nodes} view={view} lead={<span data-testid="lead" />} />,
+  ));
+  await show('steps');
+  expect(q('ha-job-status').getAttribute('data-status')).toBe('fail');
+  expect(q('ha-job-status').getAttribute('data-phase')).toBe('done');
+  expect(q('lead')).not.toBeNull();
+  expect(q('ha-job-steps-1').getAttribute('data-state')).toBe('failed');
+  expect(q('ha-job-cancel')).not.toBeNull();
+  expect(q('ha-job-log')).toBeNull();
+  await show('log');
+  expect(q('ha-job-log').textContent).toBe('L1\n');
+  expect(q('ha-job-cancel')).not.toBeNull();
+  expect(q('ha-job-steps')).toBeNull();
+  await show('summary');
+  expect(q('ha-job-undo')).not.toBeNull();
+  expect(q('ha-failure')).not.toBeNull();
+  expect(q('ha-failure-changed')).toBeNull();
+  expect(q('ha-failure-changed-count').textContent).toBe(CM.haSlavePoc.changedInDetails(1));
+  expect(q('ha-job-unrestored')).toBeNull();
+  expect(q('ha-job-cancel')).toBeNull();
+  await show('details');
+  expect(q('ha-job-undo')).toBeNull();
+  expect(q('ha-failure-changed-ns1')).not.toBeNull();
+  expect(q('ha-job-unrestored').textContent).toContain('ns1 · config · /c/x');
+  expect(container.textContent).toContain('hadb');
+  expect(q('ha-job-status')).not.toBeNull();
 });
 
 it('shows the databases booting while the run waits, and after it what a cancelled start left running and its warnings', async () => {

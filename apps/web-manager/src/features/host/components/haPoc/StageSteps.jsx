@@ -45,7 +45,7 @@ export default function StageSteps({ steps, groups, titles, promoting, states = 
           )}
           <ol className="flex flex-col gap-1">
             {block.steps.map((step) => (
-              <li key={step.no} className="flex gap-3">
+              <li key={step.no} className="flex gap-3" data-no={step.no} data-state={step.state ?? ''} data-testid={testId ? `${testId}-${step.no}` : undefined}>
                 <span className="w-8 shrink-0 text-slate-400">{step.no}</span>
                 <span className="w-10 shrink-0 text-slate-400">{step.stage || ''}</span>
                 <span className="w-72 shrink-0">{stepTitle(step, titles)}</span>

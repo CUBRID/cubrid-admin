@@ -25,8 +25,8 @@ export default function RelogModal({ hosts, lost = [], note, L, onCancel, onSubm
       testId="ha-relog"
       footer={(
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onCancel}>{L.relogCancel}</Button>
-          <Button onClick={submit} disabled={!ready}>{L.rollback}</Button>
+          <Button variant="ghost" onClick={onCancel} data-testid="ha-relog-cancel">{L.relogCancel}</Button>
+          <Button onClick={submit} disabled={!ready} data-testid="ha-relog-go">{L.rollback}</Button>
         </div>
       )}
     >
@@ -40,6 +40,7 @@ export default function RelogModal({ hosts, lost = [], note, L, onCancel, onSubm
             autoComplete="new-password"
             value={passwords[host] ?? ''}
             onChange={(e) => setPasswords((prev) => ({ ...prev, [host]: e.target.value }))}
+            data-testid={`ha-relog-password-${host}`}
           />
         ))}
       </div>

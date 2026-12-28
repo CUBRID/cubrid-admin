@@ -10,12 +10,13 @@ import SshProblem from './SshProblem';
 // ha_check_ssh results that are not a failure: done, or the key to confirm (the first round).
 const NOT_A_PROBLEM = new Set(['ok', 'hostkey_unknown']);
 
+// Where (host, port, IP), then who (user, password): two rows of three.
 const SSH_FIELDS = [
   { key: 'host' },
   { key: 'sshPort', type: 'number' },
+  { key: 'ip', autoComplete: 'off', optional: true },
   { key: 'osUser', autoComplete: 'off' },
   { key: 'osPassword', type: 'password', autoComplete: 'new-password' },
-  { key: 'ip', autoComplete: 'off', optional: true },
 ];
 
 /**
@@ -28,8 +29,11 @@ const SSH_FIELDS = [
  * The IP is optional (without a label for it the field is not shown).
  * `hostLocked`: the host comes from the HA settings and cannot be changed here.
  * `causes`/`sshLabels`: a failed check's cause and what to do, by CMS's code.
+ * `testId`: the card's; its parts take it as a prefix (`-host`, `-sshPort`, `-osUser`, `-osPassword`, `-ip`, `-remove`,
+ * `-check`, `-result` with data-result, `-problem`, `-accept-key`).
  */
-export default function SshTargetCard({ hostUid, title, node, onChange, onRemove, disabled, hostLocked = false, L, labels, causes = {}, sshLabels }) {
+export default function SshTargetCard({ hostUid, title, node, onChange, onRemove, disabled, hostLocked = false, L, labels, causes = {}, sshLabels, testId }) {
+  const part = (name, fallback) => (testId ? `${testId}-${name}` : fallback);
   const setField = (key) => (e) => onChange({
     ssh: { ...node.ssh, [key]: e.target.value },
     // Another node or account: the earlier check and the accepted key no longer apply.
@@ -67,14 +71,14 @@ export default function SshTargetCard({ hostUid, title, node, onChange, onRemove
   const ipBad = Boolean(ip) && !isIpv4(ip);
   const filled = node.ssh.host.trim() && node.ssh.osUser.trim() && !ipBad;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" data-testid={testId}>
       {(title || onRemove) && (
         <div className="flex items-center gap-3">
           {title && <Typography variant="h4">{title}</Typography>}
-          {onRemove && <Button size="sm" variant="ghost" onClick={onRemove} disabled={disabled}>{L.removeReplica}</Button>}
+          {onRemove && <Button size="sm" variant="ghost" onClick={onRemove} disabled={disabled} data-testid={part('remove')}>{L.removeReplica}</Button>}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-3 gap-3">
         {SSH_FIELDS.filter(({ key, optional }) => !optional || labels[key]).map(({ key, type, autoComplete }) => (
           <Input
             key={key}
@@ -85,21 +89,21 @@ export default function SshTargetCard({ hostUid, title, node, onChange, onRemove
             autoComplete={autoComplete}
             disabled={disabled || (key === 'host' && hostLocked)}
             error={key === 'ip' && ipBad ? labels.ipInvalid : undefined}
-            data-testid={key === 'ip' ? 'ha-node-ip' : undefined}
+            data-testid={part(key, key === 'ip' ? 'ha-node-ip' : undefined)}
           />
         ))}
       </div>
       {labels.ip && labels.ipHint && <span className="text-12 text-slate-500">{labels.ipHint}</span>}
       <div>
-        <Button onClick={runCheck} disabled={!filled || node.checking || disabled}>{node.checking ? L.checking : L.check}</Button>
+        <Button onClick={runCheck} disabled={!filled || node.checking || disabled} data-testid={part('check')}>{node.checking ? L.checking : L.check}</Button>
       </div>
       {check && (
         <div className="flex flex-col gap-1 text-13">
           {check.error ? (
-            <span className="text-rose-500">{check.error}</span>
+            <span className="text-rose-500" data-testid={part('result')} data-result="error">{check.error}</span>
           ) : (
             <>
-              <span>
+              <span data-testid={part('result')} data-result={check.result ?? ''}>
                 {L.result}: <span className={STATE_STYLE[check.result] ?? 'text-rose-500'}>{check.result}</span>
                 {check.message && (NOT_A_PROBLEM.has(check.result) || !sshLabels) ? ` - ${check.message}` : ''}
               </span>
@@ -111,7 +115,7 @@ export default function SshTargetCard({ hostUid, title, node, onChange, onRemove
                   hint={check.error_action ?? check.action}
                   causes={causes}
                   labels={sshLabels}
-                  testId="ha-ssh-problem"
+                  testId={part('problem', 'ha-ssh-problem')}
                 />
               )}
               {check.hostkey_sha256 && (
@@ -128,6 +132,7 @@ export default function SshTargetCard({ hostUid, title, node, onChange, onRemove
                   checked={node.accepted}
                   onChange={acceptKey}
                   disabled={disabled || node.checking || !node.ssh.osPassword}
+                  data-testid={part('accept-key')}
                 />
               )}
             </>

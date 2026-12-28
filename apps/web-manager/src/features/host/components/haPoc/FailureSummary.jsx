@@ -19,9 +19,10 @@ const cell = 'py-0.5 pr-6 align-top';
 
 /**
  * `job`: the run's status. `causes`/`sshLabels`: the cause and what to do by
- * CMS's code. Shown only for a run that ended without success.
+ * CMS's code. Shown only for a run that ended without success. `part`: all of it by default; 'summary' where it
+ * stopped and why (the changes only counted), 'details' what it had changed.
  */
-export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
+export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 'all' }) {
   const steps = Array.isArray(job.steps) ? job.steps : [];
   // CMS fills failure only when the run stopped without an undo; after an automatic one it comes with no step
   // (no 0, step ''), which is taken as none.
@@ -51,6 +52,39 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
     const last = byNode.find((b) => b.node === c.node);
     if (last) last.items.push(c);
     else byNode.push({ node: c.node, items: [c] });
+  }
+  const changedList = !autoUndone && (
+    <div className="flex flex-col gap-1" data-testid="ha-failure-changed">
+      <span className="font-medium">{L.changedTitle}</span>
+      {!reported ? (
+        <span className="text-amber-700 dark:text-amber-300">{L.changedUnknown}</span>
+      ) : byNode.length === 0 ? (
+        <span className="text-slate-500">{L.changedNone}</span>
+      ) : (
+        <table className="w-full border-collapse">
+          <tbody>
+            {byNode.map((b) => b.items.map((c, i) => (
+              <tr key={`${b.node}|${i}`} className={i === 0 ? 'border-t border-rose-200 dark:border-white/10' : ''} data-testid={`ha-failure-changed-${b.node}`}>
+                <td className={`${cell} font-mono font-bold`}>{i === 0 ? b.node : ''}</td>
+                <td className={`${cell} text-slate-500`}>{c.stage || ''}</td>
+                <td className={cell}>{L.changeKind[c.kind] ?? c.kind ?? ''}{c.step ? ` · ${c.step}` : ''}</td>
+                <td className={`${cell} break-all`}>
+                  <span className="font-mono">{c.path || ''}</span>
+                  {c.detail && <span className="block text-slate-500">{c.detail}</span>}
+                </td>
+              </tr>
+            )))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+  if (part === 'details') {
+    return changedList ? (
+      <div className="flex flex-col gap-3 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-failure-details">
+        {changedList}
+      </div>
+    ) : null;
   }
   return (
     <div className="flex flex-col gap-3 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-failure">
@@ -95,32 +129,11 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
           ))}
         </div>
       )}
-      {!autoUndone && (
-        <div className="flex flex-col gap-1" data-testid="ha-failure-changed">
-          <span className="font-medium">{L.changedTitle}</span>
-          {!reported ? (
-            <span className="text-amber-700 dark:text-amber-300">{L.changedUnknown}</span>
-          ) : byNode.length === 0 ? (
-            <span className="text-slate-500">{L.changedNone}</span>
-          ) : (
-            <table className="w-full border-collapse">
-              <tbody>
-                {byNode.map((b) => b.items.map((c, i) => (
-                  <tr key={`${b.node}|${i}`} className={i === 0 ? 'border-t border-rose-200 dark:border-white/10' : ''} data-testid={`ha-failure-changed-${b.node}`}>
-                    <td className={`${cell} font-mono font-bold`}>{i === 0 ? b.node : ''}</td>
-                    <td className={`${cell} text-slate-500`}>{c.stage || ''}</td>
-                    <td className={cell}>{L.changeKind[c.kind] ?? c.kind ?? ''}{c.step ? ` · ${c.step}` : ''}</td>
-                    <td className={`${cell} break-all`}>
-                      <span className="font-mono">{c.path || ''}</span>
-                      {c.detail && <span className="block text-slate-500">{c.detail}</span>}
-                    </td>
-                  </tr>
-                )))}
-              </tbody>
-            </table>
-          )}
-        </div>
+      {part === 'all' && changedList}
+      {part === 'summary' && !autoUndone && reported && changed.length > 0 && (
+        <span data-testid="ha-failure-changed-count">{L.changedInDetails(changed.length)}</span>
       )}
+      {part === 'summary' && !autoUndone && !(reported && changed.length > 0) && changedList}
     </div>
   );
 }

@@ -43,7 +43,7 @@ export default function UnfinishedJobs({
           {notStartedText(u.status) && <span className="text-rose-600 dark:text-rose-300" data-testid={`${testId}-${u.record.uuid}-not-started`}>{notStartedText(u.status)}</span>}
           {u.status?.group_down === true && <span className="text-rose-600 dark:text-rose-300">{W.unfinishedGroupDown}</span>}
           {u.record.noRecord && <span className="text-slate-500">{W.unfinishedNoRecord}</span>}
-          {canOpen(u) && <Button size="sm" variant="secondary" onClick={() => onOpen(u)}>{openLabel}</Button>}
+          {canOpen(u) && <Button size="sm" variant="secondary" onClick={() => onOpen(u)} data-testid={`${testId}-${u.record.uuid}-open`}>{openLabel}</Button>}
         </div>
       ))}
       {error && <span className="text-rose-500">{error}</span>}
