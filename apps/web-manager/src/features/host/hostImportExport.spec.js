@@ -34,6 +34,17 @@ const readBlob = (blob) => new Promise((resolve) => {
 
 afterEach(() => vi.restoreAllMocks());
 
+describe('partitionImportRows', () => {
+  it('puts group names that differ only in case or outer spaces in one group, under the first name', () => {
+    const row = (alias, importGroupName) => ({ alias, importGroupName });
+    const { byGroup } = partitionImportRows([
+      row('a', 'Prod'), row('b', ' PROD'), row('c', 'Dev'), row('d', 'prod '),
+    ]);
+    expect([...byGroup.keys()]).toEqual(['Prod', 'Dev']);
+    expect(aliases(byGroup.get('Prod'))).toEqual(['a', 'b', 'd']);
+  });
+});
+
 describe('exporting hosts', () => {
   it('writes the no-group bucket without a name, so a group may be called "Ungrouped"', () => {
     const groups = buildGroupedExportPayload(hostGroups);
