@@ -36,6 +36,21 @@ export const NOT_WATCHED = 'not_watched';
 // answer for CMS's "no such job"; nothing to watch or undo, its run mark and record are cleared.
 export const JOB_GONE = 'gone';
 export const isJobGone = (job) => job?.job_status === JOB_GONE;
+
+// What this screen keeps on a job itself (CMS never gives these): the log read so far and where it ends, the poll's
+// failures, its own errors and the force unlock's results per node; the steps until an answer has them again.
+const OWN_JOB_FIELDS = ['uuid', 'log', 'offset', 'steps', 'pollFailures', 'pollError', 'requestError', 'registryError', 'forceUnlockLines'];
+/**
+ * The job with a CMS answer taken in place of the last one: every CMS field comes from `res` only, since CMS leaves a
+ * field out once it no longer holds (waiting_for after the wait, rollback_not_started and rollback_lock_owner after a
+ * rollback started, failure and rollback_failed_node after a rollback that ended well); the screen's own fields stay.
+ */
+export const takeCmsAnswer = (prev, res) => ({
+  ...Object.fromEntries(OWN_JOB_FIELDS.filter((k) => prev?.[k] !== undefined).map((k) => [k, prev[k]])),
+  ...res,
+  uuid: prev?.uuid ?? res?.uuid,
+  steps: Array.isArray(res?.steps) ? res.steps : (prev?.steps ?? []),
+});
 /**
  * A request CMS refused by a code ({ refused, error, message }): ours for the code (cause: what to do) with CMS's
  * text after it, else CMS's text.
@@ -117,7 +132,8 @@ const NOT_STARTED_TEXT = /the rollback did not start \(([a-z_]+)[:)]/;
  * ("the rollback did not start (<code>: ...)"). The code, or ''.
  */
 export const rollbackNotStarted = (job) => {
-  // The field when CMS gives it (empty: the last rollback started), the message only from an older CMS.
+  // The field when CMS gives it (a status answer leaves it out once the last rollback started; the jobs list gives
+  // it empty), the message only from an older CMS.
   if (typeof job?.rollback_not_started === 'string') return job.rollback_not_started;
   const found = typeof job?.message === 'string' ? NOT_STARTED_TEXT.exec(job.message) : null;
   return found ? found[1] : '';
@@ -220,11 +236,6 @@ export function fullRestartPhases(steps) {
   });
 }
 
-/**
- * Whether the job still needs polling (and holds the app's changes back): only while CMS says
- * running (an undo is running too). Any other state, known or not, ends it, so a state this
- * screen does not know never keeps the lock.
- */
 /** CMS's auto_rollback_result as the screen names it (undone labels). */
 const AUTO_ROLLBACK_RESULTS = { rolled_back: 'yes', rollback_failed: 'failed', rollback_blocked: 'blocked', not_run: 'notRun' };
 
@@ -306,6 +317,11 @@ export const otherJobNodes = (job, recordNodes) => {
 /** Space-separated items of a CMS field ("host:path host:path"). */
 export const spaceItems = (v) => (typeof v === 'string' ? v.split(' ').filter(Boolean) : []);
 
+/**
+ * Whether the job still needs polling (and holds the app's changes back): only while CMS says
+ * running (an undo is running too). Any other state, known or not, ends it, so a state this
+ * screen does not know never keeps the lock.
+ */
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
 
 /** The rows of what an earlier node of a name being added left (CMS old_records), with a node. */

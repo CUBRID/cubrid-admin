@@ -126,3 +126,17 @@ it('reads a restart job\'s nodes from its plan, where its status has none, and l
   expect(jobNodesOf({ nodes: [{ host: 'x', role: 'slave', new: true }], plan: { full_restart: { nodes: [{ host: 'y' }] } } })).toEqual([{ host: 'x', role: 'slave', new: true }]);
   expect(jobNodesOf({})).toEqual([]);
 });
+
+it('takes a CMS answer in place of the last one and keeps only the screen\'s own fields', async () => {
+  const { takeCmsAnswer } = await import('./haPocShared');
+  const prev = {
+    uuid: 'u1', log: 'L', offset: 1, steps: [{ no: 1 }], pollFailures: 2, pollError: 'p', requestError: 'r', registryError: 'g', forceUnlockLines: [],
+    job_status: 'rollback_failed', waiting_for: 'ha_start', rollback_not_started: 'busy', rollback_lock_owner: {}, failure: {}, rollback_failed_node: 'n',
+  };
+  expect(takeCmsAnswer(prev, { job_status: 'rolled_back', phase: 'done' })).toEqual({
+    uuid: 'u1', log: 'L', offset: 1, steps: [{ no: 1 }], pollFailures: 2, pollError: 'p', requestError: 'r', registryError: 'g', forceUnlockLines: [],
+    job_status: 'rolled_back', phase: 'done',
+  });
+  expect(takeCmsAnswer(prev, { uuid: 'u1', steps: [{ no: 2 }] }).steps).toEqual([{ no: 2 }]);
+  expect(takeCmsAnswer(null, { uuid: 'u2' })).toEqual({ uuid: 'u2', steps: [] });
+});
