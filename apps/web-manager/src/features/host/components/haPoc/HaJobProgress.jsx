@@ -17,6 +17,12 @@ import ReplicationChecks from './ReplicationChecks';
 // The job stopped over what an earlier node of the same name left (its list is shown with the failure).
 const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_needed', 'dba_login_failed', 'old_records_in_use', 'old_records_failed', 'no_pty_tool']);
 
+// The automatic undo's results that ran it (ha_task.sh auto_rollback_result; not_run: it did not).
+const AUTO_UNDO_RAN = new Set(['rolled_back', 'rollback_failed', 'rollback_cancelled', 'rollback_blocked']);
+const PROGRESS_VIEWS = new Set(['all', 'progress', 'steps', 'log']);
+const REPLICATION_VIEWS = new Set(['all', 'progress', 'result', 'replication']);
+const RESULT_VIEWS = new Set(['all', 'result', 'summary', 'details', 'after']);
+
 /**
  * A run's state, its steps under their stage groups, the log and cancel.
  * `promoting`: a single server's promotion is part of the run.
@@ -31,12 +37,6 @@ const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_
  * (its replication checks; see jobAfterParts). `lead`: put first on the
  * state's line (the wizard's buttons for those parts).
  */
-// The automatic undo's results that ran it (ha_task.sh auto_rollback_result; not_run: it did not).
-const AUTO_UNDO_RAN = new Set(['rolled_back', 'rollback_failed', 'rollback_cancelled', 'rollback_blocked']);
-const PROGRESS_VIEWS = new Set(['all', 'progress', 'steps', 'log']);
-const REPLICATION_VIEWS = new Set(['all', 'progress', 'result', 'replication']);
-const RESULT_VIEWS = new Set(['all', 'result', 'summary', 'details', 'after']);
-
 export default function HaJobProgress({
   hostUid, job, setJob, L, W, rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
   view = 'all', lead: leadNode = null,
