@@ -1129,6 +1129,8 @@ it('shows only its progress, or only its result, when a wizard shows them as two
   expect(q('ha-job-cancel')).toBeNull();
   expect(q('ha-job-undo')).not.toBeNull();
   expect(q('ha-job-unrestored').textContent).toContain('ns1 · config · /c/x');
+  // Its databases and nodes on both.
+  expect(container.textContent).toContain('hadb');
   // All of it by default (the windows that show the job in one place).
   await show(undefined);
   for (const id of ['ha-job-steps', 'ha-job-log', 'ha-job-cancel', 'ha-job-undo', 'ha-job-unrestored']) expect(q(id)).not.toBeNull();
@@ -1149,8 +1151,8 @@ it('shows the databases booting while the run waits, and after it what a cancell
   expect(q('ha-job-left-starting').textContent).toContain('ns1: cub_server 456 hadb');
   expect(q('ha-job-left-starting').textContent).toContain('ns2: could not be checked');
   expect(q('ha-job-run-warnings').textContent).toContain('taken as started');
-  // Not on the progress.
+  // On the progress too: the warnings (not what was left, an end's note).
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={ended} setJob={() => {}} L={CM.haSlavePoc} view="progress" />));
   expect(q('ha-job-left-starting')).toBeNull();
-  expect(q('ha-job-run-warnings')).toBeNull();
+  expect(q('ha-job-run-warnings').textContent).toContain('taken as started');
 });

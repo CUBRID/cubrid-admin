@@ -409,7 +409,7 @@ export default function HaJobProgress({
       {R && job.job_status === 'force_unlocked' && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-force-unlocked">{L.forceUnlockedNote(job.force_unlocked_from, Number(job.force_unlocked_at) > 0 ? new Date(Number(job.force_unlocked_at) * 1000).toLocaleString() : '')}</span>
       )}
-      {R && runNotes.runWarnings.length > 0 && (
+      {runNotes.runWarnings.length > 0 && (
         <div className={box} data-testid="ha-job-run-warnings">
           <Typography variant="label">{L.runWarningsTitle}</Typography>
           {runNotes.runWarnings.map((w) => <span key={w} className="break-words">{w}</span>)}
@@ -539,7 +539,7 @@ export default function HaJobProgress({
           ))}
         </div>
       )}
-      {P && Array.isArray(job.db_names) && job.db_names.length > 0 && (
+      {Array.isArray(job.db_names) && job.db_names.length > 0 && (
         <span className="text-13">{L.databases}: {job.db_names.join(', ')}</span>
       )}
       {/* Refused because another job holds the HA group lock: that job, to open. */}
@@ -583,7 +583,7 @@ export default function HaJobProgress({
           )}
         </div>
       )}
-      {P && Array.isArray(job.nodes) && job.nodes.length > 0 && (
+      {Array.isArray(job.nodes) && job.nodes.length > 0 && (
         <span className="text-13">{L.nodes}: {job.nodes.map((n) => `${n.host} (${n.role}${n.new ? `, ${L.newNode}` : ''})`).join(', ')}</span>
       )}
       {R && undoLate && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-undo-late">{L.undoLate}</span>}
