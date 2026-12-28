@@ -6,6 +6,7 @@ import { DatabaseUserService } from '@database/user/database-user.service';
 import { HaJobRegistry } from './ha-job-registry';
 import { HaGroupGuard } from './ha-group-guard';
 import { sanitizeForLog } from '@util';
+import { CmsErrorCode } from '@error/cms/cms-error-code';
 
 // POC (HA node add): what the HA job task (ha_task) gets from the wizard's requests.
 describe('HaService HA node add POC', () => {
@@ -230,6 +231,14 @@ describe('HaService HA node add POC', () => {
     const res = await service.addNodes('user', 'h1', { action: 'run', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [] });
     expect(res).toMatchObject({ uuid: 'u1', registry_error: 'ENOSPC: no space left on device' });
     expect(guard.started).toHaveBeenCalledWith('user', 'h1', 'add-nodes', 'u1', ['nx1']);
+  });
+
+  it('says why a group restart got no answer from CMS, as a node add does', async () => {
+    cmsClient.postAuthenticated.mockRejectedValue(Object.assign(new Error('connect ECONNREFUSED'), {
+      isAxiosError: true, code: 'ECONNREFUSED', config: {}, request: { method: 'POST', host: 'cms-host', path: '/cm_api' },
+    }));
+    await expect(service.restartGroup('user', 'h1', { action: 'plan', existingNodes: [node('hasl1')] }))
+      .rejects.toMatchObject({ code: CmsErrorCode.NO_RESPONSE, additionalData: { reason: 'ECONNREFUSED' } });
   });
 
   it('answers a started restart with its uuid and why it could not be kept when the record cannot be written', async () => {

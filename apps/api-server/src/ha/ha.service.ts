@@ -639,6 +639,7 @@ export class HaService extends BaseService {
    * and then the others, and checks the replication. Nothing of the settings is written: what the user saved is read
    * by the restart. The full stop is agreed with run (confirm_full_restart).
    */
+  @HandleCmsErrors()
   async restartGroup(userId: string, hostUid: string, request: HaRestartDto) {
     const run = request.action === 'run';
     const yes = (on?: boolean) => (run && on ? 'yes' : undefined);
