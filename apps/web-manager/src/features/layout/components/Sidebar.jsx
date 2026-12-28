@@ -114,7 +114,8 @@ import { useHostConnectionStatus } from '../../host/useHostConnectionStatus';
 import EditCMSUserModal from '../../host/components/EditCMSUserModal';
 import { openCreateGroupModal, openDeleteGroupModal, openRenameGroupModal, openAddHostModal, openManageGroupMembersModal } from '../../host/hostSlice';
 import { openHaAddNodes } from '../../host/haAddNodesSlice';
-import { openHaNodeRestart, openHaRestart } from '../../host/haRestartSlice';
+// Disabled for this release: openHaRestart (the HA group restart) is not offered.
+import { openHaNodeRestart /* , openHaRestart */ } from '../../host/haRestartSlice';
 import { getUnauthorizedHostUids, UNGROUPED_GROUP_ID, HOST_DRAG_MIME, orderedGroupEntries } from '../../host/hostGroupUtils';
 import { useHostActivation } from '../../host/useHostActivation';
 import { useRefillNavigatorLists } from '../sidebar/useRefillNavigatorLists';
@@ -1503,7 +1504,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
               dispatch(openHaAddNodes(hostUid));
             }}
           />
-          {/* POC (HA group restart): every node of the host's HA group stops, then starts again from the old Master. */}
+          {/* Disabled for this release: the HA group restart (every node of the host's HA group stops, then starts again from the old Master).
           <MenuItem
             icon="restart_alt"
             label={CM.haRestart.menu}
@@ -1515,6 +1516,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
               dispatch(openHaRestart({ hostUid }));
             }}
           />
+          */}
           {/* HA on this one node: heartbeat stop and start (the Master only with the failover agreed). */}
           <MenuItem
             icon="restart_alt"

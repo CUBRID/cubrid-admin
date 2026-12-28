@@ -1,13 +1,15 @@
 import { useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { haRunResumed, openHaAddNodes } from '../../haAddNodesSlice';
-import { haRestartRunResumed, openHaRestart } from '../../haRestartSlice';
+// Disabled for this release: the HA group restart window is not opened.
+// import { haRestartRunResumed, openHaRestart } from '../../haRestartSlice';
 
 // How each kind of job (CMS's `job`) is opened: going on, its window shows it (and locks); stopped, the window of its host
 // lists it with the other unfinished runs.
 export const HA_JOB_OPENERS = {
   add_nodes: (live, hostUid, uuid) => (live ? haRunResumed({ hostUid, uuid }) : openHaAddNodes(hostUid)),
-  restart: (live, hostUid, uuid) => (live ? haRestartRunResumed({ hostUid, uuid }) : openHaRestart({ hostUid })),
+  // Disabled for this release: a group restart job is named where it holds the group, with no way to open it.
+  // restart: (live, hostUid, uuid) => (live ? haRestartRunResumed({ hostUid, uuid }) : openHaRestart({ hostUid })),
 };
 
 /**

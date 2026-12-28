@@ -255,34 +255,41 @@ it('names cm.conf, not its confname, when CMS refuses it for a non-admin account
   expect(store.getState().lastStatus).toMatchObject({ message: CM.confSaveNeedsCmsAdminMsg('cm.conf') });
 });
 
-it('says a saved cubrid_ha.conf saved, even on a host of a running HA group, and opens the group restart only from its button', async () => {
+// Disabled for this release: the HA group restart (was: '..., and opens the group restart only from its button').
+it('says a saved cubrid_ha.conf saved, even on a host of a running HA group, with no group restart button', async () => {
   hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on'));
   hostApi.setHostConfig.mockResolvedValue({ success: true });
   await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
   await settle();
   expect(confirmMock).not.toHaveBeenCalled();
   await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_sync_mode=sync');
-  // Not while the edit is not saved.
-  expect(q('cubrid-config-ha-restart-btn').disabled).toBe(true);
+  // Disabled for this release: the toolbar's HA group restart button.
+  // // Not while the edit is not saved.
+  // expect(q('cubrid-config-ha-restart-btn').disabled).toBe(true);
+  expect(q('cubrid-config-ha-restart-btn')).toBeNull();
   await act(async () => q('cubrid-config-save-btn').click());
   expect(confirmMock.mock.calls[0][0].description).toBe('Make the same change on every HA node. The saved values take effect when the whole group is restarted. Save it?');
   expect(heartbeatMock).not.toHaveBeenCalled();
   expect(store.getState().lastRestart).toBeNull();
   expect(store.getState().lastStatus).toMatchObject({ type: 'success' });
 
-  expect(q('cubrid-config-ha-restart-btn').textContent).toContain('Restart the whole group');
-  await act(async () => q('cubrid-config-ha-restart-btn').click());
-  expect(store.getState().lastRestart).toEqual({ hostUid: 'host' });
+  // Disabled for this release: the toolbar's HA group restart button.
+  // expect(q('cubrid-config-ha-restart-btn').textContent).toContain('Restart the whole group');
+  // await act(async () => q('cubrid-config-ha-restart-btn').click());
+  // expect(store.getState().lastRestart).toEqual({ hostUid: 'host' });
+  expect(q('cubrid-config-ha-restart-btn')).toBeNull();
 });
 
-it('offers the group restart on the HA files only', async () => {
+// Disabled for this release: the HA group restart (was: 'offers the group restart on the HA files only').
+it('offers no group restart on the other files either', async () => {
   hostApi.getHostConfig.mockResolvedValue(config('[common]\ncubrid_port_id=1523'));
   await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="cubridconf" /></Provider>));
   await settle();
   expect(q('cubrid-config-ha-restart-btn')).toBeNull();
 });
 
-it('after saving cubrid_ha.conf, says how each changed key takes effect and offers the group restart', async () => {
+// Disabled for this release: the HA group restart (was: '... and offers the group restart').
+it('after saving cubrid_ha.conf, says how each changed key takes effect, with no group restart button', async () => {
   hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_port_id=59901\nha_mode=on'));
   hostApi.setHostConfig.mockResolvedValue({ success: true });
   await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
@@ -298,8 +305,11 @@ it('after saving cubrid_ha.conf, says how each changed key takes effect and offe
   expect(q('ha-saved-not-while-running')).toBeNull();
   expect(q('ha-saved-node-restart-btn')).toBeNull();
 
-  await act(async () => q('ha-saved-group-restart-btn').click());
-  expect(store.getState().lastRestart).toEqual({ hostUid: 'host' });
+  // Disabled for this release: the notice's HA group restart button.
+  // await act(async () => q('ha-saved-group-restart-btn').click());
+  // expect(store.getState().lastRestart).toEqual({ hostUid: 'host' });
+  expect(q('ha-saved-group-restart-btn')).toBeNull();
+  expect(store.getState().lastRestart).toBeNull();
   await act(async () => q('ha-saved-close-btn').click());
   expect(q('ha-saved-notice')).toBeNull();
 });
@@ -363,7 +373,17 @@ describe('cubrid_ha.conf compared with the other HA nodes', () => {
   };
   const row = (name) => q(`ha-common-compare-${name}`);
 
-  it('reads each connected node\'s file and names the common keys that differ, and why a node was not compared', async () => {
+  // Disabled for this release: the comparison with the other HA nodes (the four skipped tests below are its own).
+  it('reads no other node\'s file and shows no comparison', async () => {
+    files({ host: '[common]\nha_port_id=59901', hb: '[common]\nha_port_id=59902' });
+    await open([node('a', '10.0.0.1'), node('b', '10.0.0.2')]);
+    expect(hostApi.getHostConfig).toHaveBeenCalledTimes(1);
+    expect(hostApi.getHostConfig).toHaveBeenCalledWith('host', 'haconf');
+    expect(heartbeatMock).not.toHaveBeenCalled();
+    expect(q('ha-common-compare')).toBeNull();
+  });
+
+  it.skip('reads each connected node\'s file and names the common keys that differ, and why a node was not compared', async () => {
     files({ host: '[common]\nha_port_id=59901\nha_node_list=g@a:b', hb: '[common]\nha_port_id=59902\nha_node_list=g@a:b\nha_copy_sync_mode=sync' });
     await open([node('a', '10.0.0.1'), node('b', '10.0.0.2'), node('c', '10.0.0.3'), node('d', '10.0.0.4')]);
 
@@ -375,7 +395,7 @@ describe('cubrid_ha.conf compared with the other HA nodes', () => {
     expect(row('d').textContent).toBe(`d: ${CM.haCommonCompare.notCompared(CM.haCommonCompare.unregistered)}`);
   });
 
-  it('compares again after a save', async () => {
+  it.skip('compares again after a save', async () => {
     files({ host: '[common]\nha_port_id=59901', hb: '[common]\nha_port_id=59902' });
     hostApi.setHostConfig.mockResolvedValue({ success: true });
     await open([node('a', '10.0.0.1'), node('b', '10.0.0.2')]);
@@ -387,7 +407,7 @@ describe('cubrid_ha.conf compared with the other HA nodes', () => {
     expect(row('b')).toBeNull();
   });
 
-  it('leaves out its own node by the heartbeat\'s current node, also when the host is registered under another address', async () => {
+  it.skip('leaves out its own node by the heartbeat\'s current node, also when the host is registered under another address', async () => {
     files({ host: '[common]\nha_port_id=59901', hb: '[common]\nha_port_id=59901' });
     heartbeatMock.mockResolvedValue({ currentnode: 'a', hanodelist: [{ node: [node('a', '172.18.0.2'), node('b', '10.0.0.2')] }] });
     await open([node('a', '172.18.0.2'), node('b', '10.0.0.2')]);
@@ -396,7 +416,7 @@ describe('cubrid_ha.conf compared with the other HA nodes', () => {
     expect(q('ha-common-compare').textContent).toContain(CM.haCommonCompare.allSame);
   });
 
-  it('says when a node\'s file could not be read', async () => {
+  it.skip('says when a node\'s file could not be read', async () => {
     files({ host: '[common]\nha_port_id=59901', hb: new Error('down') });
     await open([node('a', '10.0.0.1'), node('b', '10.0.0.2')]);
     expect(row('b').dataset.status).toBe('readFailed');

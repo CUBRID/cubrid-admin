@@ -1,14 +1,16 @@
 import React, { lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { hostApi } from '../../host/hostApi';
-import { monitoringApi } from '../monitoringApi';
+// Disabled for this release: the comparison with the other HA nodes' files (its only use here).
+// import { monitoringApi } from '../monitoringApi';
 import { fetchHostEnv } from '../../host/hostSlice';
 import { showStatusModal, setTabDirty } from '../../layout/layoutSlice';
 import { Icon } from '../../../components/ds/foundation/Icon';
 import { Spinner } from '../../../components/ds/foundation/Spinner';
 import { StatusBadge } from '../../../components/ds/foundation/StatusBadge';
 import { PageToolbar } from '../../../components/ds/layout/PageToolbar';
-import { openHaNodeRestart, openHaRestart } from '../../host/haRestartSlice';
+// Disabled for this release: openHaRestart (the HA group restart) is not offered.
+import { openHaNodeRestart /* , openHaRestart */ } from '../../host/haRestartSlice';
 import { useCM } from '../../../constants/useCM';
 import { createSingleFlight } from '../../../infrastructure/utils/singleFlight';
 import { confSaveProblems, confSaveUnverified, confSaveWarnings, isConfChangedSinceLoaded, isConfSaveAdminRequired } from '../confSaveProblems';
@@ -17,15 +19,16 @@ import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 import EditorLoadBoundary from '../../../components/domain/EditorLoadBoundary';
 import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 import HaSavedNotice from './HaSavedNotice';
-import HaCommonCompare from './HaCommonCompare';
-import { commonKeysDiffering, haPeersToCompare, heartbeatNodes } from '../haCommonCompare';
+// Disabled for this release: the comparison of the common parameters with the other HA nodes.
+// import HaCommonCompare from './HaCommonCompare';
+// import { commonKeysDiffering, haPeersToCompare, heartbeatNodes } from '../haCommonCompare';
 import { haSaveChanges } from '../haSaveChanges';
 
 // The editor (CodeMirror) is loaded only when a conf file is opened.
 const ConfEditor = lazy(() => import('../confEditor/ConfEditor'));
-// POC (HA group restart): the HA settings take effect when the whole group restarts; these files' toolbar
-// opens that restart (HaRestartModal, over the app).
-const HA_FILES = new Set(['haconf', 'databases']);
+// Disabled for this release: the toolbar's HA group restart button (the HA settings take effect when the whole
+// group restarts; these files' toolbar opened that restart: HaRestartModal, over the app).
+// const HA_FILES = new Set(['haconf', 'databases']);
 
 // When a saved file takes effect, said before the save. cubrid_ha.conf: when the whole
 // HA group restarts (every node stops, the old Master starts first).
@@ -62,43 +65,44 @@ export default function CubridConfigEditor({ hostUid, confname }) {
   const [hasChanges, setHasChanges] = useState(false);
   // The HA settings the last save changed, until the notice is closed or the file is read again.
   const [haSaved, setHaSaved] = useState(null);
+  // Disabled for this release: the comparison with the other HA nodes (the heartbeat list and each node's file are not read).
   // cubrid_ha.conf of an HA host: its common keys compared with the other nodes' files, after each read and save.
-  const [compareRows, setCompareRows] = useState(null);
-  const compareVersion = useRef(0);
-  const haNodes = useSelector((state) => state.host.haInfo?.[hostUid]?.haNodes);
-  const peersRef = useLatestRef({ hosts, authorizedHosts, haNodes, isHa });
-  const compareWithPeers = useCallback(async (ownText) => {
-    const version = ++compareVersion.current;
-    const { hosts: allHosts, authorizedHosts: connected, haNodes: nodes, isHa: ha } = peersRef.current;
-    if (confname !== 'haconf' || !ha) { setCompareRows(null); return; }
-    // The nodes as the heartbeat list gives them now (with this node's own name); the ones from login if it can't be read.
-    let fresh = { nodes: [], current: null };
-    try {
-      fresh = heartbeatNodes(await monitoringApi.getHaHeartbeatList(hostUid, { nodesOnly: true }));
-    } catch {
-      // The nodes from login below.
-    }
-    if (version !== compareVersion.current) return;
-    const peers = haPeersToCompare({
-      hostUid, hosts: allHosts, authorizedHosts: connected ?? [],
-      haNodes: fresh.nodes.length > 0 ? fresh.nodes : nodes,
-      currentNode: fresh.nodes.length > 0 ? fresh.current : null,
-    });
-    const rowOf = (peer, status, keys) => ({ name: peer.name, status, keys });
-    setCompareRows(peers.map((p) => rowOf(p, p.status === 'compare' ? 'reading' : p.status)));
-    const rows = await Promise.all(peers.map(async (p) => {
-      if (p.status !== 'compare') return rowOf(p, p.status);
-      try {
-        const lines = (await hostApi.getHostConfig(p.hostUid, 'haconf'))?.conflist?.[0]?.confdata;
-        if (!Array.isArray(lines)) return rowOf(p, 'readFailed');
-        const keys = commonKeysDiffering(ownText, lines.join('\n'));
-        return rowOf(p, keys.length > 0 ? 'different' : 'same', keys);
-      } catch {
-        return rowOf(p, 'readFailed');
-      }
-    }));
-    if (version === compareVersion.current) setCompareRows(rows);
-  }, [confname, hostUid, peersRef]);
+  // const [compareRows, setCompareRows] = useState(null);
+  // const compareVersion = useRef(0);
+  // const haNodes = useSelector((state) => state.host.haInfo?.[hostUid]?.haNodes);
+  // const peersRef = useLatestRef({ hosts, authorizedHosts, haNodes, isHa });
+  // const compareWithPeers = useCallback(async (ownText) => {
+  //   const version = ++compareVersion.current;
+  //   const { hosts: allHosts, authorizedHosts: connected, haNodes: nodes, isHa: ha } = peersRef.current;
+  //   if (confname !== 'haconf' || !ha) { setCompareRows(null); return; }
+  //   // The nodes as the heartbeat list gives them now (with this node's own name); the ones from login if it can't be read.
+  //   let fresh = { nodes: [], current: null };
+  //   try {
+  //     fresh = heartbeatNodes(await monitoringApi.getHaHeartbeatList(hostUid, { nodesOnly: true }));
+  //   } catch {
+  //     // The nodes from login below.
+  //   }
+  //   if (version !== compareVersion.current) return;
+  //   const peers = haPeersToCompare({
+  //     hostUid, hosts: allHosts, authorizedHosts: connected ?? [],
+  //     haNodes: fresh.nodes.length > 0 ? fresh.nodes : nodes,
+  //     currentNode: fresh.nodes.length > 0 ? fresh.current : null,
+  //   });
+  //   const rowOf = (peer, status, keys) => ({ name: peer.name, status, keys });
+  //   setCompareRows(peers.map((p) => rowOf(p, p.status === 'compare' ? 'reading' : p.status)));
+  //   const rows = await Promise.all(peers.map(async (p) => {
+  //     if (p.status !== 'compare') return rowOf(p, p.status);
+  //     try {
+  //       const lines = (await hostApi.getHostConfig(p.hostUid, 'haconf'))?.conflist?.[0]?.confdata;
+  //       if (!Array.isArray(lines)) return rowOf(p, 'readFailed');
+  //       const keys = commonKeysDiffering(ownText, lines.join('\n'));
+  //       return rowOf(p, keys.length > 0 ? 'different' : 'same', keys);
+  //     } catch {
+  //       return rowOf(p, 'readFailed');
+  //     }
+  //   }));
+  //   if (version === compareVersion.current) setCompareRows(rows);
+  // }, [confname, hostUid, peersRef]);
 
   useEffect(() => {
     // undefined = not read yet; a failed read leaves null and is not retried here.
@@ -126,7 +130,8 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       setContent(joined);
       setHasChanges(false);
       setLoaded(true);
-      void compareWithPeers(joined);
+      // Disabled for this release: the comparison with the other HA nodes.
+      // void compareWithPeers(joined);
       dispatch(setTabDirty({ tabId, isDirty: false }));
     } catch (err) {
       if (version !== loadVersion.current) return;
@@ -140,15 +145,16 @@ export default function CubridConfigEditor({ hostUid, confname }) {
     } finally {
       if (version === loadVersion.current) setLoading(false);
     }
-  }, [hostUid, confname, dispatch, tabId, cmRef, compareWithPeers]);
+  }, [hostUid, confname, dispatch, tabId, cmRef /* , compareWithPeers */]);
 
   useEffect(() => {
     const read = async () => { await fetchConfig(); };
     void read();
     // The counter of this editor's reads, bumped on unmount so a late answer is dropped.
     const loadVersions = loadVersion;
-    const compareVersions = compareVersion;
-    return () => { ++loadVersions.current; ++compareVersions.current; };
+    // Disabled for this release: the comparison with the other HA nodes (its late answers need no dropping).
+    // const compareVersions = compareVersion;
+    return () => { ++loadVersions.current; /* ++compareVersions.current; */ };
   }, [fetchConfig]);
 
   useEffect(() => {
@@ -193,7 +199,8 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       const warnings = confSaveWarnings(result);
       setHaSaved(haSaveChanges(confname, originalContentRef.current, content, { isHa }));
       originalContentRef.current = content;
-      void compareWithPeers(content);
+      // Disabled for this release: the comparison with the other HA nodes.
+      // void compareWithPeers(content);
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));
       const message = CM.configUpdatedMsg(confFileName(confname));
@@ -293,6 +300,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
             {saving ? <Spinner size="xs" className="text-white dark:text-slate-900" /> : <Icon name="save" size="sm" />}
             <span className="page-toolbar-primary-label">{CM.saveChanges}</span>
           </button>
+          {/* Disabled for this release: the HA group restart button of the HA files' toolbar.
           {HA_FILES.has(confname) && (
             <button
               type="button"
@@ -306,19 +314,22 @@ export default function CubridConfigEditor({ hostUid, confname }) {
               <span>{CM.haRestart.groupButton}</span>
             </button>
           )}
+          */}
           </>
         )}
       />
 
       <HaSavedNotice
         changes={haSaved}
-        onGroupRestart={() => dispatch(openHaRestart({ hostUid }))}
+        // Disabled for this release: the HA group restart is not offered.
+        // onGroupRestart={() => dispatch(openHaRestart({ hostUid }))}
         // Only when every changed key takes effect with a restart of this node.
         onNodeRestart={haSaved && haSaved.group.length === 0 && haSaved.groupOnly.length === 0 && haSaved.notWhileRunning.length === 0 ? () => dispatch(openHaNodeRestart({ hostUid })) : undefined}
         onClose={() => setHaSaved(null)}
       />
 
-      <HaCommonCompare rows={compareRows} />
+      {/* Disabled for this release: the comparison of the common parameters with the other HA nodes. */}
+      {/* <HaCommonCompare rows={compareRows} /> */}
 
       {/* ── Content ──────────────────────────────────────────────────────────── */}
       <div className="flex-1 flex flex-col overflow-hidden relative bg-slate-100 dark:bg-black/20">
