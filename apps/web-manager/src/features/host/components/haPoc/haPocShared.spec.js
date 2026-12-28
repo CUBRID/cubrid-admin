@@ -140,3 +140,24 @@ it('takes a CMS answer in place of the last one and keeps only the screen\'s own
   expect(takeCmsAnswer(prev, { uuid: 'u1', steps: [{ no: 2 }] }).steps).toEqual([{ no: 2 }]);
   expect(takeCmsAnswer(null, { uuid: 'u2' })).toEqual({ uuid: 'u2', steps: [] });
 });
+
+it('reads a run\'s boot progress while it waits, what a cancelled start left running, and its warnings', async () => {
+  const { jobRunNotes } = await import('./haPocShared');
+  const waiting = { uuid: 'u1', job_status: 'running', waiting_for: 'master_server', boot_state: 'recovering', recovery_percent: 45, recovery_phase: 'REDO' };
+  expect(jobRunNotes(waiting).boot).toEqual({ state: 'recovering', percent: 45, phase: 'REDO' });
+  expect(jobRunNotes({ ...waiting, recovery_percent: undefined, recovery_phase: undefined }).boot).toEqual({ state: 'recovering', percent: null, phase: '' });
+  // Only while it runs and waits.
+  expect(jobRunNotes({ ...waiting, job_status: 'cancelled' }).boot).toBeNull();
+  expect(jobRunNotes({ ...waiting, waiting_for: '' }).boot).toBeNull();
+  const ended = { uuid: 'u1', job_status: 'cancelled', left_starting: 'ns1:cub_master:123;ns1:cub_server:456:hadb;ns2:unknown', run_warnings: 'a: taken as started; b: x' };
+  expect(jobRunNotes(ended).leftStarting).toEqual([
+    { host: 'ns1', program: 'cub_master', pid: '123', db: '', unknown: false },
+    { host: 'ns1', program: 'cub_server', pid: '456', db: 'hadb', unknown: false },
+    { host: 'ns2', program: 'unknown', pid: '', db: '', unknown: true },
+  ]);
+  expect(jobRunNotes(ended).runWarnings).toEqual(['a: taken as started', 'b: x']);
+  // "; " between warnings: a ";" in a warning's own text stays in it.
+  expect(jobRunNotes({ run_warnings: 'hamaster: its cubrid heartbeat start ended with an error (rc=1;out=x), but its databases are active: taken as started; ns1: y' }).runWarnings)
+    .toEqual(['hamaster: its cubrid heartbeat start ended with an error (rc=1;out=x), but its databases are active: taken as started', 'ns1: y']);
+  expect(jobRunNotes({})).toEqual({ boot: null, leftStarting: [], runWarnings: [] });
+});

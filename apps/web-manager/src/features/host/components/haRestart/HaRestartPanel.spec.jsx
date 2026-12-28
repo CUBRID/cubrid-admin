@@ -58,6 +58,8 @@ const q = (id) => container.querySelector(`[data-testid="${id}"]`);
 const button = (name) => [...container.querySelectorAll('button')].find((b) => b.textContent === name);
 const box = (id) => container.querySelector(`input[data-testid="${id}"], [data-testid="${id}"] input`);
 const labelled = (label, nth = 0) => document.getElementById([...container.querySelectorAll('label[for]')].filter((l) => l.textContent.trim().startsWith(label))[nth].htmlFor);
+// From the logins to the check step.
+const next = () => click(q('ha-restart-next'));
 const poll = () => act(async () => { await vi.advanceTimersByTimeAsync(1100); });
 const okCheck = async (_h, body) => ({ result: body.hostKeyFingerprint ? 'ok' : 'hostkey_unknown', hostkey_sha256: `SHA256:${body.host}`, remote_hostname: body.host });
 const beat = {
@@ -86,14 +88,17 @@ it('checks every node, blocks the run on a failed item but not on a warning, the
     mocks.check.mockImplementation(okCheck);
     const onRunChange = vi.fn();
     await render({ onRunChange });
-    expect(button('Check').disabled).toBe(true);
+    // The steps: the logins first, and the check only once every node is logged in to.
+    expect(button('Check')).toBeUndefined();
+    expect(q('ha-restart-next').disabled).toBe(true);
     await confirmPeer();
-    expect(button('Check').disabled).toBe(false);
+    expect(q('ha-restart-next').disabled).toBe(false);
 
     // A failed check: CMS refuses the plan; the table says where and what to do, and nothing can run.
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', error: 'version_mismatch', message: '1 node failed', steps: [], output: '',
       node_checks: nodeChecks(versionFail), preflight_failures: [portsBlocked], plan: { confirm_required: ['confirm_full_restart'] } });
+    await next();
     await click(button('Check'));
     expect(mocks.start.mock.calls[0][1]).toEqual({ action: 'plan', existingNodes: [nodeB], autoRollback: false });
     await poll();
@@ -136,15 +141,135 @@ it('checks every node, blocks the run on a failed item but not on a warning, the
     expect(mocks.start.mock.calls[2][1]).toEqual({ action: 'run', existingNodes: [nodeB], autoRollback: true, confirmFullRestart: true });
     // Only the run locks (the check changes nothing), until it ends.
     expect(onRunChange.mock.calls.map((c) => c[0])).toEqual(['r1']);
+    // While it goes on: the progress step (steps, log, cancel), no way back to the steps before.
+    expect(q('ha-restart-progress').querySelector('h3').textContent).toBe('Progress');
+    expect(q('ha-job-steps')).not.toBeNull();
+    expect(q('ha-job-log')).not.toBeNull();
+    expect(q('ha-job-cancel')).not.toBeNull();
+    expect(q('ha-restart-prev')).toBeNull();
+    expect(q('ha-restart-view-result')).toBeNull();
     await poll();
     expect(onRunChange).toHaveBeenLastCalledWith(null, undefined);
-    expect(q('ha-restart-progress')).not.toBeNull();
-    // The run's steps: the full restart's phases, each step under CMS's title (no English titles of ours).
+    // Ended: the result step, without the steps and the log.
+    expect(q('ha-restart-progress').querySelector('h3').textContent).toBe('Result');
+    expect(q('ha-job-repl-check-nodeB-hadb').textContent).toBe('nodeBhadbVerifiedThe applied position reached the target9|09|09|09|000');
+    expect(q('ha-job-steps')).toBeNull();
+    expect(q('ha-job-log')).toBeNull();
+    expect(q('ha-job-cancel')).toBeNull();
+    // Its progress can be looked at again: the full restart's phases, each step under CMS's title (no English titles of ours).
+    await click(q('ha-restart-view-progress'));
+    expect(q('ha-restart-progress').querySelector('h3').textContent).toBe('Progress');
     expect([...container.querySelectorAll('[data-testid^="ha-job-full-phase-"]')].map((p) => `${p.dataset.testid.replace('ha-job-full-phase-', '')}:${p.dataset.state}`))
       .toEqual(['stop:done', 'masterStart:done', 'waitActive:done', 'restStart:done']);
     expect(q('ha-job-steps').textContent).toContain('CMS nodes_seen');
-    expect(q('ha-job-repl-check-nodeB-hadb').textContent).toBe('nodeBhadbVerifiedThe applied position reached the target9|09|09|09|000');
+    expect(q('ha-job-undo')).toBeNull();
+    await click(q('ha-restart-view-result'));
+    expect(q('ha-restart-progress').querySelector('h3').textContent).toBe('Result');
     expect(mocks.status.mock.calls.at(-1)[1]).toBe('r1');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('goes back to the logins from the check, and the check made with the logins before no longer counts', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.heartbeat.mockResolvedValue(beat);
+    mocks.check.mockImplementation(okCheck);
+    await render();
+    await confirmPeer();
+    await next();
+    // The check step: no logins, no way on before a check passed.
+    expect(labelled.bind(null, 'OS user')).toThrow();
+    expect(q('ha-restart-next')).toBeNull();
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
+      node_checks: nodeChecks(), preflight_failures: [], plan: { confirm_required: ['confirm_full_restart'] } });
+    await click(button('Check'));
+    // While the check goes on there is no way back.
+    expect(q('ha-restart-prev').disabled).toBe(true);
+    await poll();
+    expect(q('ha-restart-prev').disabled).toBe(false);
+    await click(box('ha-restart-full-restart-confirm'));
+    expect(button('Restart').disabled).toBe(false);
+
+    await click(q('ha-restart-prev'));
+    // The logins are as they were left (the password too), and the check is asked again.
+    expect(labelled('OS password').value).toBe('pw');
+    expect(q('ha-restart-next').disabled).toBe(false);
+    await next();
+    expect(q('ha-restart-checks')).toBeNull();
+    expect(q('ha-restart-agreements')).toBeNull();
+    expect(button('Check')).not.toBeUndefined();
+    expect(button('Restart').disabled).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('goes from the result to the progress when an undo starts, locked again, and back to the result when it ends', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.heartbeat.mockResolvedValue(beat);
+    mocks.check.mockImplementation(okCheck);
+    const onRunChange = vi.fn();
+    await render({ onRunChange });
+    await confirmPeer();
+    await next();
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
+      node_checks: nodeChecks(), preflight_failures: [], plan: { confirm_required: ['confirm_full_restart'] } });
+    await click(button('Check'));
+    await poll();
+    await click(box('ha-restart-full-restart-confirm'));
+    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', action: 'run', job_status: 'fail', phase: 'done', error: 'command_failed', lock_held: true, steps: [], output: 'run log' });
+    await click(button('Restart'));
+    await poll();
+    const title = () => q('ha-restart-progress').querySelector('h3').textContent;
+    expect(title()).toBe('Result');
+    expect(onRunChange).toHaveBeenLastCalledWith(null, undefined);
+
+    // An undo refused: still the result.
+    mocks.rollback.mockResolvedValueOnce({ refused: true, error: 'busy', message: 'another job holds the group' });
+    await click(q('ha-job-undo'));
+    expect(title()).toBe('Result');
+
+    // An undo started: the progress of the undo, and the run is told going on again.
+    mocks.rollback.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', action: 'rollback', job_status: 'running', phase: 'rollback', steps: [], output: '' });
+    await click(q('ha-job-undo'));
+    expect(title()).toBe('Undo progress');
+    expect(onRunChange).toHaveBeenLastCalledWith('r1', undefined);
+    expect(q('ha-restart-view-result')).toBeNull();
+    expect(q('ha-job-undo')).toBeNull();
+
+    mocks.status.mockResolvedValue({ uuid: 'r1', action: 'rollback', job_status: 'rolled_back', phase: 'done', steps: [], output: '' });
+    await poll();
+    expect(title()).toBe('Result');
+    expect(onRunChange).toHaveBeenLastCalledWith(null, undefined);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps a run it stopped watching on its progress, not shown as a result', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.heartbeat.mockResolvedValue(beat);
+    mocks.jobs.mockResolvedValue([]);
+    mocks.status.mockRejectedValue(new Error('no such job: r9'));
+    const onRunChange = vi.fn();
+    await render({ resumeUuid: 'r9', onRunChange });
+    for (let i = 0; i < 4; i += 1) await poll();
+    const notice = q('ha-job-poll-failing');
+    await click([...notice.querySelectorAll('button')].find((b) => b.textContent === 'Stop watching'));
+    await click(q('ha-job-stop-yes'));
+    expect(onRunChange).toHaveBeenLastCalledWith(null, { stillRunning: true });
+    expect(q('ha-job-not-watched')).not.toBeNull();
+    expect(q('ha-restart-progress').querySelector('h3').textContent).toBe('Progress');
+    expect(q('ha-restart-view-result')).toBeNull();
+    expect(q('ha-job-undo')).toBeNull();
   } finally {
     vi.useRealTimers();
   }
@@ -155,6 +280,9 @@ it('names every step of a restart run in Korean', () => {
     expect(CM_KO.haSlavePoc.stepTitles[id]).toEqual(expect.any(String));
   }
   for (const id of ['node', 'preflight']) expect(CM_KO.haRestart.checkNames[id]).toEqual(expect.any(String));
+  // The steps of the window.
+  expect([CM_KO.haRestart.loginsTitle, CM_KO.haRestart.stepCheck, CM_KO.haAddSlave.stepProgress, CM_KO.haAddSlave.stepResult])
+    .toEqual(['다른 노드 로그인', '확인·동의', '진행', '결과']);
 });
 
 it('reads the checks of every node and what was tried and failed, the rows of a node together', () => {
@@ -186,6 +314,7 @@ it('stops Replica, Slave and Master in that order and starts the old Master firs
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
       node_checks: [{ node: 'nodeA', code: 'ok' }],
       plan: { confirm_required: ['confirm_full_restart', 'clear_stale_locks'], stale_locks: [{ node: 'nodeA', holder_host: 'nodeZ', uuid: 'x1', job: 'restart', status: 'success' }] } });
+    await next();
     await click(button('Check'));
     await poll();
     expect(q('ha-restart-check-nodeA-node')).not.toBeNull();
@@ -221,6 +350,7 @@ it('shows the stop and start order of the plan, not the roles the window read wh
       confirm_required: ['confirm_full_restart'], master_host: 'nodeB',
       full_restart: { stop_order: ['nodeA', 'nodeB'], start_order: ['nodeB', 'nodeA'], nodes: [{ host: 'nodeA', role: 'slave' }, { host: 'nodeB', role: 'master' }] },
     } });
+    await next();
     await click(button('Check'));
     await poll();
     expect(q('ha-restart-stop-order').textContent).toBe('Stop order: nodeA (Slave) → nodeB (Master)');
@@ -242,6 +372,7 @@ it('takes a lost host\'s group lock over only with its own agreement', async () 
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', node_checks: nodeChecks(), plan: {
       confirm_required: ['confirm_full_restart', 'take_over_lost_owner'], stale_locks: [{ node: 'nodeB', holder_host: 'nodeZ', uuid: 'x1', job: 'add_nodes', status: 'owner_unreachable' }],
     } });
+    await next();
     await click(button('Check'));
     await poll();
     expect(q('ha-plan-stale-lock-nodeB').textContent).toContain('Owner host not answering');
@@ -293,6 +424,7 @@ it('lists the nodes whose account or paths differ when the check refuses them, a
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', error: 'node_env_mismatch', message: 'nodeB: $HOME differs', steps: [], output: '',
       plan: { env_mismatch: [{ host: 'nodeB', key: '$HOME', value: '/home/b', local_value: '/home/cubrid' }] } });
+    await next();
     await click(button('Check'));
     await poll();
     const failed = q('ha-restart-plan-failed').textContent;
@@ -326,7 +458,12 @@ it('lists this host\'s restart runs left stopped, including a stalled full resta
   expect(row.textContent).toContain('The old master did not become active');
   expect(q('ha-restart-unfinished-a4')).toBeNull();
   await click([...row.querySelectorAll('button')].find((b) => b.textContent === 'Open'));
+  // A stopped run opens on its result; its log is in the progress.
+  expect(q('ha-restart-progress').querySelector('h3').textContent).toBe('Result');
+  expect(q('ha-restart-progress').textContent).not.toContain('stalled log');
+  await click(q('ha-restart-view-progress'));
   expect(q('ha-restart-progress').textContent).toContain('stalled log');
+  await click(q('ha-restart-view-result'));
   expect(q('ha-job-stalled').textContent).toContain('the undo starts the group again from the old Master.');
   expect(q('ha-job-stalled-undo')).not.toBeNull();
 });
@@ -359,6 +496,7 @@ it('shows the job that holds the group when the check is refused as busy', async
   await render();
   await confirmPeer();
   mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held', lock_owner: { hostUid: 'h1', uuid: 'n1', job: 'add_nodes', status: 'running' } });
+  await next();
   await click(button('Check'));
   expect(q('ha-restart-busy-owner').textContent).toBe('HA node add · nodeA · running');
   expect(q('ha-restart-busy-open')).not.toBeNull();
@@ -370,6 +508,7 @@ it('shows why CMS refused the check before the node logins, with CMS\'s fix', as
   await render();
   await confirmPeer();
   mocks.start.mockResolvedValueOnce({ refused: true, error: 'script_unsafe', message: 'ha_watch.sh: group-writable (chmod g-w)', error_action: 'Fix the owner' });
+  await next();
   await click(button('Check'));
   expect(q('ha-restart-start-refused').textContent)
     .toBe('Cause: This host\'s job script folder permissions are not safeTo do: Fix the ownerDetail: ha_watch.sh: group-writable (chmod g-w)');
@@ -382,6 +521,7 @@ it('shows the nodes that could not be logged in to, and nothing started', async 
   await render();
   await confirmPeer();
   mocks.start.mockResolvedValueOnce({ login_failed: true, error: 'login_failed', node_checks: [{ node: 'nodeB', code: 'auth_failed', message: 'nodeB: password refused' }] });
+  await next();
   await click(button('Check'));
   expect(q('ha-restart-login-failed').textContent).toContain('nodeB');
   expect(q('ha-restart-checks')).toBeNull();
@@ -409,8 +549,10 @@ it('lists the jobs CMS says hold the HA lock, a restart here and a node add in i
   mocks.status.mockResolvedValue({ uuid: 'a5', action: 'run', job_status: 'interrupted', phase: 'done', steps: [], output: 'log a5' });
   await click([...row('a5').querySelectorAll('button')].find((b) => b.textContent === 'Open'));
   expect(mocks.status).toHaveBeenCalledWith('h1', 'a5', 0);
-  expect(q('ha-restart-progress').textContent).toContain('log a5');
   expect(q('ha-job-undo')).not.toBeNull();
+  await click(q('ha-restart-view-progress'));
+  expect(q('ha-restart-progress').textContent).toContain('log a5');
+  expect(q('ha-job-undo')).toBeNull();
 });
 
 it('shows CMS\'s failure to list its held jobs (jobs folder unreadable) instead of an empty list', async () => {
@@ -443,9 +585,10 @@ it('lists this host\'s restart runs whose lock was forced off in the last day, a
   expect(row('a7').textContent).toContain('nodeB');
   expect(row('a8')).toBeNull();
   await click([...row('a7').querySelectorAll('button')].find((b) => b.textContent === 'See the result'));
-  expect(q('ha-restart-progress').textContent).toContain('log a7');
   expect(q('ha-job-force-unlocked').textContent).toContain('was: rollback_blocked');
   expect(q('ha-job-undo')).toBeNull();
+  await click(q('ha-restart-view-progress'));
+  expect(q('ha-restart-progress').textContent).toContain('log a7');
 });
 
 it('asks to check again when the check\'s answer came late, without looking for it', async () => {
@@ -455,6 +598,7 @@ it('asks to check again when the check\'s answer came late, without looking for 
   await confirmPeer();
   mocks.held.mockClear();
   mocks.start.mockRejectedValueOnce(Object.assign(new Error('timeout of 60000ms exceeded'), { code: 'ECONNABORTED' }));
+  await next();
   await click(button('Check'));
   expect(container.textContent).toContain('No answer in time: check again');
   expect(q('ha-restart-start-late')).toBeNull();
@@ -472,6 +616,7 @@ it('finds a run whose start answer came late in CMS\'s list of HA jobs (a restar
     await confirmPeer();
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', node_checks: nodeChecks(), plan: { confirm_required: ['confirm_full_restart'] } });
+    await next();
     await click(button('Check'));
     await poll();
     await click(box('ha-restart-full-restart-confirm'));

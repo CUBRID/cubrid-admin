@@ -4,6 +4,7 @@ import { monitoringApi } from '../../../server/monitoringApi';
 import { extractHaHeartbeatNodes } from '../../haPeerUtils';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
+import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 import SshTargetCard from '../haPoc/SshTargetCard';
@@ -24,6 +25,14 @@ import RestartAgreements from './RestartAgreements';
 // POC (HA group restart, CMS ha_task job restart): the logins of the other nodes, the check of every node
 // (the plan changes nothing), the agreements, and the progress with the replication check. Every node stops,
 // then the old Master starts first; what the settings files hold is the user's: the restart only reads them.
+// A wizard: the logins, the check with the agreements, progress, result. Once a run is shown, its state picks
+// the step: progress while it (or its undo) goes on, the result once it ends, where the progress can be looked
+// at again. The steps before it are not gone back to.
+
+const STEP_LOGINS = 0;
+const STEP_CHECK = 1;
+const STEP_PROGRESS = 2;
+const STEP_RESULT = 3;
 
 const FULL_RESTART = 'confirm_full_restart';
 const LOCK_KEYS = ['clear_stale_locks', 'take_over_lost_owner'];
@@ -46,6 +55,7 @@ export default function HaRestartPanel({ hostUid, onRunChange, resumeUuid }) {
   const A = CM.haRestart;
   const W = CM.haAddSlave;
   const L = CM.haSlavePoc;
+  const [step, setStep] = useState(STEP_LOGINS);
   const [ha, setHa] = useState({ done: false, self: '', selfRole: 'slave', nodes: [], error: null });
   const [peers, setPeers] = useState([]);
   const [planJob, setPlanJob] = useState(null);
@@ -83,6 +93,15 @@ export default function HaRestartPanel({ hostUid, onRunChange, resumeUuid }) {
   // The window learns when the run (or its undo) goes on and ends, as the node add's does.
   const runLiveUuid = isJobLive(runJob) ? runJob.uuid : null;
   const notWatched = runJob?.job_status === NOT_WATCHED;
+  // An ended run is shown as its result; its progress (steps, log) can be looked at again, until its state changes
+  // (an undo started, its end told again otherwise). One no longer watched has not ended (CMS may still run it):
+  // it stays on its progress.
+  const endKey = runJob && !runLiveUuid && !notWatched ? `${runJob.uuid}|${runJob.action ?? ''}|${runJob.job_status ?? ''}` : null;
+  const [progressViewOf, setProgressViewOf] = useState(null);
+  // Going on again (an undo): its next end is shown as a result, also when it ends as the last one did.
+  if (runLiveUuid && progressViewOf !== null) setProgressViewOf(null);
+  const shownStep = !runJob ? step
+    : !endKey || progressViewOf === endKey ? STEP_PROGRESS : STEP_RESULT;
   const reportedRun = useRef(null);
   useEffect(() => {
     if (runLiveUuid === reportedRun.current) return;
@@ -310,11 +329,31 @@ export default function HaRestartPanel({ hostUid, onRunChange, resumeUuid }) {
     ip: W.nodeIp, ipHint: W.nodeIpHint, ipInvalid: W.ipInvalid,
   };
   const onAgree = (key, on) => setAgreed((prev) => (on ? [...prev.filter((k) => k !== key), key] : prev.filter((k) => k !== key)));
+  // The logins may change on the way back: the check no longer applies.
+  const back = () => {
+    setPlanJob(null);
+    setAgreed([]);
+    setStartError(null);
+    setLoginFailure(null);
+    setBusy(null);
+    setStartRefused(null);
+    setStep(STEP_LOGINS);
+  };
+  const stepNames = [A.loginsTitle, A.stepCheck, W.stepProgress, W.stepResult];
+  const stepsBar = (
+    <div className="pb-6">
+      <Steps steps={stepNames} currentStep={shownStep} />
+    </div>
+  );
 
   if (runJob) {
     const { existingNodes } = buildAddNodesRequest({ newNodes: [], peers, options: {} });
     return (
       <div className="flex flex-col gap-3" data-testid="ha-restart-progress">
+        {stepsBar}
+        <Typography variant="h3">
+          {shownStep === STEP_RESULT ? W.stepResult : runJob.phase === 'rollback' || runJob.action === 'rollback' ? W.stepUndoProgress : W.stepProgress}
+        </Typography>
         {resumed?.noRecord && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-restart-no-record">{W.unfinishedNoRecordNote}</span>}
         {resumed && recordsError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-restart-records-error-progress">{W.recordsFailed(recordsError)}</span>}
         <HaJobProgress
@@ -329,52 +368,79 @@ export default function HaRestartPanel({ hostUid, onRunChange, resumeUuid }) {
           passwordsKnown={!resumed}
           api={RESTART_API}
           stalledNote={A.stalledNote}
+          view={shownStep === STEP_RESULT ? 'result' : 'progress'}
         />
+        {shownStep === STEP_RESULT && (
+          <div>
+            <Button variant="secondary" onClick={() => setProgressViewOf(endKey)} data-testid="ha-restart-view-progress">{W.viewProgress}</Button>
+          </div>
+        )}
+        {shownStep === STEP_PROGRESS && endKey && (
+          <div>
+            <Button variant="secondary" onClick={() => setProgressViewOf(null)} data-testid="ha-restart-view-result">{W.viewResult}</Button>
+          </div>
+        )}
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-restart">
-      <UnfinishedJobs
-        items={unfinished}
-        onOpen={(u) => (otherKind(u) ? openerOf(u)?.() : openUnfinished(u))}
-        canOpen={(u) => !otherKind(u) || Boolean(openerOf(u))}
-        W={W}
-        L={L}
-        nodesOf={(r) => (r.newNodes?.length ? r.newNodes : r.existingNodes)}
-        testId="ha-restart-unfinished"
-      />
-      <UnfinishedJobs
-        items={recentEnded} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.existingNodes} testId="ha-restart-recent-ended"
-        title={A.recentEndedTitle} note={W.recentEndedNote} openLabel={W.recentEndedOpen}
-      />
-      {heldError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-restart-held-error">{W.heldJobsFailed(heldError)}</span>}
-      {recordsError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-restart-records-error">{W.recordsFailed(recordsError)}</span>}
-      {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-restart-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
-      {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-restart-group-lock" />}
-      {!ha.done && <span className="text-slate-500">{A.readingHa}</span>}
-      {ha.error && <span className="text-rose-500">{ha.error}</span>}
-      {ha.done && !ha.error && !isHa && <span className="text-slate-500" data-testid="ha-restart-not-ha">{A.notHa}</span>}
-      {isHa && (
+      {stepsBar}
+      {step === STEP_LOGINS && (
         <>
-          <Typography variant="h4">{A.loginsTitle}</Typography>
-          <span className="text-slate-500">{A.loginsNote}</span>
-          {peers.length > 1 && <BulkSshTools hostUid={hostUid} nodes={peers} setNodes={setPeers} W={W} L={L} testId="ha-restart-bulk" />}
-          {peers.map((node) => (
-            <SshTargetCard
-              key={node.id}
-              hostUid={hostUid}
-              title={A.peerTitle(roleName[node.role])}
-              node={node}
-              onChange={patch(node.id)}
-              hostLocked={node.locked}
-              L={L}
-              labels={sshLabels}
-              causes={W.sshCauses}
-              sshLabels={W.sshLabels}
-            />
-          ))}
+          <UnfinishedJobs
+            items={unfinished}
+            onOpen={(u) => (otherKind(u) ? openerOf(u)?.() : openUnfinished(u))}
+            canOpen={(u) => !otherKind(u) || Boolean(openerOf(u))}
+            W={W}
+            L={L}
+            nodesOf={(r) => (r.newNodes?.length ? r.newNodes : r.existingNodes)}
+            testId="ha-restart-unfinished"
+          />
+          <UnfinishedJobs
+            items={recentEnded} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.existingNodes} testId="ha-restart-recent-ended"
+            title={A.recentEndedTitle} note={W.recentEndedNote} openLabel={W.recentEndedOpen}
+          />
+          {heldError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-restart-held-error">{W.heldJobsFailed(heldError)}</span>}
+          {recordsError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-restart-records-error">{W.recordsFailed(recordsError)}</span>}
+          {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-restart-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
+          {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-restart-group-lock" />}
+          {!ha.done && <span className="text-slate-500">{A.readingHa}</span>}
+          {ha.error && <span className="text-rose-500">{ha.error}</span>}
+          {ha.done && !ha.error && !isHa && <span className="text-slate-500" data-testid="ha-restart-not-ha">{A.notHa}</span>}
+          {isHa && (
+            <>
+              <Typography variant="h3">{A.loginsTitle}</Typography>
+              <span className="text-slate-500">{A.loginsNote}</span>
+              {peers.length > 1 && <BulkSshTools hostUid={hostUid} nodes={peers} setNodes={setPeers} W={W} L={L} testId="ha-restart-bulk" />}
+              {peers.map((node) => (
+                <SshTargetCard
+                  key={node.id}
+                  hostUid={hostUid}
+                  title={A.peerTitle(roleName[node.role])}
+                  node={node}
+                  onChange={patch(node.id)}
+                  hostLocked={node.locked}
+                  L={L}
+                  labels={sshLabels}
+                  causes={W.sshCauses}
+                  sshLabels={W.sshLabels}
+                />
+              ))}
+            </>
+          )}
+          {isHa && startError && <span className="text-rose-500">{startError}</span>}
+          {isHa && (
+            <div className="flex gap-2">
+              <Button onClick={() => setStep(STEP_CHECK)} disabled={!loginsOk} data-testid="ha-restart-next">{W.next}</Button>
+            </div>
+          )}
+        </>
+      )}
+      {step === STEP_CHECK && (
+        <>
+          <Typography variant="h3">{A.stepCheck}</Typography>
           {planJob && isJobLive(planJob) && <span className="text-amber-600" data-testid="ha-restart-plan-running">{A.checking}</span>}
           {planDone && planJob.job_status !== 'success' && (
             <div className="flex flex-col gap-2" data-testid="ha-restart-plan-failed">
@@ -418,6 +484,7 @@ export default function HaRestartPanel({ hostUid, onRunChange, resumeUuid }) {
           {startLate && <span className="text-amber-700 dark:text-amber-300" data-testid="ha-restart-start-late">{W.startLate}</span>}
           {startError && <span className="text-rose-500">{startError}</span>}
           <div className="flex gap-2">
+            <Button variant="secondary" onClick={back} disabled={waiting || isJobLive(planJob)} data-testid="ha-restart-prev">{W.prev}</Button>
             <Button variant="secondary" onClick={() => start('plan')} disabled={waiting || live || !loginsOk} data-testid="ha-restart-check">{planJob ? A.checkAgain : A.check}</Button>
             <Button onClick={() => start('run')} disabled={waiting || !canRun} data-testid="ha-restart-start">{A.start}</Button>
           </div>

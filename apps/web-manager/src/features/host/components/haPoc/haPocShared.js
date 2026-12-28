@@ -20,6 +20,8 @@ export const STATE_STYLE = {
   abandoned: 'text-amber-600',
   gone: 'text-slate-500',
   force_unlocked: 'text-amber-600',
+  // An undo cancelled on request: what is left waits for the next undo.
+  rollback_cancelled: 'text-amber-600',
 };
 
 // How a job ends (ha_task status job_status): done, or failed / cancelled and undone (or not
@@ -28,7 +30,7 @@ export const STATE_STYLE = {
 // answers failure (error not_started) for a job whose script never wrote its first state.
 // The script writes running while it works (an undo too) and one of these when it ends (finish in
 // ha_add_nodes.sh); CMS adds interrupted and failure (ext_ha_add_nodes_status).
-export const TERMINAL_JOB_STATES = new Set(['success', 'fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked']);
+export const TERMINAL_JOB_STATES = new Set(['success', 'fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked', 'rollback_cancelled']);
 export const UNDO_ON_REQUEST = new Set(['interrupted', 'rollback_blocked']);
 // The screen stopped following the job (its state could not be read); CMS may still run it.
 export const NOT_WATCHED = 'not_watched';
@@ -81,6 +83,46 @@ export const endLeftovers = (job) => ({
   listeners: itemList(job?.listener_left, ';'),
 });
 export const NO_LEFTOVERS = { lockNodes: [], markNodes: [], backups: [], listeners: [] };
+/**
+ * An undo cancelled on request (CMS ha_task takes a cancel during a rollback): the step and node it stopped at, the
+ * cleanup it left undone and the processes that were starting when it stopped (they may still run). null for any
+ * other job. CMS: job_status rollback_cancelled (an automatic undo also auto_rollback_result rollback_cancelled),
+ * rollback_stopped_step, rollback_stopped_node, rollback_remaining, rollback_left_starting. Lists are "; " separated.
+ */
+export const rollbackCancelInfo = (job) => {
+  if (!(job?.job_status === 'rollback_cancelled' || job?.auto_rollback_result === 'rollback_cancelled')) return null;
+  return {
+    step: job.rollback_stopped_step ?? job.step ?? '',
+    node: job.rollback_stopped_node ?? job.step_node ?? '',
+    remaining: itemList(job.rollback_remaining, ';'),
+    leftStarting: itemList(job.rollback_left_starting, ';'),
+  };
+};
+/**
+ * What a run says beside its steps (CMS status). `boot`: while it waits (waiting_for), how the databases boot on that
+ * node: boot_state none|starting|recovering|recovered|registered|unknown (no answer this time), and recovery_percent
+ * with recovery_phase (REDO|UNDO) only while the server logs its recovery; null when none. `leftStarting`: what a
+ * cancelled start left booting ("<host>:<program>:<pid>[:<db>]", ";" between them; "<host>:unknown" when its end
+ * could not be checked), which the next stop of that node ends; CMS keeps it after an undo too, which does not say
+ * whether it ended them. `runWarnings`: what the run took as done with a
+ * warning ("; " between them).
+ */
+export const jobRunNotes = (job) => {
+  const state = typeof job?.boot_state === 'string' ? job.boot_state.trim() : '';
+  const percent = job?.recovery_percent === undefined || job?.recovery_percent === null || job?.recovery_percent === ''
+    ? null : Number(job.recovery_percent);
+  return {
+    boot: isJobLive(job) && job?.waiting_for && state
+      ? { state, percent: Number.isFinite(percent) ? percent : null, phase: typeof job.recovery_phase === 'string' ? job.recovery_phase : '' }
+      : null,
+    leftStarting: itemList(job?.left_starting, ';').map((item) => {
+      const [host, program = '', pid = '', db = ''] = item.split(':');
+      return { host, program, pid, db, unknown: program === 'unknown' || !program };
+    }),
+    // "; " between them (ha_task.sh), as a warning's own text may hold a ";".
+    runWarnings: itemList(job?.run_warnings, '; '),
+  };
+};
 /**
  * What the job found on the nodes (CMS status): the nodes that started HA by themselves while a full restart had
  * the group stopped ("host:state ...": self_started, also on a job that ended well), who does not see whom in the
@@ -198,7 +240,7 @@ export const POC_RECOVERY = false;
 
 /** A run that ended without success: failed, cancelled, stopped, or after an undo. */
 // force_unlocked: its lock let go by hand (CMS force_unlock), nothing of it undone: what it changed stays shown.
-export const ENDED_UNWELL = new Set(['fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked', 'force_unlocked']);
+export const ENDED_UNWELL = new Set(['fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked', 'rollback_cancelled', 'force_unlocked']);
 
 /** The steps that promote a single server to an HA master (the convert_* ids). */
 export const isPromoteStep = (step) => String(step?.id ?? '').startsWith('convert_');
@@ -237,7 +279,7 @@ export function fullRestartPhases(steps) {
 }
 
 /** CMS's auto_rollback_result as the screen names it (undone labels). */
-const AUTO_ROLLBACK_RESULTS = { rolled_back: 'yes', rollback_failed: 'failed', rollback_blocked: 'blocked', not_run: 'notRun' };
+const AUTO_ROLLBACK_RESULTS = { rolled_back: 'yes', rollback_failed: 'failed', rollback_blocked: 'blocked', rollback_cancelled: 'cancelled', not_run: 'notRun' };
 
 /**
  * What a run's automatic undo did, from its status, or null: while it runs, for an undo asked afterwards
