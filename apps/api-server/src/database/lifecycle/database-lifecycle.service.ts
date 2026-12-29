@@ -182,8 +182,8 @@ const HA_STOP_SETTLED_CODES = new Set(['HA_STILL_RUNNING_AFTER_STOP', 'HA_STOP_N
 /** The HA databases were seen down after the stop: its "still running" or "not checked" entry becomes done. */
 function settleHaStopStep(stop: BulkDatabaseActionResult) {
   const settled = stop.failed.find((f) => {
-    const entry = f as { dbname?: string; code?: string; sendFailure?: unknown };
-    return entry.dbname === HA_NODE_STEP && HA_STOP_SETTLED_CODES.has(entry.code ?? '') && !entry.sendFailure;
+    const entry = f as { dbname?: string; code?: string };
+    return entry.dbname === HA_NODE_STEP && HA_STOP_SETTLED_CODES.has(entry.code ?? '');
   });
   if (!settled) return;
   stop.failed = stop.failed.filter((f) => f !== settled);

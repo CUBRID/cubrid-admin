@@ -1200,7 +1200,8 @@ describe('DatabaseLifecycleService', () => {
         const result = await service.restartHaNode(mockUserId, mockHostUid, false);
         expect(haTasks().map((c) => c.task)).toEqual(['ha_stop', 'ha_start']);
         expect(pause).toHaveBeenCalled();
-        expect(result).toMatchObject({ start: { succeeded: [HA_NODE_STEP] } });
+        // Seen down after the wait: the stop that timed out is done.
+        expect(result).toMatchObject({ stop: { succeeded: [HA_NODE_STEP], failed: [] }, start: { succeeded: [HA_NODE_STEP] } });
       });
     });
 
