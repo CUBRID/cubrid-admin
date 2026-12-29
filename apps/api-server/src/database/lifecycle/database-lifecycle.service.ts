@@ -44,7 +44,9 @@ import {
 } from '@type/cms-response';
 import {
   convertExvolArrayToCmsFormat,
+  flattenHanodelist,
   isHostHaModeOnFromCubridConf,
+  resolveCurrentNodeRole,
   getPerDbHaModeOffDbNames,
   mapWithConcurrency,
 } from '@util';
@@ -117,6 +119,24 @@ export type ServiceRestartResult = {
 };
 
 /**
+ * What restartHaNode reports. `refused`: nothing was done; MASTER_NOT_AGREED when the node is the Master (or its
+ * role could not be read) and the failover was not agreed, NOT_HA_NODE when cubrid.conf has ha_mode off. Otherwise
+ * `stop` and `start` are the node-wide HA steps (one HA_NODE_STEP entry each, judged by the running list read after
+ * them); `start` is null when it was not sent, `stopNotFinished` saying why: HA databases still ran after the wait.
+ * `role` is the node's role read before, `roleAfter` after (null when it could not be read).
+ */
+export type HaNodeRestartResult =
+  | { refused: 'MASTER_NOT_AGREED' | 'NOT_HA_NODE'; role: string }
+  | { role: string; stop: BulkDatabaseActionResult; start: BulkDatabaseActionResult | null; stopNotFinished?: true; roleAfter: string | null };
+
+/** The heartbeat node states (heartbeat.h HB_NSTATE_*_STR) whose restart is no failover. */
+const NO_FAILOVER_ROLES = ['slave', 'replica'];
+
+/** How long restartHaNode waits after its stop for the HA databases to be down, and how often it looks. */
+export const HA_NODE_STOP_WAIT_MS = 60_000;
+export const HA_NODE_STOP_POLL_MS = 2_000;
+
+/**
  * Name of the one result entry for a whole-service start or stop's HA step
  * (a dbname-less `ha_start`/`ha_stop` for the node), which has no
  * per-database outcome.
@@ -155,6 +175,21 @@ function stepError(error: unknown, fallback: string, code: string, details: unkn
  * threw, shaped like an error's so a client maps it the same way.
  */
 const haResultCode = (code: string) => ({ code, type: `/errors/database/${code.toLowerCase()}` });
+
+// The stop step's answers that a later read of the running list settles, also after an ha_stop CMS did not answer
+// (timed out, no connection); one CMS answered with a failure ends restartHaNode before this.
+const HA_STOP_SETTLED_CODES = new Set(['HA_STILL_RUNNING_AFTER_STOP', 'HA_STOP_NOT_CHECKED']);
+
+/** The HA databases were seen down after the stop: its "still running" or "not checked" entry becomes done. */
+function settleHaStopStep(stop: BulkDatabaseActionResult) {
+  const settled = stop.failed.find((f) => {
+    const entry = f as { dbname?: string; code?: string };
+    return entry.dbname === HA_NODE_STEP && HA_STOP_SETTLED_CODES.has(entry.code ?? '');
+  });
+  if (!settled) return;
+  stop.failed = stop.failed.filter((f) => f !== settled);
+  if (!stop.succeeded.includes(HA_NODE_STEP)) stop.succeeded.push(HA_NODE_STEP);
+}
 
 export const BULK_SKIP_REASON = {
   notFound: 'Not a database on this host',
@@ -1163,6 +1198,82 @@ export class DatabaseLifecycleService extends BaseService {
       }
       return { stopFailed, startFailed, skipped, leftStopped };
     });
+  }
+
+  /**
+   * Restart HA on one node: the node-wide `ha_stop` (`cubrid heartbeat stop`), a wait until none of its
+   * `ha_db_list` databases runs (HA_NODE_STOP_WAIT_MS at most, read every HA_NODE_STOP_POLL_MS), then the node-wide
+   * `ha_start`, each judged as runHaNodeAction does. cub_master is not restarted, so keys it reads only when it
+   * starts (ha_port_id, the ha_* time and count values, use_user_hosts) do not take effect. On the Master this is a failover: another node becomes Master
+   * and this one comes back as Slave; on any node but a Slave or a Replica it is done only with
+   * `agreeMasterFailover`, the role being read now, not taken from the client. The start is not sent when the wait ends with HA databases still running, nor
+   * when CMS answers the stop with a failure. Refused while a job runs on the host; the HA
+   * databases are held for the whole sequence.
+   */
+  @HandleCmsErrors()
+  async restartHaNode(userId: string, hostUid: string, agreeMasterFailover: boolean): Promise<HaNodeRestartResult> {
+    await this.assertNoActiveJob(userId, hostUid);
+    const role = await this.readHaRole(userId, hostUid);
+    const haNode = await this.databaseInfoService.getHaNodeState(userId, hostUid);
+    if (!haNode.haNode) return { refused: 'NOT_HA_NODE', role: role ?? 'unknown' };
+    // Only a Slave or a Replica restarts without the failover agreed: any other state (master, to-be-master,
+    // to-be-slave, unknown) or none read may be or become the Master.
+    if (!NO_FAILOVER_ROLES.includes(role ?? '') && !agreeMasterFailover) return { refused: 'MASTER_NOT_AGREED', role: role ?? 'unknown' };
+    return this.holdingDatabases(userId, hostUid, [...haNode.haDbNames], 'restartHaNode', async () => {
+      const stop: BulkDatabaseActionResult = { succeeded: [], failed: [], skipped: [] };
+      await this.runHaNodeAction(userId, hostUid, haNode, 'stop', stop);
+      // CMS answered the stop with a failure (its note) and HA was not seen stopped: no wait, no start; the stop
+      // step carries CMS's answer. A stop without CMS's answer (timed out, no
+      // connection) may still be stopping, so it is waited for as any other.
+      if (stop.failed.some((f) => typeof (f as { sendFailure?: { cmsNote?: unknown } }).sendFailure?.cmsNote === 'string')) {
+        return { role: role ?? 'unknown', stop, start: null, roleAfter: await this.readHaRole(userId, hostUid) };
+      }
+      // The start waits until the running list shows the HA databases down, also after a stop step taken as done
+      // without that list (it could not be read then); not seen down in time: nothing is started.
+      if (!(await this.haDatabasesDown(userId, hostUid, haNode.haDbNames))) {
+        return { role: role ?? 'unknown', stop, start: null, stopNotFinished: true as const, roleAfter: await this.readHaRole(userId, hostUid) };
+      }
+      // Seen down after the wait: the stop step's "still running" or "not checked" answer no longer holds.
+      if (haNode.haDbNames.size > 0) settleHaStopStep(stop);
+      const start: BulkDatabaseActionResult = { succeeded: [], failed: [], skipped: [] };
+      await this.runHaNodeAction(userId, hostUid, haNode, 'start', start);
+      return { role: role ?? 'unknown', stop, start, roleAfter: await this.readHaRole(userId, hostUid) };
+    });
+  }
+
+  /** The node's HA role from the heartbeat list (master, slave, replica, ...), or null when it can't be read. */
+  private async readHaRole(userId: string, hostUid: string): Promise<string | null> {
+    try {
+      const hb = await this.haService.heartbeatlistInternal(userId, hostUid, 'n');
+      const role = resolveCurrentNodeRole(hb?.currentnode, hb?.currentnodestate, flattenHanodelist(hb?.hanodelist)).toLowerCase();
+      return role || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Waits (HA_NODE_STOP_WAIT_MS at most) until none of `haDbNames` runs; false if some still run, or the list can't
+   * be read. Without the names (ha_db_list empty or unreadable) there is nothing to wait for: true.
+   */
+  private async haDatabasesDown(userId: string, hostUid: string, haDbNames: Set<string>): Promise<boolean> {
+    if (haDbNames.size === 0) return true;
+    const deadline = Date.now() + HA_NODE_STOP_WAIT_MS;
+    for (;;) {
+      try {
+        const running = await this.readActiveDbnames(userId, hostUid);
+        if (![...haDbNames].some((dbname) => running.has(dbname))) return true;
+      } catch {
+        // Read again until the deadline.
+      }
+      if (Date.now() >= deadline) return false;
+      await this.pause(HA_NODE_STOP_POLL_MS);
+    }
+  }
+
+  /** A pause between reads (replaced in tests). */
+  protected pause(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /**

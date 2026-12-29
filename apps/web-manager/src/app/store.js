@@ -8,6 +8,7 @@ import databaseUIReducer from '../features/database/databaseUISlice';
 import databaseConfigurationReducer from '../features/database/databaseConfigurationSlice';
 import brokerReducer from '../features/broker/brokerSlice';
 import hostReducer from '../features/host/hostSlice';
+import haRestartReducer from '../features/host/haRestartSlice';
 import userReducer from '../features/user/userSlice';
 import authReducer from '../features/auth/authSlice';
 
@@ -30,6 +31,7 @@ const combinedReducer = combineReducers({
   databaseConfiguration: databaseConfigurationReducer,
   broker: brokerReducer,
   host: hostReducer,
+  haRestart: haRestartReducer,
   user: userReducer,
 });
 

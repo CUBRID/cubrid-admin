@@ -24,6 +24,7 @@ vi.mock('../../../infrastructure/hooks/useCmsJobs', () => ({
 }));
 
 import Sidebar from './Sidebar';
+import { CM } from '../../../constants/cmLabels';
 import { ConfirmProvider } from '../../../infrastructure/context/ConfirmContext';
 import layout from '../layoutSlice';
 import appBar from '../appBarSlice';
@@ -145,4 +146,12 @@ it('leaves the selection when the batch login did not connect the highlighted ho
   await render({ highlightedHostUid: 'b' });
   await act(async () => container.querySelector('.server-toolbar-login-action').click());
   expect(activateHost).not.toHaveBeenCalled();
+});
+
+it('offers the HA restart of this node in the host menu', async () => {
+  await render({ highlightedHostUid: 'a', haInfo: { a: { isHA: true } } });
+  await act(async () => {
+    container.querySelector('[data-testid="host-item-a"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+  });
+  expect(document.body.textContent).toContain(CM.haNodeRestart.menu);
 });

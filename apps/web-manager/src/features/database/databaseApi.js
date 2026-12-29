@@ -45,6 +45,10 @@ export const databaseApi = {
   stopWholeService: (hostUid) => {
     return apiClient.post(`/${hostUid}/database/service/stop`, {}, { timeout: BULK_DATABASE_ACTION_TIMEOUT_MS });
   },
+  // HA on this one node: heartbeat stop, wait, start (Master only with the failover agreed).
+  restartHaNode: (hostUid, agreeMasterFailover) => {
+    return apiClient.post(`/${hostUid}/database/ha-node/restart`, { agreeMasterFailover }, { timeout: BULK_DATABASE_ACTION_TIMEOUT_MS });
+  },
   restartWholeService: (hostUid) => {
     return apiClient.post(`/${hostUid}/database/service/restart`, {}, { timeout: BULK_DATABASE_ACTION_TIMEOUT_MS });
   },
