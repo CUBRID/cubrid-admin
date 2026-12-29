@@ -1,6 +1,27 @@
 import apiClient from '../../api/apiClient';
 
+// An HA job's start answers once CMS logged in to every node, about 107 s at most. The API server follows it for up to
+// 140 s and a request for its uuid: this waits longer than that, so that its answer is the one shown.
+const HA_START_TIMEOUT_MS = 3 * 60 * 1000;
+
 export const hostApi = {
+  // POC (HA node add, run on the master or a single server): passwords go only into these requests.
+  // The checks of an HA node add, each a job read through haAddNodesStatus (its `check`).
+  haAddNodesCheckServer: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/check-server`, body, { timeout: HA_START_TIMEOUT_MS }),
+  haAddNodesCheckNode: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/check-node`, body, { timeout: HA_START_TIMEOUT_MS }),
+  haAddNodesCheckOptions: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/check-options`, body, { timeout: HA_START_TIMEOUT_MS }),
+  haAddNodesStart: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/start`, body, { timeout: HA_START_TIMEOUT_MS }),
+  haAddNodesJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/add-nodes/jobs`, {}),
+  // The HA jobs running on the host's CMS (CMS action jobs).
+  haHeldJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/add-nodes/held`, {}),
+  haAddNodesStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/add-nodes/status`, { uuid, offset }),
+  haAddNodesCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/cancel`, { uuid }),
+  // abandonNodes: nodes gone for good, left out of the undo (their undo lines stay, listed as abandoned).
+  // overwriteChanged: undo also over the files changed again after the job (CMS keeps each as a copy first).
+  haAddNodesRollback: (hostUid, uuid, nodes, abandonNodes = [], { overwriteChanged = false, confirmAbandonUnchecked = false } = {}) => apiClient.post(`/${hostUid}/ha/add-nodes/rollback`, {
+    uuid, ...nodes, ...(abandonNodes.length ? { abandonNodes } : {}),
+    ...(overwriteChanged ? { overwriteChanged: true } : {}), ...(confirmAbandonUnchecked && abandonNodes.length ? { confirmAbandonUnchecked: true } : {}),
+  }, { timeout: HA_START_TIMEOUT_MS }),
   getHosts: () => {
     return apiClient.get('/host');
   },

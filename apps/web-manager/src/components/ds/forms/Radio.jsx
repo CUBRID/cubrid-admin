@@ -8,9 +8,11 @@ export const Radio = ({
   disabled = false,
   name,
   className = '',
+  // On the label: what is pressed (the input itself is hidden).
+  'data-testid': testId,
 }) => {
   return (
-    <label className={`group flex items-center gap-2 cursor-pointer ${disabled ? 'opacity-50 cursor-not-allowed' : ''} ${className}`}>
+    <label className={`group flex items-center gap-2 cursor-pointer ${disabled ? 'opacity-50 cursor-not-allowed' : ''} ${className}`} data-testid={testId}>
       <div className="relative flex items-center justify-center">
         <input
           type="radio"
@@ -33,6 +35,7 @@ export const Radio = ({
 
 };
 
+/** `options`: { value, label, disabled, testId } (testId: on that radio's label). */
 export const RadioGroup = ({
   options = [],
   value,
@@ -52,6 +55,7 @@ export const RadioGroup = ({
           checked={value === opt.value}
           onChange={onChange}
           disabled={opt.disabled}
+          data-testid={opt.testId}
         />
       ))}
     </div>

@@ -6,6 +6,7 @@ import {
   getPerDbHaModeOffDbNames,
   isHostHaModeOnFromCubridConf,
   parseHaDbListDbNamesFromHaConf,
+  parseHaPortIdFromHaConf,
   resolveCurrentNodeRole,
 } from './ha-topology-utils';
 import type { GetAllSysParamCmsResponse } from '@type/cms-response/get-all-sys-param-cms-response';
@@ -88,6 +89,17 @@ describe('ha-topology-utils', () => {
         '[@e]', 'other=off',
       ]);
       expect(getPerDbHaModeOffDbNames(conf).size).toBe(0);
+    });
+  });
+
+  describe('parseHaPortIdFromHaConf', () => {
+    it('reads [common] ha_port_id as a port number, and nothing when unset or not a port', () => {
+      expect(parseHaPortIdFromHaConf(mockCubridConf(['[common]', 'ha_port_id=59911  # group B']))).toBe('59911');
+      expect(parseHaPortIdFromHaConf(mockCubridConf(['[common]', 'ha_db_list=demodb']))).toBeUndefined();
+      expect(parseHaPortIdFromHaConf(mockCubridConf(['[common]', 'ha_port_id=70000']))).toBeUndefined();
+      expect(parseHaPortIdFromHaConf(mockCubridConf(['[common]', 'ha_port_id=abc']))).toBeUndefined();
+      expect(parseHaPortIdFromHaConf(mockCubridConf(['[other]', 'ha_port_id=59911']))).toBeUndefined();
+      expect(parseHaPortIdFromHaConf({ conflist: undefined } as never)).toBeUndefined();
     });
   });
 
