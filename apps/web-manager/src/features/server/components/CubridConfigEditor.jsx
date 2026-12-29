@@ -14,6 +14,8 @@ import { confFileName } from '../confFileName';
 import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 import EditorLoadBoundary from '../../../components/domain/EditorLoadBoundary';
 import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
+import HaSavedNotice from './HaSavedNotice';
+import { haSaveChanges } from '../haSaveChanges';
 
 // The editor (CodeMirror) is loaded only when a conf file is opened.
 const ConfEditor = lazy(() => import('../confEditor/ConfEditor'));
@@ -36,6 +38,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
   const dispatch = useDispatch();
   const confirm = useConfirm();
   const { hosts, authorizedHosts } = useSelector((state) => state.host, shallowEqual);
+  const isHa = useSelector((state) => Boolean(state.host.haInfo?.[hostUid]?.isHA));
   // Parameter names, rules and defaults for completion, hints and underlines.
   const hostEnv = useSelector((state) => state.host.hostEnvs?.[hostUid]);
   const isAuthorized = Boolean(hostUid && authorizedHosts?.includes(hostUid));
@@ -52,6 +55,8 @@ export default function CubridConfigEditor({ hostUid, confname }) {
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
+  // The HA settings the last save changed, until the notice is closed or the file is read again.
+  const [haSaved, setHaSaved] = useState(null);
 
   useEffect(() => {
     // undefined = not read yet; a failed read leaves null and is not retried here.
@@ -73,6 +78,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       if (version !== loadVersion.current) return;
       const lines = response?.conflist?.[0]?.confdata;
       if (!Array.isArray(lines)) throw new Error(cmRef.current.configResponseEmptyMsg);
+      setHaSaved(null);
       const joined = lines.join('\n');
       originalContentRef.current = joined;
       setContent(joined);
@@ -141,6 +147,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       const payload = { confname, confdata: content.split('\n'), loaded: originalContentRef.current.split('\n') };
       const result = await hostApi.setHostConfig(hostUid, payload);
       const warnings = confSaveWarnings(result);
+      setHaSaved(haSaveChanges(confname, originalContentRef.current, content, { isHa }));
       originalContentRef.current = content;
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));
@@ -243,6 +250,11 @@ export default function CubridConfigEditor({ hostUid, confname }) {
           </button>
           </>
         )}
+      />
+
+      <HaSavedNotice
+        changes={haSaved}
+        onClose={() => setHaSaved(null)}
       />
 
       {/* ── Content ──────────────────────────────────────────────────────────── */}

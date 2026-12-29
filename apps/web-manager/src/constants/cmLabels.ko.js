@@ -1658,6 +1658,17 @@ export const CM_KO = {
   reloadFileBtn: '다시 불러오기',
   initializingEditor: '편집기 초기화 중...',
   brokerConfig: '브로커 설정',
+  // HA 설정 저장 뒤: 바뀐 키마다 언제 적용되는지(HaSavedNotice).
+  haSaved: {
+    title: '저장한 HA 설정은 재시작해야 반영됨',
+    reload: (keys) => `${keys} 바뀜: 각 노드에서 cubrid heartbeat reload 뒤 반영`,
+    reloadSameAll: (keys) => `${keys} 바뀜: 모든 노드에 같은 값을 저장한 뒤 각 노드에서 cubrid heartbeat reload`,
+    group: (keys) => `공통 파라미터 바뀜(${keys}): 모든 노드에 같은 값을 저장한 뒤 그룹 전체 재시작`,
+    groupOnly: (keys) => `${keys} 바뀜: 그룹 전체 재시작으로 반영(이 노드 재시작으로는 반영 안 됨)`,
+    node: (keys) => `${keys} 바뀜: 이 노드 재시작 또는 그룹 전체 재시작으로 반영`,
+    notWhileRunning: (keys) => `${keys}: HA 그룹 운영 중에는 바꿀 수 없음`,
+    replicaAsync: 'Replica 노드는 ha_copy_sync_mode 값과 관계없이 async로 동작함',
+  },
   brokerConfiguration: '브로커 설정',
   modified: '수정됨',
   commentsPreserved: '소스 보기에서 주석이 보존됩니다',

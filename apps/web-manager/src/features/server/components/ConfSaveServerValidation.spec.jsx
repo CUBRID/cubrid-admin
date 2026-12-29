@@ -247,3 +247,94 @@ it('names cm.conf, not its confname, when CMS refuses it for a non-admin account
 
   expect(store.getState().lastStatus).toMatchObject({ message: CM.confSaveNeedsCmsAdminMsg('cm.conf') });
 });
+
+it('says a saved cubrid_ha.conf saved, even on a host of a running HA group', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  expect(confirmMock).not.toHaveBeenCalled();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_sync_mode=sync');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(confirmMock.mock.calls[0][0].description).toBe(CM.haConfSaveConfirmDesc);
+  expect(store.getState().lastStatus).toMatchObject({ type: 'success' });
+});
+
+it('after saving cubrid_ha.conf, says how each changed key takes effect', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_port_id=59901\nha_mode=on\nha_node_list=g@a:b'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  expect(q('ha-saved-notice')).toBeNull();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_port_id=59902\nha_mode=on\nha_node_list=g@a:b:c\nha_copy_sync_mode=sync:sync:sync\nha_max_heartbeat_gap=6');
+  await act(async () => q('cubrid-config-save-btn').click());
+
+  expect(q('ha-saved-reload').textContent).toBe(CM.haSaved.reloadSameAll('ha_node_list'));
+  expect(q('ha-saved-group').textContent).toBe(CM.haSaved.group('ha_port_id'));
+  expect(q('ha-saved-group-only').textContent).toBe(CM.haSaved.groupOnly('ha_max_heartbeat_gap'));
+  expect(q('ha-saved-node').textContent).toBe(CM.haSaved.node('ha_copy_sync_mode'));
+  expect(q('ha-saved-sync-mode').textContent).toBe(CM.haSaved.replicaAsync);
+  expect(q('ha-saved-not-while-running')).toBeNull();
+  await act(async () => q('ha-saved-close-btn').click());
+  expect(q('ha-saved-notice')).toBeNull();
+});
+
+it('after saving cubrid_ha.conf, names the keys that cannot change while the group runs', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on\nha_db_list=a'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_db_list=a,b');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-group').textContent).toBe(CM.haSaved.group('ha_db_list'));
+  expect(q('ha-saved-not-while-running').textContent).toBe(CM.haSaved.notWhileRunning('ha_db_list'));
+});
+
+it('shows no HA notice when a save changes nothing or fails', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on'));
+  hostApi.setHostConfig.mockRejectedValue(rejected400([{ lineNo: 2, key: 'ha_port_id', message: 'ha_port_id — bad' }]));
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_port_id=x');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-notice')).toBeNull();
+});
+
+it('cubrid.conf: shows the HA notice only on an HA host, for its HA keys', async () => {
+  const render = async (isHA) => {
+    store = configureStore({ reducer: (current = { host: { hosts: [], haInfo: { host: { isHA } } }, layout: { refreshCounter: 0 }, user: { preferences: { uiLocale: 'en' } }, lastStatus: null }) => current });
+    hostApi.getHostConfig.mockResolvedValue(config('[common]\ncubrid_port_id=1523\nuse_user_hosts=no'));
+    hostApi.setHostConfig.mockResolvedValue({ success: true });
+    await act(async () => root.render(<Provider store={store}><CubridConfigEditor key={String(isHA)} hostUid="host" confname="cubridconf" /></Provider>));
+    await settle();
+    await edit(q('cubrid-config-textarea'), '[common]\ncubrid_port_id=1524\nuse_user_hosts=yes');
+    await act(async () => q('cubrid-config-save-btn').click());
+  };
+  await render(false);
+  expect(q('ha-saved-notice')).toBeNull();
+  await render(true);
+  expect(q('ha-saved-group-only').textContent).toBe(CM.haSaved.groupOnly('use_user_hosts'));
+  expect(q('ha-saved-node')).toBeNull();
+});
+
+it('names a key cubrid heartbeat reload applies apart from the ones a restart takes', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on\nha_copy_sync_mode=sync'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_sync_mode=sync\nha_ping_hosts=10.0.0.1');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-reload').textContent).toBe(CM.haSaved.reload('ha_ping_hosts'));
+  expect(q('ha-saved-node')).toBeNull();
+});
+
+it('names a key not to be changed while the group runs only as that', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on\nha_copy_log_base=/a'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_copy_log_base=/b');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-not-while-running').textContent).toBe(CM.haSaved.notWhileRunning('ha_copy_log_base'));
+  expect(q('ha-saved-node')).toBeNull();
+});
