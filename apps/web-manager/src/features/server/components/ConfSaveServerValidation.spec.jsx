@@ -275,7 +275,7 @@ it('after saving cubrid_ha.conf, says how each changed key takes effect', async 
   await edit(q('cubrid-config-textarea'), '[common]\nha_port_id=59902\nha_mode=on\nha_node_list=g@a:b:c\nha_copy_sync_mode=sync:sync:sync\nha_max_heartbeat_gap=6');
   await act(async () => q('cubrid-config-save-btn').click());
 
-  expect(q('ha-saved-reload').textContent).toBe(CM.haSaved.reload('ha_node_list'));
+  expect(q('ha-saved-reload').textContent).toBe(CM.haSaved.reloadSameAll('ha_node_list'));
   expect(q('ha-saved-group').textContent).toBe(CM.haSaved.group('ha_port_id'));
   expect(q('ha-saved-group-only').textContent).toBe(CM.haSaved.groupOnly('ha_max_heartbeat_gap'));
   expect(q('ha-saved-node').textContent).toBe(CM.haSaved.node('ha_copy_sync_mode'));

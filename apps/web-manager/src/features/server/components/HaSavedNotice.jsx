@@ -2,6 +2,8 @@ import React from 'react';
 import { Icon } from '../../../components/ds/foundation/Icon';
 import { useCM } from '../../../constants/useCM';
 
+const HA_SAME_LIST_KEYS = ['ha_node_list', 'ha_replica_list'];
+
 /**
  * After a save of HA settings: which changed keys take effect how, and the
  * node restart to choose (nothing is restarted by the save). `changes` from
@@ -12,8 +14,10 @@ export default function HaSavedNotice({ changes, onNodeRestart, onClose }) {
   const N = CM.haSaved;
   if (!changes) return null;
   const list = (keys) => keys.join(', ');
+  // The node and replica lists must be the same on every node; the other reloaded keys need not be.
+  const sameAll = changes.reload.some((key) => HA_SAME_LIST_KEYS.includes(key));
   const lines = [
-    changes.reload.length > 0 && { id: 'reload', text: N.reload(list(changes.reload)) },
+    changes.reload.length > 0 && { id: 'reload', text: (sameAll ? N.reloadSameAll : N.reload)(list(changes.reload)) },
     changes.group.length > 0 && { id: 'group', text: N.group(list(changes.group)) },
     changes.groupOnly.length > 0 && { id: 'group-only', text: N.groupOnly(list(changes.groupOnly)) },
     changes.node.length > 0 && { id: 'node', text: N.node(list(changes.node)) },

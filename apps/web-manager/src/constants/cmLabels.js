@@ -1591,6 +1591,7 @@ export const CM = {
   haSaved: {
     title: 'The saved HA settings take effect after a restart',
     reload: (keys) => `${keys} changed: takes effect after cubrid heartbeat reload on each node`,
+    reloadSameAll: (keys) => `${keys} changed: save the same values on every node, then run cubrid heartbeat reload on each node`,
     group: (keys) => `Common parameters changed (${keys}): save the same values on every node, then restart the whole group`,
     groupOnly: (keys) => `${keys} changed: takes effect with a restart of the whole group, not with a restart of this node`,
     node: (keys) => `${keys} changed: takes effect with a restart of this node or of the whole group`,
