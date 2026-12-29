@@ -75,12 +75,12 @@ export const rollbackWarnings = (job) => (job?.rollback_result === 'rolled_back_
   ? job.rollback_warnings.split('; ').map((w) => w.trim()).filter(Boolean)
   : []);
 
+const nodeList = (v) => (typeof v === 'string' ? v.split(' ').filter(Boolean) : []);
+const itemList = (v, sep) => (typeof v === 'string' ? v.split(sep).map((x) => x.trim()).filter(Boolean) : []);
 /**
  * What a job could not tidy up at its end (CMS status): the backup files left ("host:path;": backup_left) and the
  * port test listeners that could not be stopped ("; ": listener_left).
  */
-const nodeList = (v) => (typeof v === 'string' ? v.split(' ').filter(Boolean) : []);
-const itemList = (v, sep) => (typeof v === 'string' ? v.split(sep).map((x) => x.trim()).filter(Boolean) : []);
 export const endLeftovers = (job) => ({
   backups: itemList(job?.backup_left, ';'),
   listeners: itemList(job?.listener_left, ';'),
