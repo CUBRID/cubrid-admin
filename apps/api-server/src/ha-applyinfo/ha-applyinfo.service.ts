@@ -76,6 +76,26 @@ export class HaApplyInfoService extends BaseService {
     return { live, notLoggedIn: dbNames.filter((db) => !live.includes(db)) };
   }
 
+  // One CMS reading per host at a time: a reading the browser stopped waiting for still holds one of the host's
+  // CMS request slots until CMS answers (up to APPLYINFO_TIMEOUT_MS). The same request while one runs takes its
+  // answer; another waits for it to end.
+  private readonly readings = new Map<string, { ask: string; done: Promise<unknown> }>();
+
+  private async callOnce(userId: string, hostUid: string, request: CmsRequest) {
+    const ask = JSON.stringify([userId, request]);
+    for (let current = this.readings.get(hostUid); current; current = this.readings.get(hostUid)) {
+      if (current.ask === ask) return current.done;
+      await current.done.catch(() => undefined);
+    }
+    const entry = { ask, done: this.call(userId, hostUid, request) };
+    this.readings.set(hostUid, entry);
+    try {
+      return await entry.done;
+    } finally {
+      if (this.readings.get(hostUid) === entry) this.readings.delete(hostUid);
+    }
+  }
+
   private async call(userId: string, hostUid: string, request: CmsRequest) {
     const response = await this.executeCmsRequest<CmsRequest, Record<string, unknown>>(userId, hostUid, request, { timeoutMs: APPLYINFO_TIMEOUT_MS });
     return this.extractDomainData(response as { __EXEC_TIME?: unknown; note?: unknown; status?: unknown; task?: unknown });
@@ -89,7 +109,7 @@ export class HaApplyInfoService extends BaseService {
   async applyInfoAll(userId: string, hostUid: string, request: HaApplyInfoAllDto) {
     const { live, notLoggedIn } = await this.splitByLogin(userId, hostUid, request.dbNames);
     if (live.length === 0) return { databases: [], not_logged_in: notLoggedIn };
-    const data = (await this.call(userId, hostUid, {
+    const data = (await this.callOnce(userId, hostUid, {
       task: 'gethaapplyinfo',
       all: 'yes',
       ...applyInfoDbList(live),

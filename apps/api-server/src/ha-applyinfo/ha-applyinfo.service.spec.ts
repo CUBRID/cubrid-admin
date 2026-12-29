@@ -47,6 +47,31 @@ describe('HaApplyInfoService', () => {
     expect(post.mock.calls[0][1]).toMatchObject({ db_names: ['hadb', 'hadb2'], include_replica_peers: 'yes' });
   });
 
+  it('sends one CMS reading per host at a time: the same request takes the answer of the one under way, another waits for it', async () => {
+    isDbLoginActive.mockReturnValue(true);
+    let answerFirst!: (v: unknown) => void;
+    const answer = await post();
+    post.mockClear();
+    post.mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve; }));
+    const first = service.applyInfoAll('u', 'h1', { dbNames: ['hadb'] });
+    const same = service.applyInfoAll('u', 'h1', { dbNames: ['hadb'] });
+    const other = service.applyInfoAll('u', 'h1', { dbNames: ['hadb'], includeReplicaPeers: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(post).toHaveBeenCalledTimes(1);
+    answerFirst(answer);
+    await Promise.all([first, same, other]);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1][1]).toMatchObject({ include_replica_peers: 'yes' });
+    expect(await same).toEqual(await first);
+  });
+
+  it('sends the next reading after one that failed', async () => {
+    post.mockRejectedValueOnce(new Error('timeout'));
+    await expect(service.applyInfoAll('u', 'h1', { dbNames: ['hadb'] })).rejects.toBeDefined();
+    await service.applyInfoAll('u', 'h1', { dbNames: ['hadb'] });
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
   it('marks a database CMS did not read (skipped, not an HA database of the host) on its own entry', async () => {
     isDbLoginActive.mockReturnValue(true);
     post.mockResolvedValueOnce({
