@@ -176,7 +176,8 @@ function stepError(error: unknown, fallback: string, code: string, details: unkn
  */
 const haResultCode = (code: string) => ({ code, type: `/errors/database/${code.toLowerCase()}` });
 
-// The stop step's answers that a later read of the running list settles (not a failed ha_stop request).
+// The stop step's answers that a later read of the running list settles, also after an ha_stop CMS did not answer
+// (timed out, no connection); one CMS answered with a failure ends restartHaNode before this.
 const HA_STOP_SETTLED_CODES = new Set(['HA_STILL_RUNNING_AFTER_STOP', 'HA_STOP_NOT_CHECKED']);
 
 /** The HA databases were seen down after the stop: its "still running" or "not checked" entry becomes done. */
