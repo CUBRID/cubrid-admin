@@ -14,7 +14,7 @@ import { delayLevel, estimateDelays, lsaPage, pairKey, sectionRows } from './app
 // Only the databases logged in to are asked for; the others show "log in
 // first". It reads at the dashboard's interval, only while the dashboard is in
 // view, the next request after the last one ends, and again on a refresh the
-// user asks for (refreshKey) when none is under way; paused, only on opening and on that refresh. Its height stays bounded:
+// user asks for (refreshKey), after the one under way; paused, only on opening and on that refresh. Its height stays bounded:
 // one table at a time with its rows in a box of their own, and one pair's
 // details at a time below it.
 
@@ -83,6 +83,8 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
     let stopped = false;
     let timer = null;
     let inFlight = false;
+    // A refresh that came during a reading: one more reading once it ends (that one may have read the state before).
+    let readAfter = false;
     // A reading still waiting (up to 300 s) when this one stops is ended, so two do not run at once in the browser
     // (the server still waits for the CMS answer); its answer, should it still come, is not used (stopped).
     const controller = new AbortController();
@@ -115,16 +117,23 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
       } finally {
         inFlight = false;
         if (!stopped) setLoading(false);
-        again();
+        if (readAfter) {
+          readAfter = false;
+          read();
+        } else {
+          again();
+        }
       }
     }
     function again() {
       if (!stopped && intervalSec > 0) timer = setTimeout(read, intervalSec * 1000);
     }
-    // A refresh while a reading is under way (one just started on coming into view, as after a reconnect)
-    // takes that reading's answer: no second CMS reading.
+    // A refresh while a reading is under way reads again once it ends, not alongside it.
     readNowRef.current = () => {
-      if (inFlight) return;
+      if (inFlight) {
+        readAfter = true;
+        return;
+      }
       clearTimeout(timer);
       read();
     };

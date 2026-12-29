@@ -285,17 +285,19 @@ it('paused, still reads on opening in a hidden window, so no row is left being r
   }
 });
 
-it('takes the answer of a reading under way on a refresh, instead of a second reading', async () => {
+it('reads again once the reading under way ends on a refresh, not alongside it', async () => {
   let answerNow;
-  mocks.all.mockImplementationOnce(() => new Promise((resolve) => { answerNow = resolve; }));
-  await render();
-  await render({ refreshKey: 1 });
+  mocks.all.mockImplementationOnce(() => new Promise((resolve) => { answerNow = resolve; })).mockResolvedValue(answer(110, 100, 0));
+  await render({ intervalSec: 0 });
+  await render({ intervalSec: 0, refreshKey: 1 });
   expect(mocks.all).toHaveBeenCalledTimes(1);
   await act(async () => answerNow(answer(100, 100, 0)));
-  expect(q('ha-repl-apply-hadb|hamaster').textContent).toContain('10/2/0/12/0');
+  expect(mocks.all).toHaveBeenCalledTimes(2);
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(mocks.all).toHaveBeenCalledTimes(2);
 });
 
-it('reads once when it comes into view together with a refresh (a reconnect)', async () => {
+it('does not read alongside the reading started on coming into view when a refresh follows (a reconnect)', async () => {
   mocks.all.mockImplementation(() => new Promise(() => undefined));
   await render({ isTabActive: false });
   await render({ isTabActive: true });
