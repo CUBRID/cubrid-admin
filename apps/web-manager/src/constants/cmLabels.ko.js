@@ -1660,7 +1660,9 @@ export const CM_KO = {
   brokerConfig: '브로커 설정',
   // HA 설정 저장 뒤: 바뀐 키마다 언제 적용되는지(HaSavedNotice).
   haSaved: {
-    title: '저장한 HA 설정은 재시작해야 반영됨',
+    titleReload: '저장한 HA 설정은 cubrid heartbeat reload를 해야 반영됨',
+    titleRestart: '저장한 HA 설정은 재시작해야 반영됨',
+    titleByKey: '저장한 HA 설정의 반영 방법',
     reload: (keys) => `${keys} 바뀜: 각 노드에서 cubrid heartbeat reload 뒤 반영`,
     reloadSameAll: (keys) => `${keys} 바뀜: 모든 노드에 같은 값을 저장한 뒤 각 노드에서 cubrid heartbeat reload`,
     group: (keys) => `공통 파라미터 바뀜(${keys}): 모든 노드에 같은 값을 저장한 뒤 그룹 전체 재시작`,

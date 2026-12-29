@@ -338,3 +338,20 @@ it('names a key not to be changed while the group runs only as that', async () =
   expect(q('ha-saved-not-while-running').textContent).toBe(CM.haSaved.notWhileRunning('ha_copy_log_base'));
   expect(q('ha-saved-node')).toBeNull();
 });
+
+it.each([
+  ['only reload keys', 'ha_ping_hosts=10.0.0.1\nha_node_list=g@a:b', 'titleReload'],
+  ['only keys a restart takes', 'ha_copy_sync_mode=sync\nha_port_id=59902\nha_max_heartbeat_gap=6', 'titleRestart'],
+  ['a common key that is also not to be changed while the group runs', 'ha_db_list=a', 'titleRestart'],
+  ['reload keys and keys a restart takes', 'ha_ping_hosts=10.0.0.1\nha_copy_sync_mode=sync', 'titleByKey'],
+  ['only a key no restart takes', 'ha_copy_log_base=/b', 'titleByKey'],
+  ['a restart key and a key no restart takes', 'ha_copy_sync_mode=sync\nha_copy_log_base=/b', 'titleByKey'],
+])('titles the notice by what the changed keys need: %s', async (_, added, title) => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  await edit(q('cubrid-config-textarea'), `[common]\nha_mode=on\n${added}`);
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-title').textContent).toBe(CM.haSaved[title]);
+});

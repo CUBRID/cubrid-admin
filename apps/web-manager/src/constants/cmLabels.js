@@ -1589,7 +1589,9 @@ export const CM = {
   brokerConfig: 'Broker Config',
   // After a save of HA settings: how each changed key takes effect (HaSavedNotice).
   haSaved: {
-    title: 'The saved HA settings take effect after a restart',
+    titleReload: 'The saved HA settings take effect after cubrid heartbeat reload',
+    titleRestart: 'The saved HA settings take effect after a restart',
+    titleByKey: 'How the saved HA settings take effect',
     reload: (keys) => `${keys} changed: takes effect after cubrid heartbeat reload on each node`,
     reloadSameAll: (keys) => `${keys} changed: save the same values on every node, then run cubrid heartbeat reload on each node`,
     group: (keys) => `Common parameters changed (${keys}): save the same values on every node, then restart the whole group`,
