@@ -60,8 +60,9 @@ const Component = function ServerContent({ hostUid }) {
   // (DatabaseVolumes) re-reads volume-info for the logged-in running
   // databases then. Nothing reads it while no dashboard shows it.
   const [volumesRefreshKey, setVolumesRefreshKey] = useState(0);
-  // Bumped only by a refresh the user asked for (the button, F5), not by the first load or the background
-  // ticks: the HA replication section reads again then, and its long read is not cut short on every tick.
+  // Bumped by a refresh that is not a background one (the button, F5, and triggerRefreshActiveTab from
+  // elsewhere, such as a broker start/stop or a reconnect), not by the first load or the background ticks:
+  // the HA replication section reads again then, and its long read is not cut short on every tick.
   const [replRefreshKey, setReplRefreshKey] = useState(0);
   const firstLoadDone = useRef(false);
   const autoStartReadVersion = useRef(0);
