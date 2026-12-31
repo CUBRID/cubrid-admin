@@ -308,6 +308,20 @@ describe('LogService', () => {
         .toEqual(['e2e_main', 'hadb', null]);
     });
 
+    it('takes gen_tz.err (gen_tz run without a database) as a host-wide file, listed and read without a database login', async () => {
+      expect(['gen_tz.err', 'gen_tz.err.bak', 'GEN_TZ.ERR', 'gen_gen_tz.err'].map((name) => engineLogDbOf(name))).toEqual([null, null, null, 'gen']);
+      ensureDbLogin.mockRejectedValue(new Error('not logged in'));
+      postAuthenticated.mockImplementation((_url: string, req: { task: string; path?: string }) => {
+        if (req.task === 'getenv') return Promise.resolve({ status: 'success', note: 'none', task: 'getenv', CUBRID: '/home/cubrid/CUBRID' });
+        if (req.task === 'list_dir' && req.path === 'log') return Promise.resolve({ status: 'success', note: 'none', task: 'list_dir', file: [{ group: ['gen_tz.err', 'hadb_gen_tz.err'] }] });
+        if (req.task === 'list_dir') return Promise.resolve({ status: 'success', note: 'none', task: 'list_dir', file: [] });
+        return Promise.resolve({ status: 'success', note: 'none', task: 'viewlog', log: [{ line: [] }], total: '0' });
+      });
+      expect((await service.getEngineLogList('user', 'host')).client).toEqual([{ name: 'gen_tz.err', path: '/home/cubrid/CUBRID/log/gen_tz.err' }]);
+      await expect(service.viewLog('user', 'host', '/home/cubrid/CUBRID/log/gen_tz.err', '1', '100')).resolves.toBeDefined();
+      expect(ensureDbLogin.mock.calls.map(([, , db]) => db)).toEqual(['hadb']);
+    });
+
     it('takes the database from a name in any case, as a Windows file system opens it, and keeps the case of the database', () => {
       expect([
         'hadb_createdb.ERR', 'hadb_createdb.Err.BAK', 'hadb@localhost_BACKUPDB.err', 'hadb_GEN_TZ.ERR', 'hadb_Emergency_Patchlog.err',

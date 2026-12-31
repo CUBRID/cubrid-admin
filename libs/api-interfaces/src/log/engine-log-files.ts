@@ -24,7 +24,7 @@ export interface EngineLogFile {
    * The database the file is about, when its name says so: such a file is
    * listed and read only while the user is logged in to that database.
    * Absent for host-wide files (cub_master, cub_client.err, cub_server.err,
-   * cubrid_utility.log, a broker's DDL audit log).
+   * cubrid_utility.log, gen_tz.err, a broker's DDL audit log).
    */
   db?: string;
 }
@@ -41,7 +41,8 @@ const MASTER = new RegExp(`_master\\.err${BAK}`, 'i');
 const CLIENT = new RegExp(`(\\.err|^cubrid_utility\\.log)${BAK}`, 'i');
 
 // Host-wide files of the utilities and clients group (no database in the name).
-const HOST_WIDE_CLIENT = /^(cub_client\.err|cub_server\.err|cubrid_utility\.log)(\.bak)?$/i;
+// gen_tz.err: gen_tz run without a database writes <command>.err (util_sa.c).
+const HOST_WIDE_CLIENT = /^(cub_client\.err|cub_server\.err|cubrid_utility\.log|gen_tz\.err)(\.bak)?$/i;
 // Utilities whose command name has a "_" and that write <db>_<command>.err
 // (util_sa.c gen_tz, emergency_patchlog); every other command name has none.
 const UNDERSCORE_COMMAND = /(_gen_tz|_emergency_patchlog)\.err$/i;
