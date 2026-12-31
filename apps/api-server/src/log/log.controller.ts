@@ -6,6 +6,7 @@ import {
   LoadAccessLogClientResponse,
   ViewLogClientResponse,
   GetAdminLogInfoClientResponse,
+  EngineLogList,
 } from '@api-interfaces';
 import { LogSnapshotDto, ViewLogDto } from '@type/index';
 import { SkipActionLog } from '@api-log/log-action.decorator';
@@ -87,6 +88,20 @@ export class LogController {
     const userId = req.user.sub;
     Logger.debug(`Getting CMS log list for host: ${hostUid}`, 'LogController');
     return await this.logService.getCMSLogList(userId, hostUid);
+  }
+
+  /**
+   * The engine's logs: copylogdb, applylogdb, cub_master, DDL audit, utilities and clients.
+   *
+   * @route GET /:hostUid/log/engine
+   */
+  @Get('engine')
+  async getEngineLogList(
+    @Request() req,
+    @Param('hostUid') hostUid: string
+  ): Promise<EngineLogList> {
+    Logger.log(`Getting engine log list for host: ${hostUid}`, 'LogController');
+    return await this.logService.getEngineLogList(req.user.sub, hostUid);
   }
 
   /**

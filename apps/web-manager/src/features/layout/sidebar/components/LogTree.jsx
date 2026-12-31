@@ -11,6 +11,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Icon } from '../../../../components/ds/foundation/Icon';
 import { useCM } from '../../../../constants/useCM';
 import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
+import EngineLogTree from './EngineLogTree';
 
 export default function LogTree({ hostUid, onDbLogContextMenu, onBrokerLogRootContextMenu, onBrokerErrorLogContextMenu, onAdminLogContextMenu, onManagerLogContextMenu, onServerLogRootContextMenu }) {
   const CM = useCM();
@@ -356,6 +357,9 @@ export default function LogTree({ hostUid, onDbLogContextMenu, onBrokerLogRootCo
             </div>
           )}
       </TreeNode>
+
+      {/* Engine Logs Section ($CUBRID/log: HA, cub_master, DDL audit, utilities) */}
+      <EngineLogTree hostUid={hostUid} />
     </div>
   );
 }

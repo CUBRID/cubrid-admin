@@ -44,12 +44,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
-const render = (logPath = path) => {
+const render = (logPath = path, engineLog = false) => {
   const store = configureStore({ reducer: {
     broker: brokerReducer,
     user: (s = { preferences: { uiLocale: 'en' } }) => s,
   } });
-  return act(async () => root.render(<Provider store={store}><LogViewer hostUid="h1" path={logPath} /></Provider>));
+  return act(async () => root.render(<Provider store={store}><LogViewer hostUid="h1" path={logPath} engineLog={engineLog} /></Provider>));
 };
 const click = async selector => {
   await act(async () => container.querySelector(selector).click());
@@ -148,5 +148,48 @@ describe('LogViewer complete-log Top SQL', () => {
     await act(async () => finish());
     expect(container.querySelector('[data-testid="log-viewer-mode-raw"]').getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('[data-testid="top-sql-row"]')).toBeNull();
+  });
+});
+
+describe('LogViewer on an engine log (opened from the engine log tree)', () => {
+  const enginePath = '/home/cubrid/CUBRID/log/hamaster_master.err';
+  const requests = () => brokerApi.viewLog.mock.calls.map(([, body]) => body);
+
+  it('reads in pages with both start and end, offers no whole-file view, and jumps to the last page', async () => {
+    await render(enginePath, true);
+    expect(container.textContent).not.toContain(CM.viewAll);
+    expect(container.querySelector('[data-testid="log-viewer-mode-top"]')).toBeNull();
+    await click('[data-testid="log-viewer-last-page-btn"]');
+    expect(requests()).toEqual([
+      { path: enginePath, start: '1', end: '100' },
+      { path: enginePath, start: '1001', end: '1100' },
+    ]);
+    // viewlog answers a request with only one of start/end with the whole file: never sent here.
+    for (const body of requests()) {
+      expect(Number(body.end) - Number(body.start) + 1).toBeLessThanOrEqual(100);
+    }
+    expect(container.querySelector('[data-testid="log-viewer-last-page-btn"]').disabled).toBe(true);
+  });
+
+  it('widens the line number column to the page\'s largest number', async () => {
+    brokerApi.viewLog.mockImplementation(async (_host, { start, end }) => ({
+      total: '1187068', log: [{ line: Array.from({ length: Math.min(Number(end), 1187068) - Number(start) + 1 }, () => 'x') }],
+    }));
+    await render(enginePath, true);
+    expect(container.querySelector('[data-testid="log-line-number"]').style.width).toBe('3.5ch');
+    await click('[data-testid="log-viewer-last-page-btn"]');
+    const first = container.querySelector('[data-testid="log-line-number"]');
+    expect(first.textContent).toBe('1187001');
+    expect(first.style.width).toBe('7.5ch');
+    expect(first.style.minWidth).toBe('2.5rem');
+  });
+
+  it('keeps the whole-file view for the other logs, also a broker\'s in a folder named "log"', async () => {
+    await render();
+    expect(container.textContent).toContain(CM.viewAll);
+    expect(container.querySelector('[data-testid="log-viewer-last-page-btn"]')).toBeNull();
+    await render('/data/cubrid/log/query_editor_1.sql.log');
+    expect(container.textContent).toContain(CM.viewAll);
+    expect(container.querySelector('[data-testid="log-viewer-mode-top"]')).not.toBeNull();
   });
 });

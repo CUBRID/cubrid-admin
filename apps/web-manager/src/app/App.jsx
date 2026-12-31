@@ -139,7 +139,7 @@ function DashboardLayout() {
       acc[tabId] = CM.editConfigTab(confFileName(tabId.split(':')[2]));
     } else if (tabId.startsWith('broker_config:')) {
       acc[tabId] = CM.brokerConfig;
-    } else if (tabId.startsWith('log:')) {
+    } else if (tabId.startsWith('log:') || tabId.startsWith('enginelog:')) {
       const parts = tabId.split(':');
       const path = parts[parts.length - 1];
       acc[tabId] = path.split('/').pop();
@@ -351,7 +351,9 @@ function DashboardLayout() {
               const isDb = tabId.startsWith('db:');
               const isEditConfig = tabId.startsWith('edit_config:');
               const isBrokerConfig = tabId.startsWith('broker_config:');
-              const isLogViewer = tabId.startsWith('log:');
+              // An engine log (opened from the engine log tree) is read in pages only, and only while logged in to its database.
+              const isEngineLog = tabId.startsWith('enginelog:');
+              const isLogViewer = tabId.startsWith('log:') || isEngineLog;
               const isAllLogs = tabId.startsWith('all_logs:');
               const isAllDbLogs = tabId.startsWith('all_db_logs:');
               const isCmsAccessLog = tabId.startsWith('cms-access:');
@@ -402,6 +404,7 @@ function DashboardLayout() {
                     <LogViewer
                       hostUid={tabId.split(':')[1]}
                       path={tabId.split(':').slice(2).join(':')}
+                      engineLog={isEngineLog}
                     />
                   )}
                   {isAllLogs && (
