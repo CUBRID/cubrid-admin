@@ -897,7 +897,7 @@ it('keeps a job as it was when its undo or cancel is refused, and shows a job CM
   await show();
   await act(async () => container.querySelector('[data-testid="ha-job-blocked-undo"]').click());
   expect(job.job_status).toBe('rollback_blocked');
-  expect(job.requestError).toBe('This host\'s job script folder permissions are not safe: Set the script folder\'s owner and permissions back (ha_node.sh: group-writable (chmod g-w))');
+  expect(job.requestError).toBe('This host\'s job script (ha_task.sh) can be changed by another account, cannot be read, or is not a regular file: Fix the owner or the permissions on this host as the message says (ha_node.sh: group-writable (chmod g-w))');
 
   job = { uuid: 'u3', action: 'run', job_status: 'running', phase: 'run', steps: [], log: '' };
   mocks.cancel.mockReset().mockResolvedValue({ refused: true, error: 'job_not_running', message: 'no such running job: u3' });
