@@ -243,7 +243,7 @@ describe('HaService HA node add POC', () => {
 
   it('gives a start CMS refused before the node logins back as data, with no record', async () => {
     const req = { action: 'run' as const, newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [node('hasl1')] };
-    for (const code of ['script_tampered', 'job_dir_unwritable', 'interface_mismatch', 'not_started']) {
+    for (const code of ['script_missing', 'job_dir_unwritable', 'interface_mismatch', 'not_started']) {
       cmsClient.postAuthenticated.mockResolvedValue(refusal(code, `${code} why`, {}, 'Fix it'));
       expect(await service.addNodes('user', 'h1', req)).toEqual({ refused: true, error: code, message: `${code} why`, error_action: 'Fix it' });
     }

@@ -1952,7 +1952,7 @@ export const CM_KO = {
       controlpath_too_long: { cause: 'ssh 제어 파일 경로가 너무 김', todo: '이 호스트의 CUBRID 설치 경로가 너무 긴지 확인함' },
       login_timeout: { cause: '로그인 단계가 기한 안에 끝나지 않음', todo: '그 노드의 sshd와 네트워크를 확인하고 다시 시도함' },
       ssh_failed: { cause: '그 밖의 ssh 실패', todo: '상세의 ssh 문구를 확인함' },
-      script_tampered: { cause: '이 호스트의 작업 스크립트가 바뀌어 있음', todo: '이 호스트의 CMS를 다시 설치함' },
+      script_missing: { cause: '이 호스트에 작업 스크립트(ha_task.sh)가 없음', todo: '$CUBRID/share/scripts/ha에 ha_task.sh가 들어 있는 CUBRID 패키지를 이 호스트에 설치함' },
       script_unsafe: { cause: '이 호스트의 작업 스크립트 폴더 권한이 안전하지 않음', todo: '스크립트 폴더의 소유자·권한을 설치 상태로 되돌림' },
       no_room: { cause: '공간 부족', todo: '그 노드에 자리를 만들거나 다른 폴더를 씀' },
       not_writable: { cause: '폴더에 쓸 수 없음', todo: '그 폴더의 소유자·권한을 확인함' },

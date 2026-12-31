@@ -1881,7 +1881,7 @@ export const CM = {
       controlpath_too_long: { cause: 'The ssh control file path is too long', todo: 'Check whether this host\'s CUBRID path is too long' },
       login_timeout: { cause: 'A login step did not finish in time', todo: 'Check the node\'s sshd and the network, then try again' },
       ssh_failed: { cause: 'Another ssh failure', todo: 'See the ssh line in the detail' },
-      script_tampered: { cause: 'This host\'s job script was changed', todo: 'Install this host\'s CMS again' },
+      script_missing: { cause: 'The job script (ha_task.sh) is missing on this host', todo: 'Install a CUBRID package that has ha_task.sh in $CUBRID/share/scripts/ha on this host.' },
       script_unsafe: { cause: 'This host\'s job script folder permissions are not safe', todo: 'Set the script folder\'s owner and permissions back' },
       no_room: { cause: 'Not enough room', todo: 'Make room on the node or use another folder' },
       not_writable: { cause: 'A folder cannot be written', todo: 'Check the folder\'s owner and permissions' },
