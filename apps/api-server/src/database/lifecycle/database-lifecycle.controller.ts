@@ -11,8 +11,9 @@ import {
   CreateDatabaseWithConfigDto,
   StartStopAllDatabasesDto,
   SelectedDatabasesActionDto,
+  HaNodeRestartDto,
 } from '@type/index';
-import { BulkDatabaseActionResult, DatabaseLifecycleService, ServiceRestartResult } from './database-lifecycle.service';
+import { BulkDatabaseActionResult, DatabaseLifecycleService, HaNodeRestartResult, ServiceRestartResult } from './database-lifecycle.service';
 import { CmsJobService } from '@cms-job/cms-job.service';
 import { assertValidGeneralVolumeSize } from './database-volume-size';
 import { LogAction } from '@api-log/log-action.decorator';
@@ -308,6 +309,25 @@ export class DatabaseLifecycleController {
 
     this.logger.log(`Restarting whole service on host: ${hostUid}`);
     return await this.lifecycleService.restartWholeService(userId, hostUid);
+  }
+
+  /**
+   * Restart HA on this one node: node-wide heartbeat stop, wait, start (see
+   * DatabaseLifecycleService.restartHaNode). On the Master it is a failover,
+   * done only with `agreeMasterFailover`.
+   *
+   * @route POST /:hostUid/database/ha-node/restart
+   * @returns The stop and start steps, the role before and after, or why nothing was done (`refused`)
+   */
+  @LogAction('database.restart_ha_node')
+  @Post('ha-node/restart')
+  async restartHaNode(
+    @Request() req,
+    @Param('hostUid') hostUid: string,
+    @Body() body: HaNodeRestartDto
+  ): Promise<HaNodeRestartResult> {
+    this.logger.log(`Restarting HA on node: ${hostUid}`);
+    return await this.lifecycleService.restartHaNode(req.user.sub, hostUid, body?.agreeMasterFailover === true);
   }
 
   /**
