@@ -4,7 +4,7 @@ import { checkEffectiveParams } from './validate-effective-params';
 import { EngineKnownKeys } from './engine-known-keys';
 import { DEPRECATED_PARAM_REPLACEMENTS } from './deprecated-param-replacements';
 import { validateCmConfText } from './validate-cm-conf-text';
-import { CM_PENDING_PARAM_SCHEMA, CM_TEMPLATE_ONLY_KEYS } from './cm-unreleased-keys';
+import { CM_ALL_VERSIONS_KEYS, CM_LONG_VALUE_LIMITS, CM_PENDING_PARAM_SCHEMA, CM_TEMPLATE_ONLY_KEYS } from './cm-unreleased-keys';
 import { parseGuardInt } from './validate-param-value';
 import { resolveBrokerKeyGuards } from './broker-key-guards';
 
@@ -24,7 +24,7 @@ export interface ConfTextProblem {
    * UNKNOWN_KEY_UNCATALOGUED, DUPLICATE_KEY {laterLineNo},
    * MISSING_COMMON_SECTION, BROKER_PORT_DUPLICATE {port, otherSection},
    * SHM_ID_DUPLICATE {otherSection}, SHM_ID_SAME_AS_MASTER, and cm.conf's
-   * CM_NO_VALUE, CM_NOT_READ, CM_UNKNOWN_KEY, CM_TOO_LONG {max}.
+   * CM_NO_VALUE, CM_NOT_READ, CM_NOT_READ_BY_VERSION, CM_UNKNOWN_KEY, CM_TOO_LONG {max}, CM_LINE_TOO_LONG {max}.
    */
   code?: string;
   /** The values `message` is built from, for `code`. */
@@ -58,7 +58,7 @@ export function validateConfText(
   // cm.conf is read by CMS with its own line reader, not the engine's INI
   // parser, and has no sections (see validate-cm-conf-text.ts).
   if (kind === 'cmconf') {
-    return validateCmConfText(input, { schema, pending: CM_PENDING_PARAM_SCHEMA, templateOnly: CM_TEMPLATE_ONLY_KEYS });
+    return validateCmConfText(input, { schema, pending: CM_PENDING_PARAM_SCHEMA, templateOnly: CM_TEMPLATE_ONLY_KEYS, allVersions: CM_ALL_VERSIONS_KEYS, longValues: CM_LONG_VALUE_LIMITS });
   }
   const { sections, syntaxErrors } = parseConfText(input);
   const problems: ConfTextProblem[] = syntaxErrors.map(({ lineNo, message, code, params }) => ({ lineNo, message, code, ...(params ? { params } : {}) }));
@@ -249,11 +249,21 @@ const UNREADABLE_CODES = new Set([
 // and this web manager's connection to the host, without its port; it could not be fixed from here then.
 const REQUIRED_VALUE_KEYS = new Set(['MASTER_SHM_ID', 'BROKER_PORT', 'APPL_SERVER_SHM_ID', 'CM_PORT']);
 const REQUIRED_VALUE_CODES = new Set(['EMPTY_READS_AS_ZERO', 'NOT_INT32', 'NOT_HEX_INT32', 'MIN', 'MAX']);
+// cm.conf's max_sessions_per_user: CMS exits at start on anything but a whole number from 1 to 64 (cm_config.cpp
+// check_max_sessions_per_user), and a value cut at 127 bytes is not one. A CMS that does not read the key gives
+// CM_NOT_READ_BY_VERSION instead, which does not stop the save.
+const CMS_START_KEY = 'MAX_SESSIONS_PER_USER';
+const CMS_START_CODES = new Set(['NOT_INT32', 'MIN', 'MAX', 'CM_TOO_LONG']);
 
 /**
- * A problem the engine cannot read the file past: a save with one is refused. Every other problem (a key the
+ * A problem the engine cannot read the file past, or CMS does not start with: a save with one is refused. Every other problem (a key the
  * catalog does not know, a value the rules do not accept) may still be right for the host's engine, so it is only
  * a warning.
  */
-export const isUnreadableConfTextProblem = (problem: ConfTextProblem) => UNREADABLE_CODES.has(problem.code)
-  || (REQUIRED_VALUE_CODES.has(problem.code ?? '') && REQUIRED_VALUE_KEYS.has(String(problem.key ?? '').toUpperCase()));
+export const isUnreadableConfTextProblem = (problem: ConfTextProblem) => {
+  const code = problem.code ?? '';
+  const key = String(problem.key ?? '').toUpperCase();
+  return UNREADABLE_CODES.has(code)
+    || (REQUIRED_VALUE_CODES.has(code) && REQUIRED_VALUE_KEYS.has(key))
+    || (CMS_START_CODES.has(code) && key === CMS_START_KEY);
+};
