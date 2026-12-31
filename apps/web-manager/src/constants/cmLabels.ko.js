@@ -1669,6 +1669,7 @@ export const CM_KO = {
     groupOnly: (keys) => `${keys} 바뀜: 그룹 전체 재시작으로 반영(이 노드 재시작으로는 반영 안 됨)`,
     node: (keys) => `${keys} 바뀜: 이 노드 재시작 또는 그룹 전체 재시작으로 반영`,
     notWhileRunning: (keys) => `${keys}: HA 그룹 운영 중에는 바꿀 수 없음`,
+    sameAll: (keys) => `${keys}: 모든 노드에서 값이 같아야 함`,
     replicaAsync: 'Replica 노드는 ha_copy_sync_mode 값과 관계없이 async로 동작함',
   },
   brokerConfiguration: '브로커 설정',

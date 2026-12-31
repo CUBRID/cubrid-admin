@@ -316,6 +316,7 @@ it('cubrid.conf: shows the HA notice only on an HA host, for its HA keys', async
   expect(q('ha-saved-notice')).toBeNull();
   await render(true);
   expect(q('ha-saved-group-only').textContent).toBe(CM.haSaved.groupOnly('use_user_hosts'));
+  expect(q('ha-saved-same-all')).toBeNull();
   expect(q('ha-saved-node')).toBeNull();
 });
 
@@ -358,15 +359,27 @@ it.each([
   expect(q('ha-saved-title').textContent).toBe(CM.haSaved[title]);
 });
 
-it('asks for the same values on every node only for the node and replica lists, not for the other reload keys saved with them', async () => {
+it('asks for the same values on every node for every reload key but the ping hosts', async () => {
   hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on'));
   hostApi.setHostConfig.mockResolvedValue({ success: true });
   await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
   await settle();
-  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_node_list=g@a:b\nha_ping_hosts=10.0.0.1');
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_node_list=g@a:b\nha_ping_hosts=10.0.0.1\nha_tcp_ping_hosts=c:80\nha_ping_timeout=6\nha_check_disk_failure_interval=20');
   await act(async () => q('cubrid-config-save-btn').click());
-  expect(q('ha-saved-reload-same-all').textContent).toBe(CM.haSaved.reloadSameAll('ha_node_list'));
-  expect(q('ha-saved-reload').textContent).toBe(CM.haSaved.reload('ha_ping_hosts'));
+  expect(q('ha-saved-reload-same-all').textContent).toBe(CM.haSaved.reloadSameAll('ha_node_list, ha_ping_timeout, ha_check_disk_failure_interval'));
+  expect(q('ha-saved-reload').textContent).toBe(CM.haSaved.reload('ha_ping_hosts, ha_tcp_ping_hosts'));
+  expect(q('ha-saved-same-all')).toBeNull();
+});
+
+it('says which other changed keys must be the same on every node, as the question before the save does', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=replica\nha_db_list=a\nha_copy_sync_mode=sync\nha_max_heartbeat_gap=6\nha_apply_max_mem_size=500\nha_copy_log_base=/b');
+  await act(async () => q('cubrid-config-save-btn').click());
+  // Not ha_mode and ha_copy_sync_mode (may differ), nor ha_db_list (its own line says it).
+  expect(q('ha-saved-same-all').textContent).toBe(CM.haSaved.sameAll('ha_max_heartbeat_gap, ha_apply_max_mem_size, ha_copy_log_base'));
 });
 
 it('says nothing of a changed key the engine does not read in cubrid_ha.conf', async () => {

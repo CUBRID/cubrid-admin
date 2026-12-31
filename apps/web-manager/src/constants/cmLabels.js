@@ -1598,6 +1598,7 @@ export const CM = {
     groupOnly: (keys) => `${keys} changed: takes effect with a restart of the whole group, not with a restart of this node`,
     node: (keys) => `${keys} changed: takes effect with a restart of this node or of the whole group`,
     notWhileRunning: (keys) => `${keys}: not to be changed while the HA group runs`,
+    sameAll: (keys) => `${keys}: must have the same value on every node`,
     replicaAsync: 'Replica nodes run async whatever ha_copy_sync_mode says',
   },
   brokerConfiguration: 'Broker Configuration',

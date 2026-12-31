@@ -1,8 +1,7 @@
 import React from 'react';
+import { haKeySameOnEveryNode } from '@api-interfaces';
 import { Icon } from '../../../components/ds/foundation/Icon';
 import { useCM } from '../../../constants/useCM';
-
-const HA_SAME_LIST_KEYS = ['ha_node_list', 'ha_replica_list'];
 
 /** The title that holds for every changed key: all by a reload, all by a restart, or neither (each line says its own). */
 function titleOf(changes, N) {
@@ -22,16 +21,19 @@ export default function HaSavedNotice({ changes, onClose }) {
   const N = CM.haSaved;
   if (!changes) return null;
   const list = (keys) => keys.join(', ');
-  // The node and replica lists must be the same on every node; the other reloaded keys need not be.
-  const sameList = changes.reload.filter((key) => HA_SAME_LIST_KEYS.includes(key));
-  const reload = changes.reload.filter((key) => !HA_SAME_LIST_KEYS.includes(key));
+  const reloadSame = changes.reload.filter(haKeySameOnEveryNode);
+  const reload = changes.reload.filter((key) => !haKeySameOnEveryNode(key));
+  // The reload and common lines already say it for their keys.
+  const same = [...changes.groupOnly, ...changes.node, ...changes.notWhileRunning]
+    .filter((key) => haKeySameOnEveryNode(key) && !changes.group.includes(key));
   const lines = [
-    sameList.length > 0 && { id: 'reload-same-all', text: N.reloadSameAll(list(sameList)) },
+    reloadSame.length > 0 && { id: 'reload-same-all', text: N.reloadSameAll(list(reloadSame)) },
     reload.length > 0 && { id: 'reload', text: N.reload(list(reload)) },
     changes.group.length > 0 && { id: 'group', text: N.group(list(changes.group)) },
     changes.groupOnly.length > 0 && { id: 'group-only', text: N.groupOnly(list(changes.groupOnly)) },
     changes.node.length > 0 && { id: 'node', text: N.node(list(changes.node)) },
     changes.notWhileRunning.length > 0 && { id: 'not-while-running', text: N.notWhileRunning(list(changes.notWhileRunning)) },
+    same.length > 0 && { id: 'same-all', text: N.sameAll(list(same)) },
     changes.syncMode && { id: 'sync-mode', text: N.replicaAsync },
   ].filter(Boolean);
   return (
