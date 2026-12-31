@@ -129,6 +129,7 @@ function keysOf(versions: EngineCatalogVersion[]): Omit<EngineKnownKeys, 'strict
   const databaseGuards: Record<string, ParamGuard> = {};
   const deprecated = new Set<string>();
   const databaseScopes: NonNullable<EngineKnownKeys['databaseScopes']> = {};
+  const ha = new Set<string>();
   for (const v of versions) {
     for (const p of v.db) {
       const key = p.key.toLowerCase();
@@ -142,12 +143,14 @@ function keysOf(versions: EngineCatalogVersion[]): Omit<EngineKnownKeys, 'strict
       else delete databaseGuards[key];
       if (p.deprecated && !p.obsoleted) deprecated.add(key);
       else deprecated.delete(key);
+      if (p.flags.includes('PRM_FOR_HA')) ha.add(key);
+      else ha.delete(key);
     }
     // buildCondition keys (CGW_*) only exist in the ODBC-gateway build,
     // which reads cubrid_gateway.conf, not cubrid_broker.conf.
     for (const k of v.broker) if (!k.buildCondition) broker.add(k.key.toLowerCase());
   }
-  return { database: [...database].sort(), broker: [...broker].sort(), databaseGuards, databaseDeprecated: [...deprecated].sort(), databaseScopes };
+  return { database: [...database].sort(), broker: [...broker].sort(), databaseGuards, databaseDeprecated: [...deprecated].sort(), databaseScopes, databaseHa: [...ha].sort() };
 }
 
 /** Backend-only: pulls in the full generated catalog. */

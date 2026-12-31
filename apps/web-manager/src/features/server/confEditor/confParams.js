@@ -11,14 +11,21 @@
  * a name is looked up lowercased and offered in the case its file uses:
  * cubrid.conf lowercase, broker keys upper case, cm.conf as listed.
  *
- * @param {'cubridconf'|'brokerconf'|'cmconf'} kind
+ * @param {'cubridconf'|'brokerconf'|'cmconf'|'haconf'|'databases'} fileKind
  * @returns {{ get: (name: string, section?: string|null) => object|undefined,
  *   forSection: (section: string|null) => object[] }}
  *   each param: { name, guard, default, scope, deprecated, place }
  *   `place`: 'service' ([service] only), 'common' ([broker] only),
  *   'instance' ([%name] only) or 'any'.
  */
-export function confParams(kind, paramSchemas) {
+export function confParams(fileKind, paramSchemas) {
+  // databases.txt has no parameters (one database per line, fields by blanks).
+  if (fileKind === 'databases') return { get: () => undefined, forSection: () => [] };
+  // cubrid_ha.conf: cubrid.conf's keys, only the HA ones (the engine skips the
+  // others there); every key in a section, as it has no [service].
+  const ha = fileKind === 'haconf';
+  const kind = ha ? 'cubridconf' : fileKind;
+  const haKeys = ha && paramSchemas?.knownKeys?.databaseHa ? new Set(paramSchemas.knownKeys.databaseHa) : null;
   const params = new Map();
   const add = (name, info) => params.set(`${info.place === 'service' ? 'service::' : ''}${name.toLowerCase()}`, { name, ...info });
   const known = paramSchemas?.knownKeys;
@@ -30,6 +37,7 @@ export function confParams(kind, paramSchemas) {
     for (const raw of keys) {
       const key = raw.toLowerCase();
       const service = key.startsWith('service::');
+      if (ha && (service || (haKeys && !haKeys.has(key)))) continue;
       const name = service ? key.slice('service::'.length) : key;
       const entry = entries.get(key);
       add(name, {
@@ -58,6 +66,7 @@ export function confParams(kind, paramSchemas) {
   }
 
   const fits = (param, section) => {
+    if (ha) return true;
     if (kind === 'cubridconf') return (section === 'service') === (param.place === 'service');
     if (kind === 'brokerconf') {
       if (section === 'broker') return param.place === 'common' || param.place === 'any';
@@ -66,13 +75,15 @@ export function confParams(kind, paramSchemas) {
     return true;
   };
   return {
-    get: (name, section = null) => params.get(`${kind === 'cubridconf' && section === 'service' ? 'service::' : ''}${name.toLowerCase()}`),
+    get: (name, section = null) => params.get(`${kind === 'cubridconf' && !ha && section === 'service' ? 'service::' : ''}${name.toLowerCase()}`),
     forSection: (section) => [...params.values()].filter((param) => fits(param, section)),
   };
 }
 
 /** Section names to offer after `[`: the fixed ones of the file, then `@`/`%` for a database or broker. */
 export function confSectionNames(kind) {
+  // cubrid_ha.conf: the sections the engine reads there ([%host|*], [%host|user]).
+  if (kind === 'haconf') return ['common', 'standalone', '%'];
   if (kind === 'cubridconf') return ['common', 'service', 'standalone', '@'];
   if (kind === 'brokerconf') return ['broker', '%'];
   return [];

@@ -32,6 +32,12 @@ import { LogContentContainer } from '@type/cms-response/view-log-cms-response';
 import { BaseCmsResponse } from '@type/cms-response/base-cms-response';
 import { BaseService, HandleCmsErrors } from '@common';
 import { DatabaseUserService } from '@database/user/database-user.service';
+import {
+  CMS_CONFNAME_CM,
+  CMS_CONFNAME_CUBRID,
+  CMS_CONFNAME_DATABASES,
+  CMS_CONFNAME_HACONF,
+} from '@database/database.constants';
 import { CmsError } from '@error/cms/cms-error';
 import { resolveHostParamSchemas } from './param-schema.util';
 import { ConfigError } from '@error/config/config-error';
@@ -41,9 +47,24 @@ import {
   EngineKnownKeys,
   ParamSchemaEntry,
   formatConfTextProblem,
-  isUnreadableConfTextProblem,
+  isRefusedOnSaveConfTextProblem,
   validateConfText,
+  cubridConfSetsHaReplicaList,
+  ValidateConfTextOptions,
 } from '@api-interfaces';
+
+/**
+ * The confnames the raw text editor reads (all-sys-param) and saves (see
+ * setSystemParamFromRawEdit): the ones CMS getallsysparam/setsysparam know by
+ * name. CMS takes any other confname as a file name under $CUBRID/conf
+ * (cm_job_task.cpp _get_confpath_by_name), which is not what they are for.
+ */
+export const RAW_EDIT_CONFNAMES: readonly string[] = [
+  CMS_CONFNAME_CUBRID,
+  CMS_CONFNAME_CM,
+  CMS_CONFNAME_HACONF,
+  CMS_CONFNAME_DATABASES,
+];
 
 /**
  * A save's non-blocking conf problems: as "Line N: ..." texts (`warnings`)
@@ -418,10 +439,15 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
    * one place that text is validated before being written; `setSystemParam`
    * itself does no validation of its own.
    *
-   * Only `cubridconf` and `cmconf` are accepted. CMS's setsysparam writes
-   * any other confname as a file name under $CUBRID/conf
-   * (cm_job_task.cpp _get_confpath_by_name), so e.g. "cubrid_broker.conf"
-   * would otherwise skip the broker.conf check entirely.
+   * Only `cubridconf`, `cmconf`, `haconf` and `databases` are accepted. CMS's
+   * setsysparam maps these four to cubrid.conf, cm.conf, cubrid_ha.conf and
+   * $CUBRID_DATABASES/databases.txt and writes any other confname as a file
+   * name under $CUBRID/conf (cm_job_task.cpp _get_confpath_by_name), so e.g.
+   * "cubrid_broker.conf" would otherwise skip the broker.conf check entirely.
+   *
+   * cubrid_ha.conf is read by the engine's own INI loader like cubrid.conf,
+   * but only its HA keys and sections (validateConfText 'haconf'). databases.txt
+   * is not a key=value file and gets no check.
    *
    * `loaded` is the file as the editor opened it; the save is turned away
    * (ConfigError.ChangedSinceLoaded) when the file is different now.
@@ -434,23 +460,56 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     confdata: string[],
     loaded: string[]
   ): Promise<SetSysParamClientResponse> {
-    if (confname !== 'cubridconf' && confname !== 'cmconf') {
-      throw ValidationError.InvalidFieldFormat('confname', 'cubridconf | cmconf', {
+    if (!RAW_EDIT_CONFNAMES.includes(confname)) {
+      throw ValidationError.InvalidFieldFormat('confname', RAW_EDIT_CONFNAMES.join(' | '), {
         confname,
         reason: 'CONFNAME_NOT_SAVABLE',
-        message: `confname "${confname}" cannot be saved through this endpoint (use cubridconf or cmconf; broker.conf has its own endpoint).`,
+        message: `confname "${confname}" cannot be saved through this endpoint (use ${RAW_EDIT_CONFNAMES.join(', ')}; broker.conf has its own endpoint).`,
       });
     }
-    const paramSchemas = (await this.getEnv(userId, hostUid)).paramSchemas;
-    const warnings = confname === 'cubridconf'
-      ? this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys)
-      : this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
+    let warnings: ConfTextProblem[] = [];
+    if (confname !== 'databases') {
+      const paramSchemas = (await this.getEnv(userId, hostUid)).paramSchemas;
+      if (confname === 'cmconf') {
+        warnings = this.assertValidConfText(paramSchemas.cm ?? [], confdata, 'cmconf', paramSchemas.knownKeys);
+      } else if (confname === 'haconf') {
+        // Refused for a line the engine cannot read: on an ha_mode host every system parameter load reads this
+        // file (server start, csql, every utility, and every `cubrid heartbeat` command), and one such line fails
+        // the whole load. Every other problem (an unknown key, a bad HA value) is saved as a warning, for the user
+        // to check.
+        const cubridConf = await this.cubridConfUnderHaConf(userId, hostUid);
+        warnings = this.assertValidConfText(paramSchemas.database, confdata, 'haconf', paramSchemas.knownKeys, cubridConf);
+      } else {
+        warnings = this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys);
+      }
+    }
     const result = await this.withHostConfigMutex(userId, hostUid, async () => {
       const current = await this.getAllSystemParam(userId, hostUid, confname);
       assertUnchangedSinceLoaded(confname, loaded, current.conflist?.[0]?.confdata);
       return this.setSystemParam(userId, hostUid, confname, confdata);
     });
     return warnings.length > 0 ? { ...result, ...confTextWarnings(warnings) } : result;
+  }
+
+  /**
+   * What the check of cubrid_ha.conf needs of the host's cubrid.conf, whose
+   * values the engine reads under cubrid_ha.conf's: the file, and whether it
+   * sets ha_replica_list (then the host may be a replica). When cubrid.conf
+   * cannot be read the host may be one, and the warnings say so. An answer
+   * without confdata is an empty file: CMS answers a failed read as a failure.
+   */
+  private async cubridConfUnderHaConf(userId: string, hostUid: string): Promise<{ replicaListElsewhere: boolean; cubridConf?: string[] }> {
+    try {
+      const cubridConf = (await this.getAllSystemParam(userId, hostUid, 'cubridconf')).conflist?.[0]?.confdata ?? [];
+      return { replicaListElsewhere: cubridConfSetsHaReplicaList(cubridConf), cubridConf };
+    } catch (err) {
+      this.logger.warn(
+        `Reading cubrid.conf to check cubrid_ha.conf on host ${hostUid} failed: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+      return { replicaListElsewhere: true };
+    }
   }
 
   /**
@@ -574,8 +633,8 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
   /**
    * Checks hand-edited conf text with the shared rules (`validateConfText`, as the property tables use) and
    * refuses it with a 400 that lists each problem ("Line N: [section] key — reason") only for what the engine
-   * cannot read at all (`isUnreadableConfTextProblem`: a line its INI parser cannot read, a broker.conf without a
-   * required key or with a port or shared memory id used twice). Every other problem (a key the catalog does not
+   * cannot read at all (`isRefusedOnSaveConfTextProblem`: a line its INI parser cannot read, a broker.conf without a
+   * required key or with a port or shared memory id used twice; for cubrid_ha.conf the unreadable line only). Every other problem (a key the catalog does not
    * know, a value the rules do not accept) may still be right for the host's engine: returned for the success
    * response as a warning, its severity kept ('error' for what the rules do not accept) so the screen can say the
    * parameters could not be verified.
@@ -584,10 +643,11 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     schema: ParamSchemaEntry[],
     lines: string[],
     kind: ConfFileKind,
-    knownKeys: EngineKnownKeys
+    knownKeys: EngineKnownKeys,
+    options?: ValidateConfTextOptions
   ): ConfTextProblem[] {
-    const problems = validateConfText(schema, lines, kind, knownKeys);
-    const blocking = problems.filter(isUnreadableConfTextProblem);
+    const problems = validateConfText(schema, lines, kind, knownKeys, options);
+    const blocking = problems.filter((problem) => isRefusedOnSaveConfTextProblem(problem, kind));
     if (blocking.length > 0) {
       throw ValidationError.InvalidFieldFormat('confdata', undefined, {
         confname: kind,

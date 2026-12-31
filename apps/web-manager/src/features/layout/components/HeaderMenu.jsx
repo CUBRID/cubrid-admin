@@ -123,6 +123,16 @@ export default function HeaderMenu({ folded = false }) {
         label={CM.editCmConfig}
         {...action(MENU_ACTIONS.editCmConfig)}
       />
+      <MenuItem
+        icon="hub"
+        label={CM.editHaConfig}
+        {...action(MENU_ACTIONS.editHaConfig)}
+      />
+      <MenuItem
+        icon="list_alt"
+        label={CM.editDatabasesTxt}
+        {...action(MENU_ACTIONS.editDatabasesTxt)}
+      />
     </>
   );
   const hostItems = (folded) => (
