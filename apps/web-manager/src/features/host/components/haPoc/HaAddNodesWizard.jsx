@@ -97,10 +97,18 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
   const W = CM.haAddSlave;
   const host = useSelector((state) => (state.host.hosts ?? []).find((h) => h.uid === hostUid));
   // ha_db_list from cubrid_ha.conf (undefined until this host's start info is read).
-  const haDbNames = useSelector((state) => state.database.haDbNamesByHost?.[hostUid]);
-  const databases = useSelector((state) => state.database.databasesByHost?.[hostUid] ?? NONE);
-  const activeDbs = useSelector((state) => state.database.activeDatabasesByHost?.[hostUid] ?? NONE);
+  const haDbNamesRead = useSelector((state) => state.database.haDbNamesByHost?.[hostUid]);
+  const databasesRead = useSelector((state) => state.database.databasesByHost?.[hostUid] ?? NONE);
+  const activeDbsRead = useSelector((state) => state.database.activeDatabasesByHost?.[hostUid] ?? NONE);
   const loggedIn = useSelector((state) => state.database.loggedInDatabases ?? NONE);
+  // The wizard goes on with the host's lists as last read: the app clears every host's lists when a host's login is
+  // revoked (an expired session that logs in again, another host disconnected), and what was typed, checked and
+  // planned here is of the lists it had.
+  const [lists, setLists] = useState({ haDbNames: haDbNamesRead, databases: databasesRead, activeDbs: activeDbsRead });
+  if (haDbNamesRead !== undefined && (lists.haDbNames !== haDbNamesRead || lists.databases !== databasesRead || lists.activeDbs !== activeDbsRead)) {
+    setLists({ haDbNames: haDbNamesRead, databases: databasesRead, activeDbs: activeDbsRead });
+  }
+  const { haDbNames, databases, activeDbs } = lists;
   const haKnown = haDbNames !== undefined;
   const isHaDb = haKnown && haDbNames.length > 0;
 

@@ -1,4 +1,19 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+
+// layoutSlice reads the OS theme at import time; jsdom has no matchMedia.
+vi.hoisted(() => {
+  window.matchMedia ??= () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+});
+vi.mock('./hostApi', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, hostApi: { ...actual.hostApi, disconnectHost: vi.fn(() => Promise.resolve({})) } };
+});
+
+import { hostActions } from '../../api/apiClient';
+import { store } from '../../app/store';
+import { disconnectHosts } from './disconnectHosts';
+import { hostApi } from './hostApi';
+import { forgetHostSession } from './hostSlice';
 import reducer, { closeHaAddNodes, haRunChanged, minimizeHaAddNodes, openHaAddNodes } from './haAddNodesSlice';
 
 const start = reducer(undefined, { type: '@@init' });
@@ -34,9 +49,35 @@ it('puts only a running window aside, and shows it again when opened or when the
   expect(reducer(s, haRunChanged(null)).minimized).toBe(false);
 });
 
-it('drops the window and the run of a host that disconnects, and only of that host', () => {
+it('drops the window and the run of a host the user disconnects, and only of that host', () => {
   let s = reducer(reducer(start, openHaAddNodes('h1')), haRunChanged({ hostUid: 'h1', uuid: 'r1' }));
   s = reducer(s, minimizeHaAddNodes());
-  expect(reducer(s, { type: 'host/revokeHostLogin', payload: 'h2' })).toBe(s);
-  expect(reducer(s, { type: 'host/revokeHostLogin', payload: 'h1' })).toMatchObject({ session: null, running: null, minimized: false, seq: 1 });
+  expect(reducer(s, forgetHostSession.pending('req', 'h2'))).toBe(s);
+  expect(reducer(s, forgetHostSession.pending('req', 'h1'))).toMatchObject({ session: null, running: null, minimized: false, seq: 1 });
+});
+
+it("keeps the window and the run when the host's expired session is revoked to log in again", () => {
+  let s = reducer(reducer(start, openHaAddNodes('h1')), haRunChanged({ hostUid: 'h1', uuid: 'r1' }));
+  s = reducer(s, minimizeHaAddNodes());
+  expect(reducer(s, hostActions.revokeHostLogin('h1'))).toBe(s);
+});
+
+// The app's own store, the action the expired-session path of apiClient dispatches, and the host menu's Disconnect.
+it('in the app, an expired session leaves the wizard as it is and a Disconnect drops only that host\'s', () => {
+  store.dispatch(openHaAddNodes('h1'));
+  store.dispatch(haRunChanged({ hostUid: 'h1', uuid: 'r1' }));
+  store.dispatch(minimizeHaAddNodes());
+  const wizard = store.getState().haAddNodes;
+  expect(wizard).toMatchObject({ session: { hostUid: 'h1' }, running: { hostUid: 'h1', uuid: 'r1' }, minimized: true });
+
+  store.dispatch(hostActions.revokeHostLogin('h1'));
+  expect(store.getState().haAddNodes).toBe(wizard);
+
+  disconnectHosts(store.dispatch, ['h2'], null);
+  expect(hostApi.disconnectHost).toHaveBeenLastCalledWith('h2');
+  expect(store.getState().haAddNodes).toBe(wizard);
+
+  disconnectHosts(store.dispatch, ['h1'], null);
+  expect(hostApi.disconnectHost).toHaveBeenLastCalledWith('h1');
+  expect(store.getState().haAddNodes).toMatchObject({ session: null, running: null, minimized: false });
 });

@@ -413,6 +413,54 @@ it('holds Next back on the existing nodes while one of their checks has an error
   expect(nextButton().disabled).toBe(false);
 });
 
+// The app clears every host's lists when a host's login is revoked: an expired session that logs in again, or
+// another host disconnected (the wizard's window stays).
+const renderCleared = (database) => mount((state = { ...databaseReducer(undefined, { type: '@@init' }), ...database }, action) => databaseReducer(action.type === 'host/revokeHostLogin' ? undefined : state, action));
+const sessionExpires = async () => {
+  await act(async () => { store.dispatch({ type: 'host/revokeHostLogin', payload: 'h1' }); });
+  expect(store.getState().database.haDbNamesByHost?.h1).toBeUndefined();
+};
+const asked = () => [mocks.startInfo, mocks.heartbeat, mocks.check, mocks.checkHost, mocks.checkOptions, mocks.start].map((m) => m.mock.calls.length);
+
+it("keeps the existing nodes as typed and checked when the host's expired session logs in again, asking nothing again", async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.check.mockImplementation(okCheck);
+  await renderCleared({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  await click(nextButton());
+  await confirmNewNode(1, 'ns1');
+  await click(nextButton());
+  await type(tid('ha-bulk-existing-os-user'), 'cubrid');
+  await type(tid('ha-bulk-existing-os-password'), 'pw');
+  await click(tid('ha-bulk-existing-fill'));
+  await click(tid('ha-bulk-existing-check'));
+  await confirmPeers();
+  expect(nextButton().disabled).toBe(false);
+  const before = asked();
+
+  await sessionExpires();
+  expect(current()).toBe('existing');
+  expect(tid('ha-peer-hareplica-osUser').value).toBe('cubrid');
+  expect(tid('ha-peer-hareplica-checks').getAttribute('data-state')).toBe('done');
+  expect(nextButton().disabled).toBe(false);
+  expect(asked()).toEqual(before);
+});
+
+it("keeps a single server's databases and picks when the host's expired session logs in again", async () => {
+  await renderCleared({ haDbNamesByHost: { h1: [] }, databasesByHost: { h1: [{ dbname: 'db1' }, { dbname: 'db2' }] }, activeDatabasesByHost: { h1: ['db1'] } });
+  await click(row('db1').querySelector('input[type=checkbox]'));
+  await click(tid('ha-convert-confirm'));
+  await click(tid('ha-target-check'));
+  expect(nextButton().disabled).toBe(false);
+  const before = asked();
+
+  await sessionExpires();
+  expect(row('db1').querySelector('input[type=checkbox]').checked).toBe(true);
+  expect(row('db2')).not.toBeNull();
+  expect(tid('ha-target-checks').getAttribute('data-state')).toBe('done');
+  expect(nextButton().disabled).toBe(false);
+  expect(asked()).toEqual(before);
+});
+
 it('adds several new nodes, each with its role, and fills the existing nodes from the HA settings, fixed', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   mocks.check.mockImplementation(okCheck);
@@ -548,10 +596,10 @@ it('with ten existing nodes, puts one account into all and checks them all, each
   expect(nextButton().disabled).toBe(false);
 });
 
-const toSummary = async (database, beat = heartbeat('master')) => {
+const toSummary = async (database, beat = heartbeat('master'), renderWith = render) => {
   mocks.heartbeat.mockResolvedValue(beat);
   mocks.check.mockImplementation(okCheck);
-  await render(database);
+  await renderWith(database);
   await click(nextButton());
   await confirmNewNode(1, 'ns1');
   await click(nextButton());
@@ -639,6 +687,34 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '' });
     await poll();
     expect(onRunChange).toHaveBeenLastCalledWith(null, { ended: expect.objectContaining({ uuid: 'r1', job_status: 'success' }) });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the plan when the host's expired session logs in again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb, heartbeat('master'), renderCleared);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({
+      uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
+      plan: {
+        local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb', 'hadb2'],
+        nodes: [], convert: null, confirm_required: [], new_node_databases: [], node_paths: [], changes: [], warnings: [],
+        steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '' }],
+      },
+    });
+    await click(button('Get the plan'));
+    await poll();
+    expect(current()).toBe('plan');
+    const before = asked();
+
+    await sessionExpires();
+    await poll();
+    expect(current()).toBe('plan');
+    expect(tid('ha-plan')).not.toBeNull();
+    expect(asked()).toEqual(before);
   } finally {
     vi.useRealTimers();
   }

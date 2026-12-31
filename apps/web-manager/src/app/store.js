@@ -45,7 +45,8 @@ const rootReducer = (state, action) => {
     if (state) {
       const { auth, host, layout, appBar, haAddNodes } = state;
       // All other resource slices (database, broker, user, monitoring, etc.) will be reset.
-      // haAddNodes stays: a run on another host goes on (its own reducer drops the disconnected host's window).
+      // haAddNodes stays: its window is kept over an expired session's login, and a run on another host goes on
+      // (its own reducer drops the window of a host the user disconnects).
       state = { auth, host, layout, appBar, haAddNodes };
     }
   }
