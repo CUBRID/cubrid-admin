@@ -68,11 +68,15 @@ afterEach(async () => {
 let buttonRow;
 let store;
 const mount = (databaseReducerOf) => act(async () => {
-  const fixed = {
-    user: { preferences: { uiLocale: 'en' } },
-    host: { hosts: [{ uid: 'h1', alias: 'hamaster', address: '127.0.0.1', port: 8001 }] },
+  const user = { preferences: { uiLocale: 'en' } };
+  // The host connected, as when the wizard opens; its login revoked and given again as the app's host state has it.
+  const hostState = { hosts: [{ uid: 'h1', alias: 'hamaster', address: '127.0.0.1', port: 8001 }], authorizedHosts: ['h1'] };
+  const host = (state = hostState, action) => {
+    if (action.type === 'host/revokeHostLogin') return { ...state, authorizedHosts: state.authorizedHosts.filter((uid) => uid !== action.payload) };
+    if (action.type === 'host/loginToHost/fulfilled') return { ...state, authorizedHosts: [action.payload.hostUid] };
+    return state;
   };
-  store = configureStore({ reducer: { ...Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])), database: databaseReducerOf } });
+  store = configureStore({ reducer: { user: () => user, host, database: databaseReducerOf } });
   root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" onRunChange={onRunChange} onStartingRun={onStartingRun} resumeUuid={resumeUuid} savedJob={savedJob} buttonRow={buttonRow} /></Provider>);
 });
 // The host's lists as another screen has read them.
@@ -80,7 +84,8 @@ const render = (database) => mount(() => database);
 // A host whose start info no screen has read (the wizard opened from the host's menu before the host was selected):
 // the store's own database state, which only a start-info read fills.
 const renderUnread = () => mount(databaseReducer);
-const startInfo = (haDbNames, seq = 1) => ({ ok: true, seq, value: { dblist: { dbs: [{ dbname: 'hadb' }] }, activelist: { active: [{ dbname: 'hadb' }] }, haDbNames } });
+const startInfoOf = (dbs, active, haDbNames, seq = 1) => ({ ok: true, seq, value: { dblist: { dbs: dbs.map((dbname) => ({ dbname })) }, activelist: { active: active.map((dbname) => ({ dbname })) }, haDbNames } });
+const startInfo = (haDbNames, seq = 1) => startInfoOf(['hadb'], ['hadb'], haDbNames, seq);
 
 const text = () => container.textContent;
 const nextButton = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Next');
@@ -289,6 +294,19 @@ it('shows why the host start info did not come, and asks again only when told to
   expect(tid('ha-target-reread')).toBeNull();
 });
 
+it('shows why the first start info did not come also when the host\'s login was revoked meanwhile', async () => {
+  let fail;
+  mocks.startInfo.mockReturnValue(new Promise((resolve) => { fail = resolve; }));
+  await renderUnread();
+  expect(mocks.startInfo).toHaveBeenCalledTimes(1);
+  await sessionExpires();
+  await act(async () => fail({ ok: false, seq: 1, error: new Error('no answer') }));
+  expect(tid('ha-reading')).toBeNull();
+  expect(tid('ha-target-error')).not.toBeNull();
+  expect(tid('ha-target-reread')).not.toBeNull();
+  expect(mocks.startInfo).toHaveBeenCalledTimes(1);
+});
+
 it('does not stay reading when the start info answered after the host was closed', async () => {
   let answer;
   mocks.startInfo.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
@@ -420,6 +438,14 @@ const sessionExpires = async () => {
   await act(async () => { store.dispatch({ type: 'host/revokeHostLogin', payload: 'h1' }); });
   expect(store.getState().database.haDbNamesByHost?.h1).toBeUndefined();
 };
+const loggedInAgain = () => act(async () => { store.dispatch({ type: 'host/loginToHost/fulfilled', payload: { hostUid: 'h1' } }); });
+// The same lists read again once the host is logged in again: one more start info, nothing else.
+const readAgain = async (before, answer) => {
+  mocks.startInfo.mockResolvedValue(answer);
+  await loggedInAgain();
+  expect(store.getState().database.haDbNamesByHost.h1).toEqual(answer.value.haDbNames);
+  expect(asked()).toEqual([before[0] + 1, ...before.slice(1)]);
+};
 const asked = () => [mocks.startInfo, mocks.heartbeat, mocks.check, mocks.checkHost, mocks.checkOptions, mocks.start].map((m) => m.mock.calls.length);
 
 it("keeps the existing nodes as typed and checked when the host's expired session logs in again, asking nothing again", async () => {
@@ -437,12 +463,56 @@ it("keeps the existing nodes as typed and checked when the host's expired sessio
   expect(nextButton().disabled).toBe(false);
   const before = asked();
 
+  const kept = () => {
+    expect(current()).toBe('existing');
+    expect(tid('ha-peer-hareplica-osUser').value).toBe('cubrid');
+    expect(tid('ha-peer-hareplica-checks').getAttribute('data-state')).toBe('done');
+    expect(nextButton().disabled).toBe(false);
+  };
   await sessionExpires();
-  expect(current()).toBe('existing');
-  expect(tid('ha-peer-hareplica-osUser').value).toBe('cubrid');
-  expect(tid('ha-peer-hareplica-checks').getAttribute('data-state')).toBe('done');
-  expect(nextButton().disabled).toBe(false);
+  kept();
   expect(asked()).toEqual(before);
+  await readAgain(before, startInfo(['hadb']));
+  kept();
+});
+
+it('reads the start info once when the host is logged in again, and once more only at the next login', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  await renderCleared({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  expect(row('hadb').textContent).toBe('hadbrunningactive');
+  expect(mocks.startInfo).not.toHaveBeenCalled();
+
+  // Nothing is asked of a host whose login is revoked, however often; the read fails once it is logged in again:
+  // not asked a second time, nothing said, the lists as kept.
+  mocks.startInfo.mockResolvedValue({ ok: false, seq: 1, error: new Error('no answer') });
+  await sessionExpires();
+  await sessionExpires();
+  expect(mocks.startInfo).not.toHaveBeenCalled();
+  await loggedInAgain();
+  await loggedInAgain();
+  expect(mocks.startInfo).toHaveBeenCalledTimes(1);
+  expect(mocks.startInfo).toHaveBeenLastCalledWith('h1', { fresh: false });
+  expect(tid('ha-target-error')).toBeNull();
+  expect(row('hadb').textContent).toBe('hadbrunningactive');
+
+  // The next login reads it: the database stopped meanwhile is shown so, the HA nodes are not read again.
+  mocks.startInfo.mockResolvedValue({ ok: true, seq: 2, value: { dblist: { dbs: [{ dbname: 'hadb' }] }, activelist: { active: [] }, haDbNames: ['hadb'] } });
+  await sessionExpires();
+  await loggedInAgain();
+  expect(mocks.startInfo).toHaveBeenCalledTimes(2);
+  expect(store.getState().database.haDbNamesByHost.h1).toEqual(['hadb']);
+  expect(row('hadb').textContent).toBe('hadbstoppedactive');
+  expect(mocks.heartbeat).toHaveBeenCalledTimes(1);
+});
+
+it("reads the start info at once when another host's revoked login cleared the lists", async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.startInfo.mockResolvedValue(startInfo(['hadb']));
+  await renderCleared({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  await act(async () => { store.dispatch({ type: 'host/revokeHostLogin', payload: 'h2' }); });
+  expect(mocks.startInfo).toHaveBeenCalledTimes(1);
+  expect(store.getState().database.haDbNamesByHost.h1).toEqual(['hadb']);
+  expect(mocks.heartbeat).toHaveBeenCalledTimes(1);
 });
 
 it("keeps a single server's databases and picks when the host's expired session logs in again", async () => {
@@ -453,12 +523,17 @@ it("keeps a single server's databases and picks when the host's expired session 
   expect(nextButton().disabled).toBe(false);
   const before = asked();
 
+  const kept = () => {
+    expect(row('db1').querySelector('input[type=checkbox]').checked).toBe(true);
+    expect(row('db2')).not.toBeNull();
+    expect(tid('ha-target-checks').getAttribute('data-state')).toBe('done');
+    expect(nextButton().disabled).toBe(false);
+  };
   await sessionExpires();
-  expect(row('db1').querySelector('input[type=checkbox]').checked).toBe(true);
-  expect(row('db2')).not.toBeNull();
-  expect(tid('ha-target-checks').getAttribute('data-state')).toBe('done');
-  expect(nextButton().disabled).toBe(false);
+  kept();
   expect(asked()).toEqual(before);
+  await readAgain(before, startInfoOf(['db1', 'db2'], ['db1'], []));
+  kept();
 });
 
 it('adds several new nodes, each with its role, and fills the existing nodes from the HA settings, fixed', async () => {
@@ -715,6 +790,10 @@ it("keeps the plan when the host's expired session logs in again", async () => {
     expect(current()).toBe('plan');
     expect(tid('ha-plan')).not.toBeNull();
     expect(asked()).toEqual(before);
+    await readAgain(before, startInfoOf(['hadb', 'hadb2'], ['hadb', 'hadb2'], ['hadb', 'hadb2']));
+    await poll();
+    expect(current()).toBe('plan');
+    expect(tid('ha-plan')).not.toBeNull();
   } finally {
     vi.useRealTimers();
   }

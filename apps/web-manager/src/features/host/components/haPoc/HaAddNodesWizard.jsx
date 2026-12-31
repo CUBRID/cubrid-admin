@@ -101,11 +101,13 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
   const databasesRead = useSelector((state) => state.database.databasesByHost?.[hostUid] ?? NONE);
   const activeDbsRead = useSelector((state) => state.database.activeDatabasesByHost?.[hostUid] ?? NONE);
   const loggedIn = useSelector((state) => state.database.loggedInDatabases ?? NONE);
+  const listsRead = haDbNamesRead !== undefined;
+  const connected = useSelector((state) => (state.host.authorizedHosts ?? NONE).includes(hostUid));
   // The wizard goes on with the host's lists as last read: the app clears every host's lists when a host's login is
   // revoked (an expired session that logs in again, another host disconnected), and what was typed, checked and
   // planned here is of the lists it had.
   const [lists, setLists] = useState({ haDbNames: haDbNamesRead, databases: databasesRead, activeDbs: activeDbsRead });
-  if (haDbNamesRead !== undefined && (lists.haDbNames !== haDbNamesRead || lists.databases !== databasesRead || lists.activeDbs !== activeDbsRead)) {
+  if (listsRead && (lists.haDbNames !== haDbNamesRead || lists.databases !== databasesRead || lists.activeDbs !== activeDbsRead)) {
     setLists({ haDbNames: haDbNamesRead, databases: databasesRead, activeDbs: activeDbsRead });
   }
   const { haDbNames, databases, activeDbs } = lists;
@@ -116,16 +118,19 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
   // of CMS for it, and its undo is not offered: what CMS has now may differ).
   const saved = Boolean(savedJob);
   const [step, setStep] = useState(saved ? STEP_PROGRESS : STEP_TARGET);
-  // This host's start info, asked for here when no screen has read it yet (the wizard opened from the host's menu
-  // before the host was selected): once, and again only when the user asks (`targetAsks`, which the read of the HA
-  // nodes follows too). `startInfoEnd`: a read that ended without giving the list ({ reason }: '' when it answered
-  // and the list still was not taken, the host closed since).
+  // This host's start info, asked for here while the store has none: no screen has read it yet (the wizard opened
+  // from the host's menu before the host was selected), or the app cleared it (the wizard goes on with the lists
+  // it kept until the new ones come, and asks once the host is connected: a login revoked for an expired session is
+  // asked nothing before it logged in again). Once each time, and again only when the user asks (`targetAsks`,
+  // which the read of the HA nodes follows too). `startInfoEnd`: a read that ended without giving the list
+  // ({ reason }: '' when it answered and the list still was not taken, the host closed since).
   const dispatch = useDispatch();
   const store = useStore();
   const [startInfoEnd, setStartInfoEnd] = useState(null);
   const [targetAsks, setTargetAsks] = useState(0);
+  const awaitsLogin = haKnown && !connected;
   useEffect(() => {
-    if (haKnown || saved) return undefined;
+    if (listsRead || saved || awaitsLogin) return undefined;
     let cancelled = false;
     dispatch(fetchDatabaseStartInfo({ hostUid, isBackground: true })).unwrap()
       .then(() => '', (err) => (typeof err === 'string' ? err : errorText(err)))
@@ -133,7 +138,7 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
         if (!cancelled && store.getState().database.haDbNamesByHost?.[hostUid] === undefined) setStartInfoEnd({ reason });
       });
     return () => { cancelled = true; };
-  }, [dispatch, store, hostUid, haKnown, saved, targetAsks]);
+  }, [dispatch, store, hostUid, listsRead, awaitsLogin, saved, targetAsks]);
   // This node's name and role, the group's other nodes with theirs, and each HA database's state (heartbeat list).
   const [ha, setHa] = useState({ done: false, self: '', role: null, nodes: [], modes: {}, error: null });
   // Single server: the databases to put in HA, and the restarts agreed for exactly that pick.

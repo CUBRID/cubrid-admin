@@ -8,6 +8,14 @@ import { createSlice } from '@reduxjs/toolkit';
 // minimized: the window put aside during the run (a bar at the bottom brings it back).
 const initialState = { session: null, running: null, minimized: false, seq: 0 };
 
+// The window and the watching of the run of a host that is no longer there for it; another host's stay.
+const dropHost = (state, hostUid) => {
+  if (state.session?.hostUid !== hostUid && state.running?.hostUid !== hostUid) return;
+  state.session = null;
+  state.running = null;
+  state.minimized = false;
+};
+
 const haAddNodesSlice = createSlice({
   name: 'haAddNodes',
   initialState,
@@ -51,13 +59,9 @@ const haAddNodesSlice = createSlice({
     // Its host disconnected by the user: the window and the watching of its run go (nothing is asked of that host
     // any more). A run kept in this browser is offered again by its bar once the host is connected again
     // (useHaRunHint). Not on host/revokeHostLogin: an expired host session revokes too, and logs in again by itself.
-    builder.addCase('host/forgetHostSession/pending', (state, action) => {
-      const hostUid = action.meta.arg;
-      if (state.session?.hostUid !== hostUid && state.running?.hostUid !== hostUid) return;
-      state.session = null;
-      state.running = null;
-      state.minimized = false;
-    });
+    builder.addCase('host/forgetHostSession/pending', (state, action) => dropHost(state, action.meta.arg));
+    // Its host deleted: the same.
+    builder.addCase('host/deleteHost/fulfilled', (state, action) => dropHost(state, action.payload.hostUid));
   },
 });
 
