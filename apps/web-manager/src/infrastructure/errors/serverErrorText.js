@@ -58,9 +58,23 @@ const SERVER_FIXED_TEXT = {
   'config/unknown': 'A configuration operation failed.',
 };
 
+// CMS's own text by its cause (cmsNoteCauses), in any locale: '' when none matches.
+function cmsNoteCause(note, CM) {
+  for (const [pattern, say] of CM.cmsNoteCauses ?? []) {
+    const match = pattern.exec(note);
+    if (match) return say(match);
+  }
+  return '';
+}
+
 export function serverErrorText(apiData, CM) {
   const data = apiData?.data && typeof apiData.data === 'object' ? apiData.data : apiData;
   const original = cleanNote(originalOf(apiData, data));
+  // The HA job task's text with a known cause: that cause, the text after it. Its task only: another task gives the
+  // same words for something else (a job's state asked with "invalid uuid").
+  const noted = data?.cmsTask === 'ha_task' && data?.cmsNote ? cleanNote(data.cmsNote) : '';
+  const cause = noted ? cmsNoteCause(noted, CM) : '';
+  if (cause) return `${cause} (${noted})`;
   const table = CM.serverErrors;
   if (!table) return original || CM.requestFailedMsg;
 

@@ -11,13 +11,15 @@ import { Typography } from './Typography';
  * @param {string} icon - Material Icon name (default based on variant)
  * @param {string} variant - Theme variant: 'info', 'warning', 'danger', 'success'
  * @param {string} className - Optional container overrides
+ * @param {boolean} fill - The content takes the whole width (for a table inside); off, it is as wide as its text
  */
 export const InfoBanner = ({ 
   title, 
   children, 
   icon,
   variant = "info",
-  className = "" 
+  className = "",
+  fill = false
 }) => {
 
   const variants = {
@@ -59,7 +61,7 @@ export const InfoBanner = ({
       <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border shadow-sm ${theme.iconBoxBg}`}>
         <Icon name={activeIcon} size="md" weight={300} className={theme.iconColor} />
       </div>
-      <div className="space-y-1">
+      <div className={fill ? 'min-w-0 flex-1 space-y-1' : 'space-y-1'}>
         <Typography variant="p" className="text-15 font-black text-slate-700 dark:text-slate-200 tracking-tight capitalize">
           {title}
         </Typography>

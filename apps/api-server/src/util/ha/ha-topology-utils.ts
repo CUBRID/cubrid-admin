@@ -65,6 +65,22 @@ export function parseHaDbListDbNamesFromHaConf(
   return out;
 }
 
+/**
+ * `[common]` `ha_port_id` of cubrid_ha.conf (CMS confname `haconf`): the UDP port of the group's heartbeat, as a
+ * port number (1-65535); undefined when it is not set or not a port number (the engine's default then applies).
+ */
+export function parseHaPortIdFromHaConf(
+  response: Pick<GetAllSysParamCmsResponse, 'conflist'>
+): string | undefined {
+  const grouped = parseConfigParamsBySection(response as GetAllSysParamCmsResponse);
+  const commonSectionKey = Object.keys(grouped).find((k) => k.trim().toLowerCase() === 'common');
+  const raw = commonSectionKey ? grouped[commonSectionKey]?.['ha_port_id'] : undefined;
+  const value = (raw ?? '').replace(/[;#].*$/, '').trim().replace(/^['"]+|['"]+$/g, '');
+  if (!/^[0-9]{1,5}$/.test(value)) return undefined;
+  const port = Number(value);
+  return port >= 1 && port <= 65535 ? String(port) : undefined;
+}
+
 // Mirrors CUBRID's own ha_mode_words keyword table (system_parameter.c) —
 // only these are HA_MODE_OFF. Everything else, including "replica"/"repl"/
 // "r"/"2" (HA_MODE_REPLICA, a distinct enabled mode from "on"'s

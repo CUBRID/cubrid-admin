@@ -259,9 +259,9 @@ function MenuLabel({ label, titled }) {
 }
 
 /**
- * Enhanced menu item for the professional ecosystem.
+ * Enhanced menu item for the professional ecosystem. `testId`: the item's data-testid.
  */
-export function MenuItem({ icon, iconColor = '', label, onClick, href, disabled = false, title }) {
+export function MenuItem({ icon, iconColor = '', label, onClick, href, disabled = false, title, testId }) {
   const { closeMenu } = useContext(MenuContext);
   const baseClasses = `flex items-center gap-2.5 px-3 py-2 text-14 font-medium tracking-wide transition-all w-full text-left rounded-lg font-sans relative group overflow-hidden`;
   
@@ -295,7 +295,7 @@ export function MenuItem({ icon, iconColor = '', label, onClick, href, disabled 
 
   if (href && !disabled) {
     return (
-      <a role="menuitem" className={`${baseClasses} ${stateClasses}`} href={href} onClick={handleClick} title={title}>
+      <a role="menuitem" className={`${baseClasses} ${stateClasses}`} href={href} onClick={handleClick} title={title} data-testid={testId}>
         {content}
       </a>
     );
@@ -306,7 +306,7 @@ export function MenuItem({ icon, iconColor = '', label, onClick, href, disabled 
     // tooltip (usually the reason it is disabled) hangs off a wrapper instead.
     return (
       <div title={title} className="cursor-not-allowed">
-        <button type="button" role="menuitem" className={`${baseClasses} ${stateClasses} pointer-events-none`} onClick={handleClick} disabled>
+        <button type="button" role="menuitem" className={`${baseClasses} ${stateClasses} pointer-events-none`} onClick={handleClick} disabled data-testid={testId}>
           {content}
         </button>
       </div>
@@ -314,7 +314,7 @@ export function MenuItem({ icon, iconColor = '', label, onClick, href, disabled 
   }
 
   return (
-    <button type="button" role="menuitem" className={`${baseClasses} ${stateClasses}`} onClick={handleClick} disabled={disabled} title={title}>
+    <button type="button" role="menuitem" className={`${baseClasses} ${stateClasses}`} onClick={handleClick} disabled={disabled} title={title} data-testid={testId}>
       {content}
     </button>
   );

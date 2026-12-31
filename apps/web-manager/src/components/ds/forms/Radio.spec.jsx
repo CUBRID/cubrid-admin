@@ -71,4 +71,16 @@ describe('Radio', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith('1');
   });
+
+  it('takes a test id on the label, which selects when pressed, and has none without it', async () => {
+    const onChange = vi.fn();
+    await act(async () => root.render(<RadioGroup name="role" options={[{ value: 'slave', label: 'Slave', testId: 'role-slave' }, { value: 'replica', label: 'Replica' }]} value="replica" onChange={onChange} />));
+    const slave = container.querySelector('[data-testid="role-slave"]');
+    expect(slave.tagName).toBe('LABEL');
+    await act(async () => slave.click());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('slave');
+    expect(container.querySelectorAll('[data-testid]')).toHaveLength(1);
+    await act(async () => root.render(<Radio name="one" value="a" label="A" data-testid="one-a" />));
+    expect(container.querySelector('label[data-testid="one-a"] input').value).toBe('a');
+  });
 });

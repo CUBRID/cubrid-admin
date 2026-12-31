@@ -44,6 +44,9 @@ export const Modal = ({
       this, pressing Enter while a required field is empty silently no-ops
       instead of doing nothing the way the visibly-disabled button does. */
   submitDisabled = false,
+  /** Kept mounted but out of sight (its content goes on running): no backdrop,
+      no focus trap or keys, and it does not count as open (polling behind it goes on). */
+  hidden = false,
 }) => {
   const CM = useCM();
   const modalRef = useRef(null);
@@ -55,21 +58,22 @@ export const Modal = ({
   // users land back where they were instead of on <body>.
   const previouslyFocusedRef = useRef(null);
   const isTopModal = useCallback(() => layerRef.current === getTopModalLayer(), []);
+  const shown = isOpen && !hidden;
 
   // Pauses background polling while this modal covers the app.
-  useEffect(() => (isOpen ? markModalOpen() : undefined), [isOpen]);
+  useEffect(() => (shown ? markModalOpen() : undefined), [shown]);
 
   useEffect(() => {
     if (!showCloseButton) return undefined;
     const handleEscape = (e) => {
-      if (e.key === 'Escape' && isOpen && !e.defaultPrevented && isTopModal()) onClose();
+      if (e.key === 'Escape' && shown && !e.defaultPrevented && isTopModal()) onClose();
     };
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, isTopModal, onClose, showCloseButton]);
+  }, [shown, isTopModal, onClose, showCloseButton]);
 
   useEffect(() => {
-    if (!onSubmit || !isOpen) return undefined;
+    if (!onSubmit || !shown) return undefined;
     const handleEnter = (e) => {
       // Already handled where it was pressed (e.g. find next in an editor's find field), as Escape above.
       if (e.defaultPrevented || !isTopModal()) return;
@@ -86,13 +90,13 @@ export const Modal = ({
     };
     document.addEventListener('keydown', handleEnter);
     return () => document.removeEventListener('keydown', handleEnter);
-  }, [isOpen, isTopModal, onSubmit, submitDisabled]);
+  }, [shown, isTopModal, onSubmit, submitDisabled]);
 
   // Focus trap: Tab/Shift+Tab cycle only through the modal's own focusable
   // elements instead of escaping to whatever's behind it. Also moves initial
   // focus into the modal on open and restores it to the trigger on close.
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!shown) return undefined;
     const modalNode = modalRef.current;
 
     const FOCUSABLE_SELECTOR =
@@ -148,17 +152,17 @@ export const Modal = ({
         previouslyFocusedRef.current?.focus?.();
       }
     };
-  }, [isOpen, isTopModal]);
+  }, [shown, isTopModal]);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!shown) return undefined;
     openModalCount += 1;
     document.body.style.overflow = 'hidden';
     return () => {
       openModalCount = Math.max(0, openModalCount - 1);
       if (openModalCount === 0) document.body.style.overflow = '';
     };
-  }, [isOpen]);
+  }, [shown]);
 
   if (!isOpen) return null;
 
@@ -172,8 +176,9 @@ export const Modal = ({
   return (
     <div
       ref={layerRef}
-      data-modal-layer="true"
-      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-4`}
+      data-modal-layer={hidden ? undefined : 'true'}
+      className={hidden ? 'hidden' : `fixed inset-0 ${zIndexClass} flex items-center justify-center p-4`}
+      aria-hidden={hidden || undefined}
     >
       {/* Backdrop */}
       <div
