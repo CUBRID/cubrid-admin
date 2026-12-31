@@ -112,16 +112,27 @@ export class LogService extends BaseService {
     const list = classifyEngineLogFiles(cubridDir, logFiles, ddlAuditFiles);
     // A database's own logs only while the user is logged in to it, as for
     // every other database read (ensureDbLogin; a saved profile is not used).
+    // The user's hosts are read once for all the databases, not once for each
+    // as ensureDbLogin does: a login live under the host's CMS session counts,
+    // and one being restored after a host login is waited for (ensureDbLogin
+    // itself, for that database only).
     const dbs = [...new Set(ENGINE_LOG_GROUPS.flatMap((group) => list[group].map((file) => file.db)).filter((db): db is string => !!db))];
     const loggedIn = new Set<string>();
-    await Promise.all(dbs.map(async (db) => {
-      try {
-        await this.databaseUserService.ensureDbLogin(userId, hostUid, db);
-        loggedIn.add(db);
-      } catch {
-        // not logged in: its files are left out
-      }
-    }));
+    if (dbs.length > 0) {
+      const { token } = await this.hostService.findHostInternal(userId, hostUid);
+      await Promise.all(dbs.map(async (db) => {
+        if (!this.databaseUserService.isDbLoginRestoring(userId, hostUid, db)) {
+          if (this.databaseUserService.isDbLoginActive(userId, hostUid, db, token)) loggedIn.add(db);
+          return;
+        }
+        try {
+          await this.databaseUserService.ensureDbLogin(userId, hostUid, db);
+          loggedIn.add(db);
+        } catch {
+          // not logged in: its files are left out
+        }
+      }));
+    }
     for (const group of ENGINE_LOG_GROUPS) list[group] = list[group].filter((file) => !file.db || loggedIn.has(file.db));
     return list;
   }

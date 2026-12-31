@@ -3,6 +3,7 @@ import { LogService } from './log.service';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { HostService } from '@host';
 import { DatabaseUserService } from '@database/user/database-user.service';
+import { UserRepositoryService } from '@repository';
 import { ValidationError } from '@error/validation/validation-error';
 import { engineLogDbOf } from '@api-interfaces';
 import { clearAllHostConfCache, clearHostConfCache } from '@util';
@@ -12,6 +13,8 @@ describe('LogService', () => {
   const postAuthenticated = jest.fn();
   const findHostInternal = jest.fn();
   const ensureDbLogin = jest.fn();
+  const isDbLoginActive = jest.fn();
+  const isDbLoginRestoring = jest.fn();
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -22,7 +25,7 @@ describe('LogService', () => {
         LogService,
         { provide: CmsHttpsClientService, useValue: { postAuthenticated } },
         { provide: HostService, useValue: { findHostInternal } },
-        { provide: DatabaseUserService, useValue: { ensureDbLogin } },
+        { provide: DatabaseUserService, useValue: { ensureDbLogin, isDbLoginActive, isDbLoginRestoring } },
       ],
     }).compile();
 
@@ -164,6 +167,7 @@ describe('LogService', () => {
 
     it('groups the files of $CUBRID/log by the names the engine gives them, with full paths', async () => {
       postAuthenticated.mockImplementation(answer(null));
+      isDbLoginActive.mockReturnValue(true);
       const list = await service.getEngineLogList('user', 'host');
       expect(names(list.copylogdb)).toEqual(['hadb@hanew_copylogdb.err']);
       expect(names(list.applylogdb)).toEqual(['hadb@localhost_applylogdb_hadb_haslave.err']);
@@ -176,6 +180,7 @@ describe('LogService', () => {
 
     it('lists $CUBRID/log/ddl_audit when it exists', async () => {
       postAuthenticated.mockImplementation(answer(['csql_hadb_ddl.log', 'ha_broker_1_ddl.log']));
+      isDbLoginActive.mockReturnValue(true);
       const list = await service.getEngineLogList('user', 'host');
       expect(list.ddlAudit).toEqual([
         { name: 'csql_hadb_ddl.log', path: '/home/cubrid/CUBRID/log/ddl_audit/csql_hadb_ddl.log', db: 'hadb' },
@@ -201,7 +206,7 @@ describe('LogService', () => {
 
     it('lists a database\'s own logs only while the user is logged in to it; host-wide files always', async () => {
       postAuthenticated.mockImplementation(answer(['csql_hadb_ddl.log', 'loaddb_demodb_ddl.log', 'broker1_1_ddl.log']));
-      ensureDbLogin.mockImplementation(async (_u, _h, db) => { if (db !== 'demodb') throw new Error(`not logged in to ${db}`); });
+      isDbLoginActive.mockImplementation((_u, _h, db, token) => db === 'demodb' && token === 'cms-token');
       const list = await service.getEngineLogList('user', 'host');
       expect(names(list.copylogdb)).toEqual([]);
       expect(names(list.applylogdb)).toEqual([]);
@@ -211,7 +216,43 @@ describe('LogService', () => {
         { name: 'broker1_1_ddl.log', path: '/home/cubrid/CUBRID/log/ddl_audit/broker1_1_ddl.log' },
         { name: 'loaddb_demodb_ddl.log', path: '/home/cubrid/CUBRID/log/ddl_audit/loaddb_demodb_ddl.log', db: 'demodb' },
       ]);
-      expect(ensureDbLogin.mock.calls.map(([, , db]) => db).sort()).toEqual(['demodb', 'hadb']);
+      expect(isDbLoginActive.mock.calls.map(([, , db]) => db).sort()).toEqual(['demodb', 'hadb']);
+      expect(ensureDbLogin).not.toHaveBeenCalled();
+    });
+
+    it('waits for a database login being restored after a host login, as every other database read does', async () => {
+      postAuthenticated.mockImplementation(answer(['csql_hadb_ddl.log', 'loaddb_demodb_ddl.log']));
+      isDbLoginRestoring.mockImplementation((_u, _h, db) => db === 'hadb');
+      expect(names((await service.getEngineLogList('user', 'host')).ddlAudit)).toEqual(['csql_hadb_ddl.log']);
+      // The restore failed: not logged in.
+      ensureDbLogin.mockRejectedValue(new Error('not logged in to hadb'));
+      expect(names((await service.getEngineLogList('user', 'host')).ddlAudit)).toEqual([]);
+      expect(ensureDbLogin.mock.calls.map(([, , db]) => db)).toEqual(['hadb', 'hadb']);
+    });
+
+    it('reads the user\'s hosts no more often for many databases\' logs than for one', async () => {
+      // The real login check, over the mocked host read it goes through.
+      const module = await Test.createTestingModule({
+        providers: [
+          LogService,
+          DatabaseUserService,
+          { provide: CmsHttpsClientService, useValue: { postAuthenticated } },
+          { provide: HostService, useValue: { findHostInternal } },
+          { provide: UserRepositoryService, useValue: {} },
+        ],
+      }).compile();
+      jest.spyOn(module.get(DatabaseUserService), 'isDbLoginActive').mockImplementation((_u, _h, db, token) => db === 'db1' && token === 'cms-token');
+      const hostReads = async (dbs: string[]) => {
+        clearAllHostConfCache();
+        findHostInternal.mockClear();
+        postAuthenticated.mockImplementation((_url: string, req: { task: string; path?: string }) => {
+          if (req.task === 'getenv') return Promise.resolve({ status: 'success', note: 'none', task: 'getenv', CUBRID: '/home/cubrid/CUBRID' });
+          return Promise.resolve({ status: 'success', note: 'none', task: 'list_dir', file: req.path === 'log' ? [{ group: dbs.map((db) => `${db}_backupdb.err`) }] : [] });
+        });
+        expect(names((await module.get(LogService).getEngineLogList('user', 'host')).client)).toEqual(['db1_backupdb.err']);
+        return findHostInternal.mock.calls.length;
+      };
+      expect(await hostReads(['db1', 'db2', 'db3', 'db4', 'db5', 'db6'])).toBe(await hostReads(['db1']));
     });
 
     it('fails the list when the DDL audit folder cannot be read for another reason than not being there', async () => {
@@ -319,7 +360,8 @@ describe('LogService', () => {
       });
       expect((await service.getEngineLogList('user', 'host')).client).toEqual([{ name: 'gen_tz.err', path: '/home/cubrid/CUBRID/log/gen_tz.err' }]);
       await expect(service.viewLog('user', 'host', '/home/cubrid/CUBRID/log/gen_tz.err', '1', '100')).resolves.toBeDefined();
-      expect(ensureDbLogin.mock.calls.map(([, , db]) => db)).toEqual(['hadb']);
+      expect(isDbLoginActive.mock.calls.map(([, , db]) => db)).toEqual(['hadb']);
+      expect(ensureDbLogin).not.toHaveBeenCalled();
     });
 
     it('takes the database from a name in any case, as a Windows file system opens it, and keeps the case of the database', () => {
