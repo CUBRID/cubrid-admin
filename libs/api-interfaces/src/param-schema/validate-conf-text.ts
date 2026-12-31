@@ -47,7 +47,7 @@ const COMMON_SECTION: Record<Exclude<ConfFileKind, 'cmconf'>, string> = { cubrid
  * whole name "%<host>|*" and "%<host>|<user>" (prm_section_cmp compares the
  * length too), so those never match.
  */
-const haConfSectionRead = (name: string | null) =>
+export const haConfSectionRead = (name: string | null) =>
   name === null || name === 'common' || name === 'standalone' || /^%[^|]+\|.+$/.test(name);
 
 // Broker guards for a caller with no host version (no `knownKeys`): the
@@ -64,6 +64,12 @@ export interface ValidateConfTextOptions {
    * ha_copy_sync_mode, so its checks only warn.
    */
   replicaListElsewhere?: boolean;
+  /**
+   * cubrid_ha.conf: the host's cubrid.conf, when it could be read. The engine
+   * loads it first and cubrid_ha.conf over it, so an ha_node_list or
+   * ha_copy_sync_mode only cubrid.conf sets is checked with this file's.
+   */
+  cubridConf?: string | string[];
 }
 
 /**
@@ -229,7 +235,7 @@ export function validateConfText(
       && s.entries.some((e) => e.key.toLowerCase() === 'ha_replica_list' && haGroupHosts(e.value).length > 0));
     // One problem per line and code, an error over a warning.
     const byLine = new Map<string, ConfTextProblem>();
-    for (const problem of haNodeListProblems(sections, commonSection, mayBeReplica)) {
+    for (const problem of haNodeListProblems(sections, commonSection, mayBeReplica, options.cubridConf)) {
       const id = `${problem.lineNo}:${problem.code}`;
       const earlier = byLine.get(id);
       if (!earlier || (earlier.severity === 'warning' && problem.severity !== 'warning')) byLine.set(id, problem);
@@ -243,7 +249,8 @@ export function validateConfText(
 const COPY_SYNC_MODES = ['async', 'semisync', 'sync'];
 
 type ConfSections = ReturnType<typeof parseConfText>['sections'];
-type ConfEntry = ConfSections[number]['entries'][number] & { section: string };
+/** `inherited`: the entry is cubrid.conf's, not the checked cubrid_ha.conf's. */
+type ConfEntry = ConfSections[number]['entries'][number] & { section: string; inherited?: true };
 
 /** The hosts of a "group@host[:host...]" value, as util_split_ha_node splits it: none without a group. */
 function haGroupHosts(value: string): string[] {
@@ -287,16 +294,24 @@ export function cubridConfSetsHaReplicaList(input: string | string[]): boolean {
 // when a host named in ha_node_list (as any host reads it) has no section of
 // its own, or when the hosts cannot be told (no group@host list): every host
 // with a section is checked on its own values, common ones included.
-function haNodeListProblems(sections: ConfSections, commonSection: string, mayBeReplica: boolean): ConfTextProblem[] {
+//
+// Under all of these are cubrid.conf's own values (cubridConf), loaded before
+// this file in the same stages, without host sections ([common],
+// [standalone], the lines before any section).
+function haNodeListProblems(sections: ConfSections, commonSection: string, mayBeReplica: boolean, cubridConf?: string | string[]): ConfTextProblem[] {
   const lastOf = (section: ConfSections[number]) => {
     const values = new Map<string, ConfEntry>();
     for (const entry of section.entries) values.set(entry.key.toLowerCase(), { ...entry, section: section.name ?? commonSection });
     return values;
   };
   const over = (...layers: Map<string, ConfEntry>[]) => layers.reduce((all, layer) => new Map([...all, ...layer]), new Map<string, ConfEntry>());
-  const named = (name: string) => over(...sections.filter((s) => s.name?.toLowerCase() === name).map(lastOf));
-  const noSection = over(...sections.filter((s) => s.name === null).map(lastOf));
-  const base = over(named('common'), named('standalone'), noSection);
+  const namedIn = (all: ConfSections, name: string | null) => over(...all.filter((s) => (s.name?.toLowerCase() ?? null) === name).map(lastOf));
+  const named = (name: string) => namedIn(sections, name);
+  const noSection = namedIn(sections, null);
+  const cubridConfSections = cubridConf === undefined ? [] : parseConfText(cubridConf).sections;
+  const inherited = new Map([...over(...['common', 'standalone', null].map((name) => namedIn(cubridConfSections, name)))]
+    .map(([key, entry]) => [key, { ...entry, inherited: true as const }]));
+  const base = over(inherited, named('common'), named('standalone'), noSection);
   const hosts = new Map<string, string[]>();
   for (const section of sections) {
     const name = section.name?.toLowerCase() ?? '';
@@ -341,6 +356,8 @@ function haNodeListProblemsOf(values: Map<string, ConfEntry>, mayBeReplica: bool
   const hostParam = host ? { host } : {};
   const hosts = haGroupHosts(nodeList.value);
   if (hosts.length === 0) {
+    // cubrid.conf's own problem, on no line of this file.
+    if (nodeList.inherited) return [];
     return [{
       lineNo: nodeList.lineNo, key: nodeList.key, code: 'HA_NODE_LIST_FORMAT', section: nodeList.section, params: { ...hostParam },
       message: `[${nodeList.section}] ${nodeList.key} — must be group@host[:host...]; ${failing}${onHost}.`,
@@ -348,22 +365,28 @@ function haNodeListProblemsOf(values: Map<string, ConfEntry>, mayBeReplica: bool
   }
   const syncMode = values.get('ha_copy_sync_mode');
   if (!syncMode || syncMode.value === '' || syncMode.value.toUpperCase() === 'DEFAULT') return [];
+  if (nodeList.inherited && syncMode.inherited) return [];
+  // The line of this file the problem is on, and the key only cubrid.conf sets.
+  const at = syncMode.inherited ? nodeList : syncMode;
+  const inheritedKey = syncMode.inherited ? 'ha_copy_sync_mode' : nodeList.inherited ? 'ha_node_list' : undefined;
+  const inheritedParam = inheritedKey ? { inherited: inheritedKey } : {};
+  const fromCubridConf = inheritedKey ? ` (${inheritedKey} is read from cubrid.conf)` : '';
   const modes = splitConfList(syncMode.value);
   const severity = mayBeReplica ? { severity: 'warning' as const } : {};
   const onReplica = mayBeReplica ? ' (unless that host is in ha_replica_list, where it is not read)' : '';
   if (modes.length < hosts.length) {
     return [{
-      lineNo: syncMode.lineNo, key: syncMode.key, code: 'HA_COPY_SYNC_MODE_TOO_FEW', section: syncMode.section,
-      params: { nodes: hosts.length, modes: modes.length, mayBeReplica, ...hostParam }, ...severity,
-      message: `[${syncMode.section}] ${syncMode.key} — ${modes.length} mode(s) for the ${hosts.length} hosts of ha_node_list; ${failing}${onHost}${onReplica}.`,
+      lineNo: at.lineNo, key: at.key, code: 'HA_COPY_SYNC_MODE_TOO_FEW', section: at.section,
+      params: { nodes: hosts.length, modes: modes.length, mayBeReplica, ...hostParam, ...inheritedParam }, ...severity,
+      message: `[${at.section}] ${at.key} — ${modes.length} ha_copy_sync_mode mode(s) for the ${hosts.length} hosts of ha_node_list; ${failing}${onHost}${onReplica}${fromCubridConf}.`,
     }];
   }
   const wrong = modes.slice(0, hosts.length).find((mode) => !COPY_SYNC_MODES.includes(mode.toLowerCase()));
   if (wrong !== undefined) {
     return [{
-      lineNo: syncMode.lineNo, key: syncMode.key, code: 'HA_COPY_SYNC_MODE_WORD', section: syncMode.section,
-      params: { value: wrong, mayBeReplica, ...hostParam }, ...severity,
-      message: `[${syncMode.section}] ${syncMode.key} — "${wrong}" is not async, semisync or sync; ${failing}${onHost}${onReplica}.`,
+      lineNo: at.lineNo, key: at.key, code: 'HA_COPY_SYNC_MODE_WORD', section: at.section,
+      params: { value: wrong, mayBeReplica, ...hostParam, ...inheritedParam }, ...severity,
+      message: `[${at.section}] ${at.key} — "${wrong}" in ha_copy_sync_mode is not async, semisync or sync; ${failing}${onHost}${onReplica}${fromCubridConf}.`,
     }];
   }
   return [];

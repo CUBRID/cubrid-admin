@@ -23,9 +23,11 @@ export default function HaSavedNotice({ changes, onClose }) {
   if (!changes) return null;
   const list = (keys) => keys.join(', ');
   // The node and replica lists must be the same on every node; the other reloaded keys need not be.
-  const sameAll = changes.reload.some((key) => HA_SAME_LIST_KEYS.includes(key));
+  const sameList = changes.reload.filter((key) => HA_SAME_LIST_KEYS.includes(key));
+  const reload = changes.reload.filter((key) => !HA_SAME_LIST_KEYS.includes(key));
   const lines = [
-    changes.reload.length > 0 && { id: 'reload', text: (sameAll ? N.reloadSameAll : N.reload)(list(changes.reload)) },
+    sameList.length > 0 && { id: 'reload-same-all', text: N.reloadSameAll(list(sameList)) },
+    reload.length > 0 && { id: 'reload', text: N.reload(list(reload)) },
     changes.group.length > 0 && { id: 'group', text: N.group(list(changes.group)) },
     changes.groupOnly.length > 0 && { id: 'group-only', text: N.groupOnly(list(changes.groupOnly)) },
     changes.node.length > 0 && { id: 'node', text: N.node(list(changes.node)) },

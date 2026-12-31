@@ -1,18 +1,19 @@
-import { HA_MASTER_START_KEYS, HA_NOT_WHILE_RUNNING_KEYS, haKeyTakesEffect } from '@api-interfaces';
+import { HA_MASTER_START_KEYS, HA_NOT_WHILE_RUNNING_KEYS, haConfSectionRead, haKeyTakesEffect } from '@api-interfaces';
 import { confChangedKeys } from './confChangedKeys';
-
-const bareKey = (key) => key.replace(/^\[[^\]]*\]\s*/, '');
 
 /**
  * The HA settings a save changed, by how they take effect (haKeyTakesEffect),
- * for the notice after the save; null when none. cubrid_ha.conf: every key.
+ * for the notice after the save; null when none. cubrid_ha.conf: the keys the
+ * engine reads there (its sections, and `haKeys`, the host's HA keys, when known).
  * cubrid.conf of an HA host: its HA keys (ha_*) and the cub_master ones
  * (use_user_hosts).
  */
-export function haSaveChanges(confname, before, after, { isHa = false } = {}) {
+export function haSaveChanges(confname, before, after, { isHa = false, haKeys } = {}) {
   if (confname !== 'haconf' && !(confname === 'cubridconf' && isHa)) return null;
-  const changed = [...new Set(confChangedKeys({ before, after }).map(bareKey))];
-  const keys = confname === 'haconf' ? changed : changed.filter((k) => k.startsWith('ha_') || HA_MASTER_START_KEYS.includes(k));
+  const read = confname === 'haconf'
+    ? ({ section, key }) => haConfSectionRead(section) && (!haKeys || haKeys.includes(key))
+    : ({ key }) => key.startsWith('ha_') || HA_MASTER_START_KEYS.includes(key);
+  const keys = [...new Set(confChangedKeys({ before, after }).filter(read).map(({ key }) => key))];
   if (keys.length === 0) return null;
   const out = { reload: [], group: [], groupOnly: [], node: [], notWhileRunning: [], syncMode: false };
   for (const key of keys) {

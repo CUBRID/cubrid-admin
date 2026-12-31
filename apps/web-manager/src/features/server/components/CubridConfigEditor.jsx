@@ -147,7 +147,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       const payload = { confname, confdata: content.split('\n'), loaded: originalContentRef.current.split('\n') };
       const result = await hostApi.setHostConfig(hostUid, payload);
       const warnings = confSaveWarnings(result);
-      setHaSaved(haSaveChanges(confname, originalContentRef.current, content, { isHa }));
+      setHaSaved(haSaveChanges(confname, originalContentRef.current, content, { isHa, haKeys: hostEnv?.paramSchemas?.knownKeys?.databaseHa }));
       originalContentRef.current = content;
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));

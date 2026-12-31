@@ -1,4 +1,5 @@
 import React, { act } from 'react';
+import { resolveEngineKnownKeys } from '@api-interfaces/param-schema/engine-catalog/resolve-engine-known-keys';
 import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
@@ -269,7 +270,8 @@ it('after saving cubrid_ha.conf, says how each changed key takes effect', async 
   await edit(q('cubrid-config-textarea'), '[common]\nha_port_id=59902\nha_mode=on\nha_node_list=g@a:b:c\nha_copy_sync_mode=sync:sync:sync\nha_max_heartbeat_gap=6');
   await act(async () => q('cubrid-config-save-btn').click());
 
-  expect(q('ha-saved-reload').textContent).toBe(CM.haSaved.reloadSameAll('ha_node_list'));
+  expect(q('ha-saved-reload-same-all').textContent).toBe(CM.haSaved.reloadSameAll('ha_node_list'));
+  expect(q('ha-saved-reload')).toBeNull();
   expect(q('ha-saved-group').textContent).toBe(CM.haSaved.group('ha_port_id'));
   expect(q('ha-saved-group-only').textContent).toBe(CM.haSaved.groupOnly('ha_max_heartbeat_gap'));
   expect(q('ha-saved-node').textContent).toBe(CM.haSaved.node('ha_copy_sync_mode'));
@@ -354,4 +356,31 @@ it.each([
   await edit(q('cubrid-config-textarea'), `[common]\nha_mode=on\n${added}`);
   await act(async () => q('cubrid-config-save-btn').click());
   expect(q('ha-saved-title').textContent).toBe(CM.haSaved[title]);
+});
+
+it('asks for the same values on every node only for the node and replica lists, not for the other reload keys saved with them', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nha_node_list=g@a:b\nha_ping_hosts=10.0.0.1');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-reload-same-all').textContent).toBe(CM.haSaved.reloadSameAll('ha_node_list'));
+  expect(q('ha-saved-reload').textContent).toBe(CM.haSaved.reload('ha_ping_hosts'));
+});
+
+it('says nothing of a changed key the engine does not read in cubrid_ha.conf', async () => {
+  const knownKeys = resolveEngineKnownKeys('11.4');
+  store = configureStore({ reducer: (current = { host: { hosts: [], hostEnvs: { host: { paramSchemas: { database: [], knownKeys } } } }, layout: { refreshCounter: 0 }, user: { preferences: { uiLocale: 'en' } }, lastStatus: null }) => current });
+  hostApi.getHostConfig.mockResolvedValue(config('[common]\nha_mode=on'));
+  hostApi.setHostConfig.mockResolvedValue({ success: true });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  await settle();
+  // Not an HA parameter, and a section not read from this file.
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nmax_clients=200\n[@db1]\nha_copy_sync_mode=sync');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-notice')).toBeNull();
+  await edit(q('cubrid-config-textarea'), '[common]\nha_mode=on\nmax_clients=300\nha_apply_max_mem_size=500');
+  await act(async () => q('cubrid-config-save-btn').click());
+  expect(q('ha-saved-node').textContent).toBe(CM.haSaved.node('ha_apply_max_mem_size'));
 });

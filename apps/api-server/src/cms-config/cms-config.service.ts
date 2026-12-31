@@ -461,8 +461,8 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
         // file (server start, csql, every utility, and every `cubrid heartbeat` command), and one such line fails
         // the whole load. Every other problem (an unknown key, a bad HA value) is saved as a warning, for the user
         // to check.
-        const replicaListElsewhere = await this.cubridConfMaySetReplicaList(userId, hostUid);
-        warnings = this.assertValidConfText(paramSchemas.database, confdata, 'haconf', paramSchemas.knownKeys, { replicaListElsewhere });
+        const cubridConf = await this.cubridConfUnderHaConf(userId, hostUid);
+        warnings = this.assertValidConfText(paramSchemas.database, confdata, 'haconf', paramSchemas.knownKeys, cubridConf);
       } else {
         warnings = this.assertValidConfText(paramSchemas.database, confdata, 'cubridconf', paramSchemas.knownKeys);
       }
@@ -476,16 +476,17 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
   }
 
   /**
-   * Whether the host's cubrid.conf sets ha_replica_list, which the engine
-   * reads under cubrid_ha.conf's values: then the host may be a replica.
-   * True when cubrid.conf cannot be read, so the check only warns.
+   * What the check of cubrid_ha.conf needs of the host's cubrid.conf, whose
+   * values the engine reads under cubrid_ha.conf's: the file, and whether it
+   * sets ha_replica_list (then the host may be a replica). When cubrid.conf
+   * cannot be read the host may be one, so the check only warns.
    */
-  private async cubridConfMaySetReplicaList(userId: string, hostUid: string): Promise<boolean> {
+  private async cubridConfUnderHaConf(userId: string, hostUid: string): Promise<{ replicaListElsewhere: boolean; cubridConf?: string[] }> {
     try {
-      const cubridConf = await this.getAllSystemParam(userId, hostUid, 'cubridconf');
-      return cubridConfSetsHaReplicaList(cubridConf.conflist?.[0]?.confdata ?? []);
+      const cubridConf = (await this.getAllSystemParam(userId, hostUid, 'cubridconf')).conflist?.[0]?.confdata ?? [];
+      return { replicaListElsewhere: cubridConfSetsHaReplicaList(cubridConf), cubridConf };
     } catch {
-      return true;
+      return { replicaListElsewhere: true };
     }
   }
 

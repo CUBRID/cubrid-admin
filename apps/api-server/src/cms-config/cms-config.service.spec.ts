@@ -368,6 +368,30 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
         expect(warned(await save(lines))).toEqual([['HA_COPY_SYNC_MODE_TOO_FEW', 'warning']]);
         expect(writes()).toHaveLength(2);
       });
+
+      it("checks this file's values with the ones only cubrid.conf sets, as the engine loads cubrid_ha.conf over it", async () => {
+        const saveOver = (cubridConf: string[], lines: string[]) => {
+          postAuthenticated.mockImplementation((_url, req) => Promise.resolve(req.task === 'getallsysparam' && req.confname === 'cubridconf'
+            ? { ...cmsResponseFor(req.task), conflist: [{ confdata: cubridConf }] }
+            : cmsResponseFor(req.task)));
+          return save(lines);
+        };
+        // The hosts are cubrid.conf's: reported on this file's modes.
+        const list = await saveOver(['[common]', 'ha_node_list=g@a:b'], ['ha_copy_sync_mode=sync']);
+        expect(list.warningProblems).toEqual([expect.objectContaining({
+          code: 'HA_COPY_SYNC_MODE_TOO_FEW', lineNo: 2, key: 'ha_copy_sync_mode', params: { nodes: 2, modes: 1, mayBeReplica: false, inherited: 'ha_node_list' },
+        })]);
+        // The modes are cubrid.conf's: reported on this file's node list.
+        const modes = await saveOver(['[common]', 'ha_copy_sync_mode=sync:sync'], ['ha_node_list=g@a:b:c']);
+        expect(modes.warningProblems).toEqual([expect.objectContaining({
+          code: 'HA_COPY_SYNC_MODE_TOO_FEW', lineNo: 2, key: 'ha_node_list', params: { nodes: 3, modes: 2, mayBeReplica: false, inherited: 'ha_copy_sync_mode' },
+        })]);
+        // This file's value is read over cubrid.conf's; what only cubrid.conf has wrong is on no line of this file.
+        await expect(saveOver(['[common]', 'ha_node_list=g@a:b:c'], ['ha_node_list=g@a:b', 'ha_copy_sync_mode=sync:sync'])).resolves.toEqual({ success: true });
+        await expect(saveOver(['[common]', 'ha_node_list=g@a:b', 'ha_copy_sync_mode=sync'], ['ha_port_id=59901'])).resolves.toEqual({ success: true });
+        // Another database's section is not read by cubrid heartbeat.
+        await expect(saveOver(['[@db1]', 'ha_node_list=g@a:b'], ['ha_copy_sync_mode=sync'])).resolves.toEqual({ success: true });
+      });
     });
 
     it('only warns for what the engine skips in cubrid_ha.conf: a non-HA key (value not checked) and an unread section', async () => {
