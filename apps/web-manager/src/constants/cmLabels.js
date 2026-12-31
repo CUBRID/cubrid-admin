@@ -1875,7 +1875,7 @@ export const CM = {
       node_script_missing: { cause: 'The job script (ha_task.sh) is missing on the node', todo: 'Install a CUBRID package that has ha_task.sh in $CUBRID/share/scripts/ha on the node.' },
       node_tool_missing: { cause: 'A tool the job needs is missing on the node', todo: 'Install it on the node (sha256sum is in coreutils), then try again.' },
       node_script_tampered: { cause: 'The node\'s ha_task.sh differs from this host\'s', todo: 'Install the same CUBRID package on the node as on this host. If it is the same already, put the package\'s ha_task.sh back on the node and find out who changed it.' },
-      node_script_unsafe: { cause: 'The job script\'s file permissions are not safe', todo: 'Check the script file\'s owner and permissions' },
+      node_script_unsafe: { cause: 'Another account can change the node\'s ha_task.sh or its folders', todo: 'Remove group and other write permission from the node\'s ha_task.sh and its folders' },
       version_mismatch: { cause: 'The CUBRID version differs from this host\'s', todo: 'Every HA node runs the same CUBRID version; match the node\'s' },
       controlpath_too_long: { cause: 'The ssh control file path is too long', todo: 'Check whether this host\'s CUBRID path is too long' },
       login_timeout: { cause: 'A login step did not finish in time', todo: 'Check the node\'s sshd and the network, then try again' },

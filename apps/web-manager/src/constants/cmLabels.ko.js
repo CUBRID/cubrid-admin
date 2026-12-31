@@ -1946,7 +1946,7 @@ export const CM_KO = {
       node_script_missing: { cause: '그 노드에 작업 스크립트(ha_task.sh)가 없음', todo: '$CUBRID/share/scripts/ha에 ha_task.sh가 들어 있는 CUBRID 패키지를 그 노드에 설치함' },
       node_tool_missing: { cause: '노드에 작업에 필요한 도구가 없음', todo: '노드에 설치한 뒤 다시 시도함(sha256sum은 coreutils에 있음)' },
       node_script_tampered: { cause: '그 노드의 ha_task.sh가 이 호스트의 것과 다름', todo: '그 노드에 이 호스트와 같은 CUBRID 패키지를 설치함. 이미 같으면 그 노드의 ha_task.sh를 패키지에 든 파일로 되돌리고 누가 바꿨는지 확인함' },
-      node_script_unsafe: { cause: '작업 스크립트 파일 권한이 안전하지 않음', todo: '스크립트 파일의 소유자·권한을 확인함' },
+      node_script_unsafe: { cause: '그 노드의 ha_task.sh나 그 상위 폴더를 다른 계정이 고칠 수 있음', todo: '그 노드의 ha_task.sh와 그 상위 폴더에서 그룹·다른 사용자의 쓰기 권한을 없앰' },
       version_mismatch: { cause: 'CUBRID 버전이 이 호스트와 다름', todo: 'HA 노드는 모두 같은 CUBRID 버전이어야 함. 그 노드의 버전을 맞춤' },
       controlpath_too_long: { cause: 'ssh 제어 파일 경로가 너무 김', todo: '이 호스트의 CUBRID 설치 경로가 너무 긴지 확인함' },
       login_timeout: { cause: '로그인 단계가 기한 안에 끝나지 않음', todo: '그 노드의 sshd와 네트워크를 확인하고 다시 시도함' },
