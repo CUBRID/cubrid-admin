@@ -27,6 +27,7 @@ import {
 } from '@type';
 import { topSqlLimitsFromEnv } from '@config/topsql-limits';
 import { BaseService, HandleCmsErrors } from '@common';
+import { readHostConfCached } from '@util';
 import { DatabaseUserService } from '@database/user/database-user.service';
 
 /** The note of a failed CMS request (CmsError.RequestFailed keeps the response). */
@@ -43,9 +44,6 @@ interface EngineLogOfPath {
 
 @Injectable()
 export class LogService extends BaseService {
-  /** Each host's $CUBRID (getenv), read again with each engine log list. */
-  private readonly cubridDirs = new Map<string, string>();
-
   constructor(
     protected readonly client: CmsHttpsClientService,
     protected readonly hostService: HostService,
@@ -101,10 +99,7 @@ export class LogService extends BaseService {
    */
   @HandleCmsErrors()
   async getEngineLogList(userId: string, hostUid: string): Promise<EngineLogList> {
-    const env = await this.executeCmsRequest<BaseCmsRequest, BaseCmsRequest & { CUBRID?: string }>(
-      userId, hostUid, { task: 'getenv' }
-    );
-    if (env.CUBRID) this.cubridDirs.set(hostUid, env.CUBRID);
+    const cubridDir = await this.cubridDirOf(userId, hostUid);
     const logFiles = await this.listDirFiles(userId, hostUid, 'log');
     let ddlAuditFiles: string[] = [];
     try {
@@ -114,7 +109,7 @@ export class LogService extends BaseService {
       // ts_list_dir answers "open directory <path> failed!" then.
       if (!/open directory .* failed/i.test(cmsErrorNote(err))) throw err;
     }
-    const list = classifyEngineLogFiles(env.CUBRID ?? '', logFiles, ddlAuditFiles);
+    const list = classifyEngineLogFiles(cubridDir, logFiles, ddlAuditFiles);
     // A database's own logs only while the user is logged in to it, as for
     // every other database read (ensureDbLogin; a saved profile is not used).
     const dbs = [...new Set(ENGINE_LOG_GROUPS.flatMap((group) => list[group].map((file) => file.db)).filter((db): db is string => !!db))];
@@ -134,28 +129,35 @@ export class LogService extends BaseService {
   /**
    * Whether `path` is one of the host's engine logs: a file directly in
    * $CUBRID/log or $CUBRID/log/ddl_audit, not in another "log" folder (a
-   * broker's ERROR_LOG_DIR or SQL_LOG_DIR may be one). $CUBRID is asked
-   * (getenv) only for a path in a "log" folder, and kept. When it cannot be
-   * read, such a path is taken as an engine log, so its limits hold.
+   * broker's ERROR_LOG_DIR or SQL_LOG_DIR may be one). $CUBRID is asked only
+   * for a path in a "log" folder. When it cannot be read, or CMS answers
+   * without it, such a path is taken as an engine log, so its limits hold.
    */
   private async engineLogOfPath(userId: string, hostUid: string, path: string): Promise<EngineLogOfPath> {
     if (!isInLogFolder(path)) return { engineLog: false, db: null };
-    let cubridDir = this.cubridDirs.get(hostUid);
-    if (cubridDir === undefined) {
-      try {
-        const env = await this.executeCmsRequest<BaseCmsRequest, BaseCmsRequest & { CUBRID?: string }>(
-          userId, hostUid, { task: 'getenv' }
-        );
-        if (env.CUBRID) {
-          cubridDir = env.CUBRID;
-          this.cubridDirs.set(hostUid, cubridDir);
-        }
-      } catch {
-        // $CUBRID unknown: kept as an engine log below
-      }
+    let cubridDir = '';
+    try {
+      cubridDir = await this.cubridDirOf(userId, hostUid);
+    } catch {
+      // $CUBRID unknown: kept as an engine log below
     }
-    if (cubridDir !== undefined && !isEngineLogPath(path, cubridDir)) return { engineLog: false, db: null };
+    if (cubridDir && !isEngineLogPath(path, cubridDir)) return { engineLog: false, db: null };
     return { engineLog: true, db: engineLogDbOfFile(path) };
+  }
+
+  /**
+   * The host's $CUBRID (CMS getenv; '' when CMS answers without it), kept
+   * with the host's other conf reads (readHostConfCached): for a short while,
+   * and dropped with a new CMS login or the host's deletion, so a host that
+   * became another server is asked again. A failed read is not kept.
+   */
+  private cubridDirOf(userId: string, hostUid: string): Promise<string> {
+    return readHostConfCached(hostUid, 'cubridDir', async () => {
+      const env = await this.executeCmsRequest<BaseCmsRequest, BaseCmsRequest & { CUBRID?: string }>(
+        userId, hostUid, { task: 'getenv' }
+      );
+      return env.CUBRID ?? '';
+    });
   }
 
   /** The file names list_dir gives for $CUBRID/<path> (its "file" group). */

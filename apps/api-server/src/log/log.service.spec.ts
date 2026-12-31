@@ -5,6 +5,7 @@ import { HostService } from '@host';
 import { DatabaseUserService } from '@database/user/database-user.service';
 import { ValidationError } from '@error/validation/validation-error';
 import { engineLogDbOf } from '@api-interfaces';
+import { clearAllHostConfCache, clearHostConfCache } from '@util';
 
 describe('LogService', () => {
   let service: LogService;
@@ -14,6 +15,7 @@ describe('LogService', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks();
+    clearAllHostConfCache();
     findHostInternal.mockResolvedValue({ address: 'localhost', port: 8001, token: 'cms-token' });
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -261,6 +263,29 @@ describe('LogService', () => {
       expect(viewlogs()).toHaveLength(2);
       // $CUBRID is asked once for the host, and not at all for a path in no "log" folder.
       await service.viewLog('user', 'host', '/home/cubrid/CUBRID/log/broker/sql_log/query_editor_1_1.sql.log', '1', '500000');
+      expect(postAuthenticated.mock.calls.filter(([, req]) => req.task === 'getenv')).toHaveLength(1);
+    });
+
+    it('asks $CUBRID again once the host\'s kept reads are dropped (a new CMS login, a deleted host), so another server\'s engine logs keep their limits', async () => {
+      const whole = { status: 'success', note: 'none', task: 'viewlog', log: [{ line: [] }], start: '1', end: '0', total: '0' };
+      withCubrid('/home/cubrid/CUBRID', whole);
+      await expect(service.viewLog('user', 'host', '/data/cubrid/log/query_editor_1.err', '1', '500000')).resolves.toBeDefined();
+      // The host now is a server whose $CUBRID is /data/cubrid.
+      clearHostConfCache('host');
+      withCubrid('/data/cubrid', whole);
+      ensureDbLogin.mockRejectedValue(ValidationError.MissingDBCredentials('hadb', ['id', 'password'], { reason: 'notLoggedIn', message: 'Not logged in to database hadb.' }));
+      await expect(service.viewLog('user', 'host', '/data/cubrid/log/cub_client.err', '1', '500000')).rejects.toMatchObject({ additionalData: { reason: 'LOG_RANGE_TOO_LARGE' } });
+      await expect(service.viewLog('user', 'host', '/data/cubrid/log/ddl_audit/csql_hadb_ddl.log', '1', '100')).rejects.toMatchObject({ additionalData: { reason: 'notLoggedIn' } });
+      expect(viewlogs()).toHaveLength(1);
+    });
+
+    it('keeps the engine log limits when getenv answers without $CUBRID, and does not ask it again for the next page', async () => {
+      postAuthenticated.mockImplementation((_url: string, req: { task: string }) => (req.task === 'getenv'
+        ? Promise.resolve({ status: 'success', note: 'none', task: 'getenv' })
+        : Promise.reject(new Error(`unexpected ${req.task}`))));
+      for (const end of ['5000', '6000']) {
+        await expect(service.viewLog('user', 'host', '/data/cubrid/log/query_editor_1.err', '1', end)).rejects.toMatchObject({ additionalData: { reason: 'LOG_RANGE_TOO_LARGE' } });
+      }
       expect(postAuthenticated.mock.calls.filter(([, req]) => req.task === 'getenv')).toHaveLength(1);
     });
 
