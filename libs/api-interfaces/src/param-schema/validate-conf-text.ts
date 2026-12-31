@@ -253,11 +253,21 @@ const UNREADABLE_CODES = new Set([
 // and this web manager's connection to the host, without its port; it could not be fixed from here then.
 const REQUIRED_VALUE_KEYS = new Set(['MASTER_SHM_ID', 'BROKER_PORT', 'APPL_SERVER_SHM_ID', 'CM_PORT']);
 const REQUIRED_VALUE_CODES = new Set(['EMPTY_READS_AS_ZERO', 'NOT_INT32', 'NOT_HEX_INT32', 'MIN', 'MAX']);
+// cm.conf's max_sessions_per_user: CMS exits at start on anything but a whole number from 1 to 64 (cm_config.cpp
+// check_max_sessions_per_user), and a value cut at 127 bytes is not one. A CMS that does not read the key gives
+// CM_NOT_READ_BY_VERSION instead, which does not stop the save.
+const CMS_START_KEY = 'MAX_SESSIONS_PER_USER';
+const CMS_START_CODES = new Set(['NOT_INT32', 'MIN', 'MAX', 'CM_TOO_LONG']);
 
 /**
- * A problem the engine cannot read the file past: a save with one is refused. Every other problem (a key the
+ * A problem the engine cannot read the file past, or CMS does not start with: a save with one is refused. Every other problem (a key the
  * catalog does not know, a value the rules do not accept) may still be right for the host's engine, so it is only
  * a warning.
  */
-export const isUnreadableConfTextProblem = (problem: ConfTextProblem) => UNREADABLE_CODES.has(problem.code)
-  || (REQUIRED_VALUE_CODES.has(problem.code ?? '') && REQUIRED_VALUE_KEYS.has(String(problem.key ?? '').toUpperCase()));
+export const isUnreadableConfTextProblem = (problem: ConfTextProblem) => {
+  const code = problem.code ?? '';
+  const key = String(problem.key ?? '').toUpperCase();
+  return UNREADABLE_CODES.has(code)
+    || (REQUIRED_VALUE_CODES.has(code) && REQUIRED_VALUE_KEYS.has(key))
+    || (CMS_START_CODES.has(code) && key === CMS_START_KEY);
+};

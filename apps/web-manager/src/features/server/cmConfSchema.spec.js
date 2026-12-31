@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCmConfText, validateConfText, isBlockingConfTextProblem } from '@api-interfaces';
+import { parseCmConfText, validateConfText, isBlockingConfTextProblem, isUnreadableConfTextProblem } from '@api-interfaces';
 import { resolveParamSchema } from '@api-interfaces/param-schema/resolve-param-schema';
 import { CM_PARAM_SCHEMA } from '@api-interfaces/param-schema/cm-param-schema';
 import { CM_PENDING_PARAM_SCHEMA } from '@api-interfaces/param-schema/cm-unreleased-keys';
@@ -89,5 +89,13 @@ describe('cm.conf version gating', () => {
     expect(blocking('max_sessions_per_user=1\nmax_sessions_per_user=64', cm115)).toEqual([]);
     expect(blocking('max_sessions_per_user=0\nmax_sessions_per_user=65\nmax_sessions_per_user=8x', cm115).map(p => p.code)).toEqual(['MIN', 'MAX', 'NOT_INT32']);
     expect(check('max_sessions_per_user=0')).toEqual([expect.objectContaining({ code: 'CM_NOT_READ_BY_VERSION', severity: 'warning' })]);
+  });
+  it('a max_sessions_per_user CMS does not start with stops the save, only on a host whose CMS reads it', () => {
+    const stops = (text, schema) => check(text, schema).filter(isUnreadableConfTextProblem).map(p => p.code);
+    expect(stops('max_sessions_per_user=0\nMax_Sessions_Per_User=65\nmax_sessions_per_user=8x', cm115)).toEqual(['MIN', 'MAX', 'NOT_INT32']);
+    expect(stops(`max_sessions_per_user=16 # ${'x'.repeat(130)}`, cm115)).toEqual(['CM_TOO_LONG']);
+    expect(stops('max_sessions_per_user=1\nmax_sessions_per_user=64\nmax_sessions_per_user=+16\nmax_sessions_per_user=', cm115)).toEqual([]);
+    expect(stops(`smtp_server=${'m'.repeat(300)}\nmax_log_files=0`, cm115)).toEqual([]);
+    expect(stops('max_sessions_per_user=0\nmax_sessions_per_user=8x')).toEqual([]);
   });
 });

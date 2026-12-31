@@ -13,7 +13,7 @@ import { VersionedParamSchemaEntry } from './param-schema-entry';
  * skipped, unknown keys are silently ignored, keys match
  * case-insensitively, and key/value are truncated to 127 characters.
  *
- * Almost nothing here fails CMS startup: out-of-range numbers are clamped
+ * Almost nothing here fails CMS startup (max_sessions_per_user does): out-of-range numbers are clamped
  * or replaced by the default, and a yes/no field treats anything but
  * "yes" as no. So these rules do not mirror a CMS rejection; they block
  * values that are clearly wrong before they are written (TOOLS-5043).
