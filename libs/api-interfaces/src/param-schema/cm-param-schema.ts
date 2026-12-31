@@ -11,7 +11,8 @@ import { VersionedParamSchemaEntry } from './param-schema-entry';
  * space/tab/'=', the value is the rest (one leading '=' dropped, trimmed).
  * Section lines like `[cm]` and lines without a value are silently
  * skipped, unknown keys are silently ignored, keys match
- * case-insensitively, and key/value are truncated to 127 characters.
+ * case-insensitively, and key/value are truncated to 127 bytes, except the
+ * values of CM_LONG_VALUE_LIMITS (ssl_cert_san, allowed_db_dirs, smtp_server).
  *
  * Almost nothing here fails CMS startup (max_sessions_per_user does): out-of-range numbers are clamped
  * or replaced by the default, and a yes/no field treats anything but

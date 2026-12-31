@@ -4,11 +4,7 @@ import { checkEffectiveParams } from './validate-effective-params';
 import { EngineKnownKeys } from './engine-known-keys';
 import { DEPRECATED_PARAM_REPLACEMENTS } from './deprecated-param-replacements';
 import { validateCmConfText } from './validate-cm-conf-text';
-import { CM_LONG_VALUE_LIMITS, CM_PENDING_PARAM_SCHEMA, CM_TEMPLATE_ONLY_KEYS } from './cm-unreleased-keys';
-import { CM_PARAM_SCHEMA } from './cm-param-schema';
-
-// cm.conf keys of any CMS version, so a key another version reads is told apart from a misspelled one.
-const CM_ALL_VERSIONS_KEYS = CM_PARAM_SCHEMA.flatMap((e) => [e.key, ...(e.aliases ?? [])]);
+import { CM_ALL_VERSIONS_KEYS, CM_LONG_VALUE_LIMITS, CM_PENDING_PARAM_SCHEMA, CM_TEMPLATE_ONLY_KEYS } from './cm-unreleased-keys';
 import { parseGuardInt } from './validate-param-value';
 import { resolveBrokerKeyGuards } from './broker-key-guards';
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseCmConfText, validateConfText, isBlockingConfTextProblem, isUnreadableConfTextProblem } from '@api-interfaces';
 import { resolveParamSchema } from '@api-interfaces/param-schema/resolve-param-schema';
 import { CM_PARAM_SCHEMA } from '@api-interfaces/param-schema/cm-param-schema';
-import { CM_PENDING_PARAM_SCHEMA } from '@api-interfaces/param-schema/cm-unreleased-keys';
+import { CM_ALL_VERSIONS_KEYS, CM_PENDING_PARAM_SCHEMA } from '@api-interfaces/param-schema/cm-unreleased-keys';
 
 const cm1145 = resolveParamSchema(CM_PARAM_SCHEMA, 'CUBRID 11.4.5 (11.4.5.1907-7077e91)');
 const cm115 = resolveParamSchema(CM_PARAM_SCHEMA, 'CUBRID 11.5.0 (11.5.0.0384-6ec6ac9)');
@@ -72,6 +72,9 @@ describe('cm.conf rules (CM_PARAM_SCHEMA)', () => {
     expect(check('allow_user_multi_connection=yes\nAllow_UserMultiCon=yes', cm115).map(p => [p.key, p.code, p.severity]))
       .toEqual([['allow_user_multi_connection', 'CM_NOT_READ_BY_VERSION', 'warning'], ['Allow_UserMultiCon', 'CM_NOT_READ_BY_VERSION', 'warning']]);
     expect(check('allow_user_multi_connection=yes', resolveParamSchema(CM_PARAM_SCHEMA, 'CUBRID 11.4.7 (11.4.7.2001)'))).toEqual([]);
+  });
+  it('the shared key names are the keys and aliases of the schema table', () => {
+    expect([...CM_ALL_VERSIONS_KEYS].sort()).toEqual(CM_PARAM_SCHEMA.flatMap(e => [e.key, ...(e.aliases ?? [])]).sort());
   });
   it('the async keys stay out of the released schema', () => {
     for (const { key } of CM_PENDING_PARAM_SCHEMA) expect(CM_PARAM_SCHEMA.some(e => e.key === key)).toBe(false);

@@ -42,7 +42,7 @@ export interface CmConfSchemas {
   pending?: ParamSchemaEntry[];
   /** Template-only keys no CMS code reads (CM_TEMPLATE_ONLY_KEYS). */
   templateOnly?: string[];
-  /** Every key (and alias) of CM_PARAM_SCHEMA in any version: one outside `schema` is not read by this host's CMS. */
+  /** Every key (and alias) of CM_PARAM_SCHEMA in any version (CM_ALL_VERSIONS_KEYS): one outside `schema` is not read by this host's CMS. */
   allVersions?: string[];
   /** Keys whose value is not cut at 127 characters, with the most CMS keeps (CM_LONG_VALUE_LIMITS). */
   longValues?: Record<string, { max: number; line?: boolean }>;

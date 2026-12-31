@@ -34,6 +34,19 @@ export const CM_LONG_VALUE_LIMITS: Record<string, { max: number; line?: boolean 
 };
 
 /**
+ * Every key and alias of CM_PARAM_SCHEMA, of any CMS version, so a key another version reads is told apart from a
+ * misspelled one. Names only: the table itself stays out of the web-manager bundle (cmConfSchema.spec.js checks
+ * that the two match).
+ */
+export const CM_ALL_VERSIONS_KEYS = [
+  'cm_port', 'cm_process_monitor_interval', 'MonitorInterval', 'allow_user_multi_connection', 'Allow_UserMultiCon',
+  'auto_job_timeout', 'max_log_filesize', 'max_log_files', 'web_manager_path', 'support_mon_statistic',
+  'http_timeout', 'HttpTimeout', 'auto_update_url', 'AutoUpdateURL', 'cubrid_server_ver', 'CubridServerVer',
+  'token_active_time', 'TokenActiveTime', 'support_web_manager', 'max_sessions_per_user', 'session_ip_check',
+  'ssl_cert_auto_generate', 'ssl_cert_san', 'smtp_server', 'allowed_db_dirs',
+];
+
+/**
  * Present in the cm.conf template CMS ships (server/cmserver/conf/cm.conf)
  * but read by no CMS code on any checked branch — harmless, no effect.
  */
