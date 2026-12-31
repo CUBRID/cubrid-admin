@@ -369,6 +369,25 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
         expect(writes()).toHaveLength(2);
       });
 
+      it('logs why cubrid.conf could not be read, and takes an answer without confdata as an empty file', async () => {
+        const warn = jest.spyOn((service as unknown as { logger: { warn: (message: string) => void } }).logger, 'warn').mockImplementation(() => undefined);
+        const lines = ['ha_node_list=hagrp@hamaster:haslave:hanew', 'ha_copy_sync_mode=sync:sync'];
+        const mayBeReplica = (result: unknown) => (result as { warningProblems: { params: { mayBeReplica: boolean } }[] }).warningProblems.map((p) => p.params.mayBeReplica);
+        const cubridConfAnswers = (answer: () => Promise<unknown>) => postAuthenticated.mockImplementation((_url, req) => (
+          req.task === 'getallsysparam' && req.confname === 'cubridconf' ? answer() : Promise.resolve(cmsResponseFor(req.task))));
+
+        cubridConfAnswers(() => Promise.resolve({ ...cmsResponseFor('getallsysparam'), conflist: [{}] }));
+        expect(mayBeReplica(await save(lines))).toEqual([false]);
+        expect(warn).not.toHaveBeenCalled();
+
+        cubridConfAnswers(() => Promise.reject(new Error('socket hang up')));
+        expect(mayBeReplica(await save(lines))).toEqual([true]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][0]).toContain(`Reading cubrid.conf to check cubrid_ha.conf on host ${mockHostUid} failed: `);
+        expect(writes()).toHaveLength(2);
+        warn.mockRestore();
+      });
+
       it("checks this file's values with the ones only cubrid.conf sets, as the engine loads cubrid_ha.conf over it", async () => {
         const saveOver = (cubridConf: string[], lines: string[]) => {
           postAuthenticated.mockImplementation((_url, req) => Promise.resolve(req.task === 'getallsysparam' && req.confname === 'cubridconf'

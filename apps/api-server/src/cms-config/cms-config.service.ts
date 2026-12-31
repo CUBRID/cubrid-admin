@@ -32,6 +32,12 @@ import { LogContentContainer } from '@type/cms-response/view-log-cms-response';
 import { BaseCmsResponse } from '@type/cms-response/base-cms-response';
 import { BaseService, HandleCmsErrors } from '@common';
 import { DatabaseUserService } from '@database/user/database-user.service';
+import {
+  CMS_CONFNAME_CM,
+  CMS_CONFNAME_CUBRID,
+  CMS_CONFNAME_DATABASES,
+  CMS_CONFNAME_HACONF,
+} from '@database/database.constants';
 import { CmsError } from '@error/cms/cms-error';
 import { resolveHostParamSchemas } from './param-schema.util';
 import { ConfigError } from '@error/config/config-error';
@@ -47,8 +53,18 @@ import {
   ValidateConfTextOptions,
 } from '@api-interfaces';
 
-/** The confnames the raw text editor may save (see setSystemParamFromRawEdit). */
-const RAW_EDIT_CONFNAMES = ['cubridconf', 'cmconf', 'haconf', 'databases'];
+/**
+ * The confnames the raw text editor reads (all-sys-param) and saves (see
+ * setSystemParamFromRawEdit): the ones CMS getallsysparam/setsysparam know by
+ * name. CMS takes any other confname as a file name under $CUBRID/conf
+ * (cm_job_task.cpp _get_confpath_by_name), which is not what they are for.
+ */
+export const RAW_EDIT_CONFNAMES: readonly string[] = [
+  CMS_CONFNAME_CUBRID,
+  CMS_CONFNAME_CM,
+  CMS_CONFNAME_HACONF,
+  CMS_CONFNAME_DATABASES,
+];
 
 /**
  * A save's non-blocking conf problems: as "Line N: ..." texts (`warnings`)
@@ -479,13 +495,19 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
    * What the check of cubrid_ha.conf needs of the host's cubrid.conf, whose
    * values the engine reads under cubrid_ha.conf's: the file, and whether it
    * sets ha_replica_list (then the host may be a replica). When cubrid.conf
-   * cannot be read the host may be one, so the check only warns.
+   * cannot be read the host may be one, and the warnings say so. An answer
+   * without confdata is an empty file: CMS answers a failed read as a failure.
    */
   private async cubridConfUnderHaConf(userId: string, hostUid: string): Promise<{ replicaListElsewhere: boolean; cubridConf?: string[] }> {
     try {
       const cubridConf = (await this.getAllSystemParam(userId, hostUid, 'cubridconf')).conflist?.[0]?.confdata ?? [];
       return { replicaListElsewhere: cubridConfSetsHaReplicaList(cubridConf), cubridConf };
-    } catch {
+    } catch (err) {
+      this.logger.warn(
+        `Reading cubrid.conf to check cubrid_ha.conf on host ${hostUid} failed: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
       return { replicaListElsewhere: true };
     }
   }
