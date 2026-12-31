@@ -112,14 +112,15 @@ function NodeRestartWindow({ hostUid }) {
         <span data-testid="ha-node-restart-role">{role === undefined ? N.roleReading : N.role(roleName(role))}</span>
         {needsAgreement && !done && (
           <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-node-restart-failover">
-            {result?.refused === 'MASTER_NOT_AGREED' && <span className="font-semibold">{N.nowMaster}</span>}
+            {/* Refused also for a role in between or not read: only a Master seen is called one. */}
+            {result?.refused === 'MASTER_NOT_AGREED' && role === 'master' && <span className="font-semibold">{N.nowMaster}</span>}
             <span>{role === 'master' ? N.masterWarn : role === null ? N.unknownWarn : N.otherWarn(roleName(role))}</span>
             <Checkbox label={N.agree} checked={agreed} onChange={(e) => setAgreed(e.target.checked)} disabled={running} data-testid="ha-node-restart-agree" />
           </div>
         )}
         {running && <span className="flex items-center gap-2" data-testid="ha-node-restart-running"><Spinner size="sm" />{N.running}</span>}
         {result?.refused === 'NOT_HA_NODE' && <span className="text-rose-600" data-testid="ha-node-restart-not-ha">{N.notHaNode}</span>}
-        {done && result.stopNotFinished && <span className="text-rose-600" data-testid="ha-node-restart-stop-not-finished">{N.stopNotFinished}</span>}
+        {done && result.stopNotFinished && <span className="text-rose-600" data-testid="ha-node-restart-stop-not-finished">{result.stopNotFinished === 'unknown' ? N.stopNotChecked : N.stopNotFinished}</span>}
         {done && !result.stopNotFinished && problems.length === 0 && (
           <span className="text-emerald-600" data-testid="ha-node-restart-done">{N.done(roleName(result.role), roleName(result.roleAfter))}</span>
         )}

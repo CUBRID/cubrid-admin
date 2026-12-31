@@ -1603,6 +1603,7 @@ export const CM = {
     done: (before, after) => `Restarted. Role: ${before} → ${after}`,
     failed: 'The restart did not finish cleanly',
     stopNotFinished: 'The HA databases still ran 60 seconds after the stop, so HA was not started again. Check the node, then try again.',
+    stopNotChecked: 'Could not check in 60 seconds whether the HA databases stopped, so HA was not started again. HA may be stopped on this node: check the node, then try again.',
     notHaNode: 'This host is not an HA node (ha_mode in cubrid.conf is off).',
     nowMaster: 'This node became the Master in the meantime: agree to the failover to go on.',
     step: { stop: 'Stop', start: 'Start' },

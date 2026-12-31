@@ -92,7 +92,7 @@ it('asks for the agreement when the node became the Master after the window open
 it('says when the start was not sent because HA databases still ran, and shows the step errors', async () => {
   mocks.heartbeat.mockResolvedValue(hb('slave'));
   mocks.restart.mockResolvedValue({
-    role: 'slave', stopNotFinished: true, start: null, roleAfter: null,
+    role: 'slave', stopNotFinished: 'running', start: null, roleAfter: null,
     stop: { succeeded: [], failed: [{ dbname: STEP, error: 'hadb1 still running' }], skipped: [] },
   });
   await open();
@@ -122,5 +122,24 @@ it('says when the host is not an HA node', async () => {
   await open();
   await click(q('ha-node-restart-run'));
   expect(q('ha-node-restart-not-ha').textContent).toBe(N.notHaNode);
+  expect(q('ha-node-restart-run').disabled).toBe(true);
+});
+
+it('says the stop could not be checked, not that the databases still ran, when the running list could not be read', async () => {
+  mocks.heartbeat.mockResolvedValue(hb('slave'));
+  mocks.restart.mockResolvedValue({ role: 'slave', stop: ok, start: null, stopNotFinished: 'unknown', roleAfter: null });
+  await open();
+  await click(q('ha-node-restart-run'));
+  expect(q('ha-node-restart-stop-not-finished').textContent).toBe(N.stopNotChecked);
+  expect(q('ha-node-restart-done')).toBeNull();
+});
+
+it.each([['unknown', N.unknownWarn], ['to-be-slave', N.otherWarn('to-be-slave')]])('refused with the role %s: asks for the agreement without calling the node the Master', async (role, warn) => {
+  mocks.heartbeat.mockResolvedValue(hb('slave'));
+  mocks.restart.mockResolvedValueOnce({ refused: 'MASTER_NOT_AGREED', role });
+  await open();
+  await click(q('ha-node-restart-run'));
+  expect(q('ha-node-restart-failover').textContent).toContain(warn);
+  expect(q('ha-node-restart-failover').textContent).not.toContain(N.nowMaster);
   expect(q('ha-node-restart-run').disabled).toBe(true);
 });

@@ -1149,7 +1149,7 @@ describe('DatabaseLifecycleService', () => {
         try {
           const result = await service.restartHaNode(mockUserId, mockHostUid, false);
           expect(haTasks().map((c) => c.task)).toEqual(['ha_stop']);
-          expect(result).toMatchObject({ start: null, stopNotFinished: true });
+          expect(result).toMatchObject({ start: null, stopNotFinished: 'unknown' });
         } finally {
           clock.mockRestore();
         }
@@ -1164,7 +1164,7 @@ describe('DatabaseLifecycleService', () => {
         try {
           const result = await service.restartHaNode(mockUserId, mockHostUid, false);
           expect(haTasks().map((c) => c.task)).toEqual(['ha_stop']);
-          expect(result).toMatchObject({ start: null, stopNotFinished: true, stop: { failed: [expect.objectContaining({ dbname: HA_NODE_STEP })] } });
+          expect(result).toMatchObject({ start: null, stopNotFinished: 'running', stop: { failed: [expect.objectContaining({ dbname: HA_NODE_STEP })] } });
           expect(pause).toHaveBeenCalledTimes(HA_NODE_STOP_WAIT_MS / HA_NODE_STOP_POLL_MS);
         } finally {
           clock.mockRestore();

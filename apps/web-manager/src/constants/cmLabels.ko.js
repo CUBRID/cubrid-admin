@@ -1674,6 +1674,7 @@ export const CM_KO = {
     done: (before, after) => `재시작함. 역할: ${before} → ${after}`,
     failed: '재시작이 깔끔하게 끝나지 않음',
     stopNotFinished: '중지 뒤 60초가 지나도 HA 데이터베이스가 실행 중이어서 다시 시작하지 않음. 노드 상태를 확인한 뒤 다시 시도',
+    stopNotChecked: '중지 뒤 60초 동안 HA 데이터베이스가 중지되었는지 확인하지 못해 다시 시작하지 않음. 이 노드의 HA가 중지된 상태일 수 있으므로 노드 상태를 확인한 뒤 다시 시도',
     notHaNode: '이 호스트는 HA 노드가 아님(cubrid.conf의 ha_mode가 off)',
     nowMaster: '그 사이 이 노드가 Master가 됨. 계속하려면 failover에 동의해야 함',
     step: { stop: '중지', start: '시작' },

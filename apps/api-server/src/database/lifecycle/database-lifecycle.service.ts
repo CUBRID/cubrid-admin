@@ -122,12 +122,13 @@ export type ServiceRestartResult = {
  * What restartHaNode reports. `refused`: nothing was done; MASTER_NOT_AGREED when the node is the Master (or its
  * role could not be read) and the failover was not agreed, NOT_HA_NODE when cubrid.conf has ha_mode off. Otherwise
  * `stop` and `start` are the node-wide HA steps (one HA_NODE_STEP entry each, judged by the running list read after
- * them); `start` is null when it was not sent, `stopNotFinished` saying why: HA databases still ran after the wait.
+ * them); `start` is null when it was not sent, `stopNotFinished` saying why: HA databases still ran after the wait
+ * ('running'), or whether they did could not be read ('unknown').
  * `role` is the node's role read before, `roleAfter` after (null when it could not be read).
  */
 export type HaNodeRestartResult =
   | { refused: 'MASTER_NOT_AGREED' | 'NOT_HA_NODE'; role: string }
-  | { role: string; stop: BulkDatabaseActionResult; start: BulkDatabaseActionResult | null; stopNotFinished?: true; roleAfter: string | null };
+  | { role: string; stop: BulkDatabaseActionResult; start: BulkDatabaseActionResult | null; stopNotFinished?: 'running' | 'unknown'; roleAfter: string | null };
 
 /** The heartbeat node states (heartbeat.h HB_NSTATE_*_STR) whose restart is no failover. */
 const NO_FAILOVER_ROLES = ['slave', 'replica'];
@@ -1230,8 +1231,9 @@ export class DatabaseLifecycleService extends BaseService {
       }
       // The start waits until the running list shows the HA databases down, also after a stop step taken as done
       // without that list (it could not be read then); not seen down in time: nothing is started.
-      if (!(await this.haDatabasesDown(userId, hostUid, haNode.haDbNames))) {
-        return { role: role ?? 'unknown', stop, start: null, stopNotFinished: true as const, roleAfter: await this.readHaRole(userId, hostUid) };
+      const after = await this.waitHaDatabasesDown(userId, hostUid, haNode.haDbNames);
+      if (after !== 'down') {
+        return { role: role ?? 'unknown', stop, start: null, stopNotFinished: after, roleAfter: await this.readHaRole(userId, hostUid) };
       }
       // Seen down after the wait: the stop step's "still running" or "not checked" answer no longer holds.
       if (haNode.haDbNames.size > 0) settleHaStopStep(stop);
@@ -1253,20 +1255,23 @@ export class DatabaseLifecycleService extends BaseService {
   }
 
   /**
-   * Waits (HA_NODE_STOP_WAIT_MS at most) until none of `haDbNames` runs; false if some still run, or the list can't
-   * be read. Without the names (ha_db_list empty or unreadable) there is nothing to wait for: true.
+   * Waits (HA_NODE_STOP_WAIT_MS at most) until none of `haDbNames` runs ('down'). At the end of the wait: 'running' when
+   * the last read shows some, 'unknown' when it could not be read. Without the names (ha_db_list empty or
+   * unreadable) there is nothing to wait for: 'down'.
    */
-  private async haDatabasesDown(userId: string, hostUid: string, haDbNames: Set<string>): Promise<boolean> {
-    if (haDbNames.size === 0) return true;
+  private async waitHaDatabasesDown(userId: string, hostUid: string, haDbNames: Set<string>): Promise<'down' | 'running' | 'unknown'> {
+    if (haDbNames.size === 0) return 'down';
     const deadline = Date.now() + HA_NODE_STOP_WAIT_MS;
     for (;;) {
+      let seen: 'running' | 'unknown' = 'running';
       try {
         const running = await this.readActiveDbnames(userId, hostUid);
-        if (![...haDbNames].some((dbname) => running.has(dbname))) return true;
+        if (![...haDbNames].some((dbname) => running.has(dbname))) return 'down';
       } catch {
         // Read again until the deadline.
+        seen = 'unknown';
       }
-      if (Date.now() >= deadline) return false;
+      if (Date.now() >= deadline) return seen;
       await this.pause(HA_NODE_STOP_POLL_MS);
     }
   }
