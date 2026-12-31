@@ -83,6 +83,11 @@ it('ignores a log read, a host login, a host not connected and other errors', as
   expect(types()).toEqual([]);
 });
 
+it('does not count an HA applyinfo read that ran past its wait', async () => {
+  await get(`/${HOST}/ha/applyinfo/all`, failWith(500, noResponse('ECONNABORTED')));
+  expect(types()).toEqual([]);
+});
+
 it('is not cleared by a request the server answers without CMS', async () => {
   await get(`/${HOST}/database/start-info`, failWith(500, noResponse('ECONNABORTED')));
   await get(`/host/${HOST}`, succeed);

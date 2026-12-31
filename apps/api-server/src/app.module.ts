@@ -24,6 +24,7 @@ import { DatabaseModule } from '@database/database.module';
 import { CmsHttpsClientModule } from '@cms-https-client/cms-https-client.module';
 import { LogModule } from './log/log.module';
 import { HaModule } from '@ha';
+import { HaApplyInfoModule } from './ha-applyinfo/ha-applyinfo.module';
 import { CmsJobModule } from '@cms-job/cms-job.module';
 import { AccountAccessService } from '@account/account-access.service';
 import { selectAppGuard } from './desktop/select-app-guard';
@@ -69,6 +70,7 @@ import { ApiLogModule } from '@api-log/api-log.module';
     CmsHttpsClientModule,
     LogModule,
     HaModule,
+    HaApplyInfoModule,
     VersionModule,
     AccountModule,
     AdminModule,

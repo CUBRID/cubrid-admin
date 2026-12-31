@@ -16,6 +16,7 @@ import SystemStatusSection from './server/SystemStatusSection';
 import HostReadErrorBanner from './server/HostReadErrorBanner';
 import DatabaseListSection from './server/DatabaseListSection';
 import HaClusterStatusSection from './server/HaClusterStatusSection';
+import HaReplicationSection from './haApplyInfo/HaReplicationSection';
 import MonitoringSettingsPopover from '../../user/components/MonitoringSettingsPopover';
 import { Typography } from '../../../components/ds/foundation/Typography';
 import { Icon } from '../../../components/ds/foundation/Icon';
@@ -59,6 +60,11 @@ const Component = function ServerContent({ hostUid }) {
   // (DatabaseVolumes) re-reads volume-info for the logged-in running
   // databases then. Nothing reads it while no dashboard shows it.
   const [volumesRefreshKey, setVolumesRefreshKey] = useState(0);
+  // Bumped by a refresh that is not a background one (the button, F5, and triggerRefreshActiveTab from
+  // elsewhere, such as a broker start/stop or a reconnect), not by the first load or the background ticks:
+  // the HA replication section reads again then, and its long read is not cut short on every tick.
+  const [replRefreshKey, setReplRefreshKey] = useState(0);
+  const firstLoadDone = useRef(false);
   const autoStartReadVersion = useRef(0);
   const autoStartWritePending = useRef(false);
   
@@ -82,6 +88,8 @@ const Component = function ServerContent({ hostUid }) {
     tabId: `host:${hostUid}`,
     pollingIntervalSeconds: preferences.dashboardInterval,
     onFetch: (silent) => async (dispatch) => {
+      if (!silent && firstLoadDone.current) setReplRefreshKey((key) => key + 1);
+      firstLoadDone.current = true;
       // 1. First fetch database status to get the current active list
       let dbInfo;
       try {
@@ -302,6 +310,8 @@ const Component = function ServerContent({ hostUid }) {
       <div className="flex-1 overflow-y-auto p-6 space-y-4">
         <HostReadErrorBanner hostUid={hostUid} startInfoError={startInfoError} statusReadActive={isHA || isSystemStatusExpanded} />
         <HaClusterStatusSection hostUid={hostUid} />
+        {/* HA copy and apply state of the HA databases logged in to. */}
+        <HaReplicationSection hostUid={hostUid} isTabActive={isTabActive} intervalSec={preferences.dashboardInterval} refreshKey={replRefreshKey} />
         <DatabaseVolumes hostUid={hostUid} activeDatabases={activeDatabases} dbListStatus={dbListStatus} refreshKey={volumesRefreshKey} isShown={activeMainTab === `host:${hostUid}`} />
         <Brokers hostUid={hostUid} isSection={true} />
         <SystemStatusSection hostUid={hostUid} isTabActive={isTabActive} onExpandedChange={handleSystemStatusExpanded} />
