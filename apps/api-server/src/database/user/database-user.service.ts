@@ -221,8 +221,17 @@ export class DatabaseUserService extends BaseService {
    * login connection, so a rotated host token starts with no DB logins.
    */
   isDbLoginActive(userId: string, hostUid: string, dbname: string, hostToken: string | undefined): boolean {
+    return this.activeDbLoginUser(userId, hostUid, dbname, hostToken) !== undefined;
+  }
+
+  /**
+   * Read-only: the database account of the login isDbLoginActive counts as
+   * active (the one this user logged in to the database with, saved or not),
+   * undefined when there is none.
+   */
+  activeDbLoginUser(userId: string, hostUid: string, dbname: string, hostToken: string | undefined): string | undefined {
     const cached = this.dbLoginCache.get(`${userId}:${hostUid}:${dbname}`);
-    return !!cached && cached.hostToken === hostToken && Date.now() - cached.loggedInAt < DBMT_LOGIN_TTL_MS;
+    return cached && cached.hostToken === hostToken && Date.now() - cached.loggedInAt < DBMT_LOGIN_TTL_MS ? cached.dbUser : undefined;
   }
 
   /**

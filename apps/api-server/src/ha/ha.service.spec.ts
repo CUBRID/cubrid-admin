@@ -39,7 +39,7 @@ describe('HaService', () => {
         HaService,
         { provide: HostService, useValue: hostService },
         { provide: CmsHttpsClientService, useValue: cmsClient },
-        { provide: DatabaseUserService, useValue: { isDbLoginActive: jest.fn() } },
+        { provide: DatabaseUserService, useValue: { isDbLoginActive: jest.fn(), activeDbLoginUser: jest.fn() } },
         { provide: HaJobRegistry, useValue: { add: jest.fn(), list: jest.fn() } },
       ],
     }).compile();

@@ -47,6 +47,17 @@ const haAddNodesSlice = createSlice({
       if (!state.running) state.minimized = false;
     },
   },
+  extraReducers: (builder) => {
+    // Its host disconnected: the window and the watching of its run go (nothing is asked of that host any more).
+    // A run kept in this browser is offered again by its bar once the host is connected again (useHaRunHint).
+    builder.addCase('host/revokeHostLogin', (state, action) => {
+      const hostUid = action.payload;
+      if (state.session?.hostUid !== hostUid && state.running?.hostUid !== hostUid) return;
+      state.session = null;
+      state.running = null;
+      state.minimized = false;
+    });
+  },
 });
 
 export const { openHaAddNodes, openHaResult, closeHaAddNodes, minimizeHaAddNodes, haRunChanged, haRunResumed } = haAddNodesSlice.actions;

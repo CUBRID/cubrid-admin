@@ -10,7 +10,8 @@ import { sanitizeForLog } from '@util';
 describe('HaService HA node add POC', () => {
   let service: HaService;
   let cmsClient: { postAuthenticated: jest.Mock };
-  let isDbLoginActive: jest.Mock;
+  let activeDbLoginUser: jest.Mock;
+  let findHostInternal: jest.Mock;
   let registry: { add: jest.Mock; list: jest.Mock; markGone: jest.Mock };
   const host = {
     uid: 'h1', id: 'admin', address: '10.0.0.1', port: 8001, token: 't', alias: 'm',
@@ -31,14 +32,15 @@ describe('HaService HA node add POC', () => {
 
   beforeEach(async () => {
     cmsClient = { postAuthenticated: jest.fn().mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', uuid: 'u1', job_status: 'running' }) };
-    isDbLoginActive = jest.fn();
+    activeDbLoginUser = jest.fn();
+    findHostInternal = jest.fn().mockResolvedValue(host);
     registry = { add: jest.fn(), list: jest.fn().mockResolvedValue([]), markGone: jest.fn().mockResolvedValue(true) };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         HaService,
-        { provide: HostService, useValue: { findHostInternal: jest.fn().mockResolvedValue(host) } },
+        { provide: HostService, useValue: { findHostInternal } },
         { provide: CmsHttpsClientService, useValue: cmsClient },
-        { provide: DatabaseUserService, useValue: { isDbLoginActive } },
+        { provide: DatabaseUserService, useValue: { activeDbLoginUser } },
         { provide: HaJobRegistry, useValue: registry },
       ],
     }).compile();
@@ -46,7 +48,7 @@ describe('HaService HA node add POC', () => {
   });
 
   it('plans with every node, no confirmation, and the logins of the databases logged in to now only', async () => {
-    isDbLoginActive.mockImplementation((_u, _h, db) => db === 'hadb' || db === 'gone');
+    activeDbLoginUser.mockImplementation((_u, _h, db) => (db === 'hadb' || db === 'gone' ? 'dba' : undefined));
     const res = await service.addNodes('user', 'h1', {
       action: 'plan',
       newNodes: [{ ...node('nx1'), role: 'slave' }, { ...node('ny1'), role: 'replica' }],
@@ -83,7 +85,7 @@ describe('HaService HA node add POC', () => {
   });
 
   it('runs a promotion with the databases picked and the confirmations given, and no database logins', async () => {
-    isDbLoginActive.mockReturnValue(true);
+    activeDbLoginUser.mockReturnValue('dba');
     await service.addNodes('user', 'h1', {
       action: 'run',
       newNodes: [{ ...node('nx1'), role: 'slave' }],
@@ -162,7 +164,7 @@ describe('HaService HA node add POC', () => {
   });
 
   it('checks this host with no node login, and the databases logged in to now', async () => {
-    isDbLoginActive.mockImplementation((_u, _h, db) => db === 'hadb');
+    activeDbLoginUser.mockImplementation((_u, _h, db) => (db === 'hadb' ? 'dba' : undefined));
     expect(await service.checkServer('user', 'h1', { dbNames: ['hadb'], checkDbNames: ['hadb', 'hadb2'] })).toMatchObject({ uuid: 'u1' });
     expect(wire()).toEqual({ task: 'ha_task', token: 't', action: 'check_server', db: ['hadb'], db_accounts: [{ db: 'hadb', user: 'dba', password: 'dbpw' }] });
     expect(registry.add).not.toHaveBeenCalled();
@@ -407,9 +409,24 @@ describe('HaService HA node add POC', () => {
   });
 
   it('leaves the logins out when none is live', async () => {
-    isDbLoginActive.mockReturnValue(false);
+    activeDbLoginUser.mockReturnValue(undefined);
     await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [], checkDbNames: ['hadb'] });
     expect(sent()).not.toHaveProperty('db_accounts');
+  });
+
+  it('sends a saved login only when the database is logged in to with that account (in any case)', async () => {
+    // hadb: logged in as another account (not saved), so its saved dba login does not go; hadb2: DBA is dba.
+    activeDbLoginUser.mockImplementation((_u, _h, db) => (db === 'hadb' ? 'public' : 'DBA'));
+    await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [], checkDbNames: ['hadb', 'hadb2'] });
+    expect(sent()).toMatchObject({ db_accounts: [{ db: 'hadb2', user: 'dba', password: 'dbpw2' }] });
+  });
+
+  it('lists the runs only of a host in the user\'s list', async () => {
+    registry.list.mockResolvedValue([{ uuid: 'r1' }]);
+    expect(await service.addNodesJobs('user', 'h1')).toEqual([{ uuid: 'r1' }]);
+    findHostInternal.mockRejectedValueOnce(new Error('no such host'));
+    await expect(service.addNodesJobs('user', 'hx')).rejects.toThrow('no such host');
+    expect(registry.list).toHaveBeenCalledTimes(1);
   });
 
   it('reads status and cancels by the uuid', async () => {

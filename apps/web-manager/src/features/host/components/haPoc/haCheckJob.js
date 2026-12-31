@@ -52,6 +52,12 @@ export const checkShown = (check, node) => {
   };
 };
 
+/** A check passed: it gave its result, and found no error (warnings do not stop the wizard). */
+export const checkPassed = (check) => {
+  const shown = checkShown(check);
+  return shown.state === 'done' && shown.errors.length === 0;
+};
+
 /**
  * Why a check gave no result, as HaCheckResult shows it ({ reason, items }): another job running on the host (which,
  * its state, where), or the cause NCA knows for the code with what to do and CMS's own text.

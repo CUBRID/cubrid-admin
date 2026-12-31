@@ -33,3 +33,10 @@ it('puts only a running window aside, and shows it again when opened or when the
   expect(reducer(s, openHaAddNodes('h2'))).toMatchObject({ minimized: false, session: { hostUid: 'h1', seq: 1 } });
   expect(reducer(s, haRunChanged(null)).minimized).toBe(false);
 });
+
+it('drops the window and the run of a host that disconnects, and only of that host', () => {
+  let s = reducer(reducer(start, openHaAddNodes('h1')), haRunChanged({ hostUid: 'h1', uuid: 'r1' }));
+  s = reducer(s, minimizeHaAddNodes());
+  expect(reducer(s, { type: 'host/revokeHostLogin', payload: 'h2' })).toBe(s);
+  expect(reducer(s, { type: 'host/revokeHostLogin', payload: 'h1' })).toMatchObject({ session: null, running: null, minimized: false, seq: 1 });
+});

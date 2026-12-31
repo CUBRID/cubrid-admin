@@ -30,7 +30,7 @@ import HaJobProgress from './HaJobProgress';
 import HaCheckResult from './HaCheckResult';
 import { useHaJobPolling } from './useHaJobPolling';
 import { buildAddNodesRequest, convertPlan, hostsEntriesFrom, jobBody, newNodesProblem, summarizeRequest } from './addNodesRequest';
-import { checkShown, followCheck, notRunShown } from './haCheckJob';
+import { checkPassed, checkShown, followCheck, notRunShown } from './haCheckJob';
 import { Notice, State } from './haParts';
 import { ControlField, Dot, SummaryStrip } from './wizardParts';
 import { HaTarget, OptionsTable, RequestTables, SingleTarget } from './wizardSteps';
@@ -429,6 +429,13 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
     if (step === STEP_OPTIONS && checkOptionsRef.current.due) checkOptionsRef.current.run();
   }, [step, options.nameResolution, checkOptionsRef]);
   const optionsInfo = optionsCheck?.report?.info ?? {};
+  // A step with a check goes on only once the check its section shows has passed (stepOk: what is typed and picked).
+  const checkOk = {
+    [STEP_TARGET]: checkPassed(hostCheckShown),
+    [STEP_NEW_NODES]: newNodes.every((node) => checkPassed(node.check)),
+    [STEP_EXISTING]: peers.every((node) => checkPassed(node.check)),
+    [STEP_OPTIONS]: checkPassed(optionsCheck),
+  };
   // The way picked here: cubrid_hosts.conf asked for, else the one the script takes by itself (once the check said it).
   // Not picked while the check goes on (its answer would be of the pick before), nor before one said the script's way.
   const nameRes = {
@@ -1213,8 +1220,8 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
           >
             {W.prev}
           </Button>
-          {/* On an HA node the check starts by itself: asked again only when it gave no result. */}
-          {step === STEP_TARGET && !showJobs && (isHaDb ? hostCheck?.notRun : picked.length > 0) && (
+          {/* On an HA node the check starts by itself: asked again while it has not passed. */}
+          {step === STEP_TARGET && !showJobs && (isHaDb ? runsOnHa && !checkOk[STEP_TARGET] : picked.length > 0) && (
             <Button variant="secondary" onClick={checkHost} disabled={checking} data-testid="ha-target-check">
               {hostCheckShown ? W.checkResult.recheck : W.checkRun}
             </Button>
@@ -1236,7 +1243,7 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
           {(showJobs || step < STEP_AGREE) && (
             <Button
               onClick={() => (showJobs ? setJobsPassed(true) : setStep((s) => s + 1))}
-              disabled={!showJobs && (!stepOk[step] || (step === STEP_TARGET && !jobsRead) || checking)}
+              disabled={!showJobs && (!stepOk[step] || checkOk[step] === false || (step === STEP_TARGET && !jobsRead) || checking)}
               data-testid="ha-wizard-next"
             >
               {W.next}

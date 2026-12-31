@@ -126,7 +126,7 @@ it('lists every database of ha_db_list on an HA master, with its running and HA 
   expect(nextButton().disabled).toBe(false);
 });
 
-it('checks this host by itself on an HA node, and shows what the check found without holding Next back', async () => {
+it('checks this host by itself on an HA node, and holds Next back until a check without errors', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   reports.host = { result: 'fail', errors: [{ code: 'ha_not_running', node: 'hamaster', message: 'heartbeat is stopped', action: 'start it' }], warnings: [{ code: 'pk_not_logged_in', node: 'hamaster', message: 'hadb2: not logged in' }], info: {} };
   await render(haDb);
@@ -135,9 +135,16 @@ it('checks this host by itself on an HA node, and shows what the check found wit
   expect(tid('ha-target-checks').getAttribute('data-state')).toBe('done');
   expect(tid('ha-target-checks-error-0').getAttribute('data-code')).toBe('ha_not_running');
   expect(tid('ha-target-checks-warning-0').getAttribute('data-code')).toBe('pk_not_logged_in');
-  // A passed check has nothing to ask again; errors only tell early (the plan is what refuses).
-  expect(tid('ha-target-check')).toBeNull();
+  // An error holds Next back, and the check is offered again.
+  expect(nextButton().disabled).toBe(true);
+  expect(tid('ha-target-check').disabled).toBe(false);
+  // Warnings alone do not: checked again without the error, it goes on, with nothing more to ask.
+  reports.host = { result: 'ok', errors: [], warnings: [{ code: 'pk_not_logged_in', node: 'hamaster', message: 'hadb2: not logged in' }], info: {} };
+  await click(tid('ha-target-check'));
+  expect(mocks.checkHost).toHaveBeenCalledTimes(2);
+  expect(tid('ha-target-checks-warning-0').getAttribute('data-code')).toBe('pk_not_logged_in');
   expect(nextButton().disabled).toBe(false);
+  expect(tid('ha-target-check')).toBeNull();
 });
 
 it('says why this host\'s check did not run and offers it again', async () => {
@@ -147,9 +154,11 @@ it('says why this host\'s check did not run and offers it again', async () => {
   expect(tid('ha-target-checks').getAttribute('data-state')).toBe('notRun');
   expect(tid('ha-target-checks-reason').textContent).toBe('Another HA job is running on this host');
   expect(tid('ha-target-checks').textContent).toContain('running / run');
+  expect(nextButton().disabled).toBe(true);
   await click(tid('ha-target-check'));
   expect(mocks.checkHost).toHaveBeenCalledTimes(2);
   expect(tid('ha-target-checks').getAttribute('data-state')).toBe('done');
+  expect(nextButton().disabled).toBe(false);
 });
 
 const standbyHeartbeat = (self, role, nodes) => ({
@@ -216,11 +225,12 @@ it('on a single server, shows what restarts for the pick and asks again when the
   await click(consent('promote to HA master'));
   expect(nextButton().disabled).toBe(true);
   await click(consent('not picked restart too'));
-  expect(nextButton().disabled).toBe(false);
-  // The host's check is asked for here, with the databases picked.
+  // The host's check is asked for here, with the databases picked: not past this step before it passed.
+  expect(nextButton().disabled).toBe(true);
   await click(tid('ha-target-check'));
   expect(mocks.checkHost).toHaveBeenCalledWith('h1', { dbNames: ['db1'], checkDbNames: ['db1'] });
   expect(tid('ha-target-checks').getAttribute('data-state')).toBe('done');
+  expect(nextButton().disabled).toBe(false);
 
   await click(box('down'));
   expect(plan()).toContain('Into HA:db1, down');
@@ -240,6 +250,7 @@ it('on a single server, needs one agreement only when every running database is 
   expect(container.querySelector('[data-testid="ha-convert-plan"]').textContent).not.toContain('back as single');
   expect(tid('ha-convert-other-confirm')).toBeNull();
   await click(tid('ha-convert-confirm'));
+  await click(tid('ha-target-check'));
   expect(nextButton().disabled).toBe(false);
 });
 
@@ -353,6 +364,8 @@ it("shows on a node's card only that node's warnings, not this host's again, and
   expect(rows('warning')).toEqual(['env_differs']);
   expect(tid(X).textContent).toContain('Warnings: 1');
   expect(tid(X).textContent).not.toContain('hamaster');
+  // Warnings do not hold Next back.
+  expect(nextButton().disabled).toBe(false);
 
   // Only this host's warnings: nothing of this node to show.
   await confirmNewNode(1, 'ns2');
@@ -363,6 +376,41 @@ it("shows on a node's card only that node's warnings, not this host's again, and
   await confirmNewNode(1, 'ns3');
   expect(rows('error')).toEqual(['precheck_failed']);
   expect(rows('warning')).toEqual([]);
+  // An error does, until the node is checked again without one.
+  expect(nextButton().disabled).toBe(true);
+  expect(tid('ha-new-node-1-ssh-check').disabled).toBe(false);
+  reports['n-ns3'] = { result: 'ok', errors: [], warnings: ofHost, info: info('ns3') };
+  await click(tid('ha-new-node-1-ssh-check'));
+  await click(tid('ha-new-node-1-ssh-accept-key'));
+  expect(rows('error')).toEqual([]);
+  expect(nextButton().disabled).toBe(false);
+});
+
+it('holds Next back on the existing nodes while one of their checks has an error', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.check.mockImplementation(okCheck);
+  reports['n-hasl1'] = { result: 'fail', errors: [{ code: 'node_env_mismatch', node: 'hasl1', message: 'hasl1: the account differs', action: '' }], warnings: [], info: { hostname: 'hasl1', version: '11.4.5', cubrid_databases: '/db' } };
+  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  await click(nextButton());
+  await confirmNewNode(1, 'ns1');
+  await click(nextButton());
+  await type(tid('ha-bulk-existing-os-user'), 'cubrid');
+  await type(tid('ha-bulk-existing-os-password'), 'pw');
+  await click(tid('ha-bulk-existing-fill'));
+  await click(tid('ha-bulk-existing-check'));
+  await confirmPeers();
+  expect(current()).toBe('existing');
+  expect(nextButton().disabled).toBe(true);
+  // The node is checked again on its own card (hasl1, the first in the list), without the error this time.
+  delete reports['n-hasl1'];
+  const card = (part) => tid(`ha-peer-hasl1-${part}`);
+  await click([...container.querySelectorAll('[data-testid^="ha-peers-item-"]')].find((b) => b.getAttribute('data-testid') !== 'ha-peers-item-bulk'));
+  expect(card('checks').querySelector('[data-code="node_env_mismatch"]')).not.toBeNull();
+  expect(card('check').disabled).toBe(false);
+  await click(card('check'));
+  await click(card('accept-key'));
+  expect(card('checks').querySelector('[data-code="node_env_mismatch"]')).toBeNull();
+  expect(nextButton().disabled).toBe(false);
 });
 
 it('adds several new nodes, each with its role, and fills the existing nodes from the HA settings, fixed', async () => {
@@ -1469,16 +1517,19 @@ it('checks the options with the way picked for the host names, takes the IPs for
     expect(tid('ha-name-resolution-decided').textContent).toBe('The check decided on cubrid_hosts.conf. The whole group must be restarted.');
     expect(tid('ha-options-checks-error-0').getAttribute('data-code')).toBe('hosts_unresolved');
     expect(rowOf('ha-options-hosts-ns1').textContent).toContain('IP not found');
-    // An error of the check does not hold Next back; a half-typed IP does.
-    expect(nextButton().disabled).toBe(false);
-    await type(tid('ha-options-hosts-ip-ns1'), '10.0.0.');
+    // An error of the check holds Next back, and the check can be asked again; with a half-typed IP it cannot.
     expect(nextButton().disabled).toBe(true);
+    expect(tid('ha-options-check').disabled).toBe(false);
+    await type(tid('ha-options-hosts-ip-ns1'), '10.0.0.');
+    expect(tid('ha-options-check').disabled).toBe(true);
     await type(tid('ha-options-hosts-ip-ns1'), '10.0.0.21');
-    expect(nextButton().disabled).toBe(false);
+    // The error stands until the check is made again with the IP.
+    expect(nextButton().disabled).toBe(true);
     await click(tid('ha-options-check'));
     expect(mocks.checkOptions.mock.calls[2][1]).toMatchObject({ nameResolution: 'cubrid_hosts', hostsEntries: [{ name: 'ns1', ip: '10.0.0.21' }] });
     expect(tid('ha-options-checks').getAttribute('data-state')).toBe('done');
     expect(tid('ha-options-checks-error-0')).toBeNull();
+    expect(nextButton().disabled).toBe(false);
 
     const limit = tid('ha-transfer-limit-input');
     expect(limit.value).toBe('16');
@@ -1548,8 +1599,10 @@ it('lets no way be picked for the host names while the options are checked, nor 
   expect(tid('ha-options-checks').getAttribute('data-state')).toBe('notRun');
   expect(tid('ha-options-checks-reason').textContent).toBe('Another HA job is running on this host');
   expect(radios()).toEqual([true, true]);
-  expect(nextButton().disabled).toBe(false);
+  expect(nextButton().disabled).toBe(true);
+  expect(tid('ha-options-check').disabled).toBe(false);
   await click(tid('ha-options-check'));
+  expect(nextButton().disabled).toBe(false);
   expect(radios()).toEqual([false, false]);
   expect(tid('ha-name-resolution').getAttribute('data-picked')).toBe('os_hosts');
 });

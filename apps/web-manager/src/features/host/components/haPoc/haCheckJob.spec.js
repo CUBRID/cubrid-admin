@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ status: vi.fn() }));
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
 vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesStatus: mocks.status } }));
-import { checkShown, followCheck, notRunShown } from './haCheckJob';
+import { checkPassed, checkShown, followCheck, notRunShown } from './haCheckJob';
 import { CM } from '../../../../constants/cmLabels';
 
 const W = CM.haAddSlave;
@@ -78,6 +78,17 @@ it('turns a check into what its section shows: running over the earlier result, 
   expect(checkShown({ notRun: { error: 'busy' } })).toMatchObject({ state: 'notRun', errors: [] });
   // A report without the lists (an older script): nothing found, not a crash.
   expect(checkShown({ report: { result: 'ok' } })).toEqual({ state: 'done', errors: [], warnings: [] });
+});
+
+it('takes a check as passed only with its result and no error in it', () => {
+  const warnings = [{ code: 'env_differs', node: 'ns1', message: 'w' }];
+  expect(checkPassed({ report: { result: 'ok', errors: [], warnings } })).toBe(true);
+  expect(checkPassed({ report: { result: 'ok' } })).toBe(true);
+  expect(checkPassed({ report })).toBe(false);
+  // Not yet asked, still running (over an earlier result that passed), or without a result.
+  expect(checkPassed(null)).toBe(false);
+  expect(checkPassed({ running: true, report: { result: 'ok', errors: [], warnings: [] } })).toBe(false);
+  expect(checkPassed({ notRun: { error: 'busy' } })).toBe(false);
 });
 
 it("keeps only the checked node's warnings for a node's check, and every warning for the other checks", () => {

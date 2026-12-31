@@ -570,6 +570,15 @@ describe('DatabaseUserService', () => {
 
       expect(service.isDbLoginActive(mockUserId, mockHostUid, 'demodb', mockHost.token)).toBe(false);
     });
+
+    it('tells the account of the active login, the one given at the login rather than the saved one', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue(successResponse);
+      expect(service.activeDbLoginUser(mockUserId, mockHostUid, 'demodb', mockHost.token)).toBeUndefined();
+      await service.loginDatabase(mockUserId, mockHostUid, 'demodb', 'public', '');
+
+      expect(service.activeDbLoginUser(mockUserId, mockHostUid, 'demodb', mockHost.token)).toBe('public');
+      expect(service.activeDbLoginUser(mockUserId, mockHostUid, 'demodb', 'a-rotated-token')).toBeUndefined();
+    });
   });
 
   describe('deleteDbProfile', () => {

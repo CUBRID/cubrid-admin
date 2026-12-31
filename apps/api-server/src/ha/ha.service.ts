@@ -358,15 +358,17 @@ export class HaService extends BaseService {
   /**
    * The logins of the databases the user is logged in to now, for CMS to look
    * for tables without a primary key. A database with only a saved login (not
-   * logged in, or logged out) is left out: nothing is read from it.
+   * logged in, or logged out) is left out: nothing is read from it. So is one
+   * logged in to with another account than the saved one: only the saved login
+   * has a password here, and it is not the account the user logged in with.
    */
   private async liveDbAccounts(userId: string, hostUid: string, dbNames: string[] = []) {
     if (dbNames.length === 0) return undefined;
     const host = await this.hostService.findHostInternal(userId, hostUid);
     const accounts = dbNames
-      .filter((db) => this.databaseUserService.isDbLoginActive(userId, hostUid, db, host.token))
-      .map((db) => ({ db, profile: host.dbProfiles?.[db] }))
-      .filter(({ profile }) => profile && !profile.loggedOut && profile.id)
+      .map((db) => ({ db, user: this.databaseUserService.activeDbLoginUser(userId, hostUid, db, host.token), profile: host.dbProfiles?.[db] }))
+      // CUBRID account names are not case sensitive (dba and DBA are one account).
+      .filter(({ user, profile }) => user && profile && !profile.loggedOut && profile.id && profile.id.toLowerCase() === user.toLowerCase())
       .map(({ db, profile }) => ({ db, user: profile.id, password: profile.password ?? '' }));
     return accounts.length > 0 ? accounts : undefined;
   }
@@ -425,6 +427,8 @@ export class HaService extends BaseService {
 
   /** POC: the runs started on this host (newest first), each with its nodes' logins but no password. */
   async addNodesJobs(userId: string, hostUid: string) {
+    // A host no longer in this user's list has no runs to show (its records stay on disk).
+    await this.hostService.findHostInternal(userId, hostUid);
     return this.jobRegistry.list(userId, hostUid);
   }
 
