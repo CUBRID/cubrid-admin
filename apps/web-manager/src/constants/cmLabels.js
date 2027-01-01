@@ -49,6 +49,7 @@ export const CM = {
 
   loginDatabase: 'Login Database',
   loginDatabaseMsg: 'Log into the selected database.',
+  dbLoginRejectedMsg: (db) => `The password for ${db} no longer works. Enter the new one.`,
   loggingInto: (db) => `Logging into "${db}" database...`,
   connectionSuccessful: 'The connection was successful.',
   userName: 'Username',
