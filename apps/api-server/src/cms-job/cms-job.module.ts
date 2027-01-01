@@ -14,6 +14,7 @@ import { SecurityModule } from '@security';
 import { UserRepositoryModule } from '@repository';
 import { HaModule } from '@ha';
 import { BrokerModule } from '@broker';
+import { CmsUserModule } from '../cms-user/cms-user.module';
 import { CmsJobLockModule } from './cms-job-lock.module';
 import { CmsJobController } from './cms-job.controller';
 import { CmsJobService } from './cms-job.service';
@@ -39,6 +40,8 @@ import { CmsJobStore } from './cms-job.store';
     // must be the same one start-info reads for each database's isLoggedIn,
     // or a login made inside a job (e.g. createdb) would read as logged out.
     DatabaseUserModule,
+    // CmsAccountPermissionService, for DatabaseLifecycleService's start/stop gate.
+    CmsUserModule,
   ],
   controllers: [CmsJobController],
   providers: [

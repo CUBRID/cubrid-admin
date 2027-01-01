@@ -1,6 +1,7 @@
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { BaseService, HandleResourceMonitoringErrors } from '@common';
 import { HostService } from '@host';
+import { CmsAccountPermissionService } from '../../cms-user/cms-account-permission.service';
 import { Injectable } from '@nestjs/common';
 import {
   BaseCmsRequest,
@@ -20,7 +21,8 @@ import {
 export class ResourceMonitoringService extends BaseService {
   constructor(
     protected readonly client: CmsHttpsClientService,
-    protected readonly hostService: HostService
+    protected readonly hostService: HostService,
+    private readonly cmsAccountPermissionService: CmsAccountPermissionService
   ) {
     super(hostService, client);
   }
@@ -30,6 +32,7 @@ export class ResourceMonitoringService extends BaseService {
     userId: string,
     hostUid: string
   ): Promise<Omit<CmsGetHostStatResponse, keyof BaseCmsResponse>> {
+    await this.cmsAccountPermissionService.assertHostStats(userId, hostUid);
     const cmsRequest: BaseCmsRequest = {
       task: 'gethoststat',
     };

@@ -234,6 +234,22 @@ export function getPublicClientErrorMessage(payload: PublicErrorPayload): string
         return "Can't test the connection while a host with this address, port and CMS user is connected (the test could end that connection).";
       case HostErrorCode.CMS_ADMIN_REQUIRED:
         return 'Only a host connected as the CMS admin account can manage CMS users.';
+      case HostErrorCode.CMS_PERMISSION_REQUIRED: {
+        const account = typeof additionalData?.username === 'string' ? ` (${additionalData.username})` : '';
+        if (additionalData?.permission === 'statusMonitor') {
+          return `The CMS account of this host${account} has no permission to view host status.`;
+        }
+        if (additionalData?.permission === 'database' && Array.isArray(additionalData?.dbnames)) {
+          // A whole-service start/stop/restart on an HA node (assertHaNodeStartStop).
+          const dbs = additionalData.dbnames.length > 0 ? ` (${additionalData.dbnames.join(', ')})` : '';
+          return `The CMS account of this host${account} has no permission to start or stop all the HA databases of this node${dbs}.`;
+        }
+        if (additionalData?.permission === 'database') {
+          const db = typeof additionalData?.dbname === 'string' ? ` ${additionalData.dbname}` : '';
+          return `The CMS account of this host${account} has no permission to start or stop database${db}.`;
+        }
+        return `The CMS account of this host${account} has no permission to start or stop brokers.`;
+      }
       case HostErrorCode.INTERNAL_ERROR:
       case HostErrorCode.UNKNOWN:
         return 'A host operation failed.';

@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { CmsAccountPermissionService } from '../cms-user/cms-account-permission.service';
 import { BROKER_STATUS_BULK_CHUNK_SIZE, BrokerService } from './broker.service';
 import { HostService } from '@host';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
@@ -59,6 +60,7 @@ describe('BrokerService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BrokerService,
+        { provide: CmsAccountPermissionService, useValue: { getPermissions: jest.fn(), assertBrokerControl: jest.fn(), assertHostStats: jest.fn(), assertDatabaseStartStop: jest.fn() } },
         { provide: HostService, useValue: mockHostService },
         { provide: CmsHttpsClientService, useValue: mockCmsClient },
         { provide: CmsJobLockService, useValue: mockCmsJobLockService },

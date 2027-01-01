@@ -4,6 +4,7 @@ import { BrokerService } from './broker.service';
 import { HostModule } from '@host';
 import { CmsHttpsClientModule } from '@cms-https-client/cms-https-client.module';
 import { CmsJobLockModule } from '@cms-job/cms-job-lock.module';
+import { CmsUserModule } from '../cms-user/cms-user.module';
 
 /**
  * Module for managing broker-related functionalities.
@@ -15,7 +16,7 @@ import { CmsJobLockModule } from '@cms-job/cms-job-lock.module';
 @Module({
   controllers: [BrokerController],
   providers: [BrokerService],
-  imports: [HostModule, CmsHttpsClientModule, CmsJobLockModule],
+  imports: [HostModule, CmsHttpsClientModule, CmsJobLockModule, CmsUserModule],
   exports: [BrokerService],
 })
 export class BrokerModule {}

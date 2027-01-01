@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import monitoringApi from './monitoringApi';
-import { computeBrokerRates, cpuUsagePercent, mapDiskInfo } from './hostMetrics';
+import { computeBrokerRates, cpuUsagePercent, mapDiskInfo, readHostStatIfAllowed } from './hostMetrics';
 import { appSessionKey } from '../../api/apiClient';
 import { createSharedReads } from '../../infrastructure/utils/singleFlight';
 import { readSharedBrokerList } from '../broker/brokerSlice';
@@ -64,7 +64,7 @@ const readMonitoringData = async (hostUid, state) => {
   const shouldFetchDisk = !diskFetchedAt || Date.now() - diskFetchedAt >= DISK_REFRESH_MS;
 
   const [hostStat, brokers, heartbeat, diskInfo] = await Promise.all([
-    monitoringApi.getHostStat(hostUid),
+    readHostStatIfAllowed(hostUid, state.host.cmsPermissions?.[hostUid]),
     readSharedBrokerList(hostUid),
     isHA ? readHeartbeat(hostUid) : Promise.resolve(undefined),
     // A disk failure must not fail the whole status poll: null = tried
@@ -182,11 +182,11 @@ const monitoringSlice = createSlice({
         const cpuUsage = cpuUsagePercent(hostData.prevHostStat, hostStat);
         hostData.prevHostStat = hostStat;
 
-        // 3. Calculate Memory %
-        const memTotalBytes = parseFloat(hostStat.mem_phy_total || 0);
-        const memFreeBytes = parseFloat(hostStat.mem_phy_free || 0);
-        const memUsedBytes = memTotalBytes - memFreeBytes;
-        const memUsage = memTotalBytes > 0 ? (memUsedBytes / memTotalBytes) * 100 : 0;
+        // 3. Calculate Memory % (null without host statistics: no permission)
+        const memTotalBytes = hostStat ? parseFloat(hostStat.mem_phy_total || 0) : null;
+        const memFreeBytes = hostStat ? parseFloat(hostStat.mem_phy_free || 0) : null;
+        const memUsedBytes = hostStat ? memTotalBytes - memFreeBytes : null;
+        const memUsage = !hostStat ? null : memTotalBytes > 0 ? (memUsedBytes / memTotalBytes) * 100 : 0;
 
         // 4. Update Current Status
         hostData.currentStatus = {

@@ -119,6 +119,8 @@ import { useRefillNavigatorLists } from '../sidebar/useRefillNavigatorLists';
 import { menuOffReason } from '../menuOffReason';
 import { canReadEngineVersion } from '../menuActions';
 import { isCmsAdminHost } from '../../host/cmsAdmin';
+import { mayControlBrokers, mayStartStopDatabase, mayStartStopHaNode } from '../../host/cmsPermissions';
+import { fetchCmsPermissions } from '../../host/hostSlice';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 
 // A selection updater keeping only the names in `namesText` (newline-joined).
@@ -254,7 +256,7 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   // { initialSelected: dbname[] } while the database selection modal is open.
   const [selectDatabasesModal, setSelectDatabasesModal] = useState(null);
 
-  const { hosts, hostGroups, selectedHostUid, selectedGroupUid, loading: hostsLoading, authorizedHosts, isLoggingIntoHost, hostAuthErrors, haInfo, reconnectQueue = NO_RECONNECT } = useSelector((state) => state.host, shallowEqual);
+  const { hosts, hostGroups, selectedHostUid, selectedGroupUid, loading: hostsLoading, authorizedHosts, isLoggingIntoHost, hostAuthErrors, haInfo, reconnectQueue = NO_RECONNECT, cmsPermissions } = useSelector((state) => state.host, shallowEqual);
   const selectedHostStatus = useHostConnectionStatus(selectedHostUid);
   const { databasesByHost, loggedInDatabases, haDbNamesByHost, navigatorDatabasesByHost, navigatorActiveDatabasesByHost } = useSelector((state) => state.database, shallowEqual);
   // A click on a host that is not connected highlights it without selecting
@@ -396,9 +398,23 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   // re-enable exactly the operations that are dangerous in that state.
   const isSelectedDbInHa = haDbNames.includes(dbContextMenu?.db);
   // Why a menu item is off, shown on hover (menuOffReason).
-  const hostOffReason = (hostUid, { busy = false } = {}) => menuOffReason(CM, {
+  const hostOffReason = (hostUid, { busy = false, cmsPermission } = {}) => menuOffReason(CM, {
     hostConnected: authorizedHosts.includes(hostUid),
+    cmsPermission,
     busy: busy && CM.taskInProgressHint,
+  });
+  // The hint when the host's CMS account may not do it (cmsPermissions.js), else undefined.
+  const brokerPermissionHint = (hostUid) =>
+    (mayControlBrokers(cmsPermissions?.[hostUid]) ? undefined : CM.cmsBrokerPermissionHint);
+  // Service start/stop/restart: brokers, and on an HA node every HA database (one node-wide ha_start/ha_stop).
+  const servicePermissionHint = (hostUid) =>
+    brokerPermissionHint(hostUid)
+    ?? (mayStartStopHaNode(cmsPermissions?.[hostUid], haInfo?.[hostUid]?.isHA === true, haDbNamesByHost[hostUid]) ? undefined : CM.cmsHaNodePermissionHint);
+  const dbPermissionHint = (db) =>
+    (mayStartStopDatabase(cmsPermissions?.[selectedHostUid], db) ? undefined : CM.cmsDbPermissionHint);
+  const dbControlOffReason = (db) => menuOffReason(CM, {
+    cmsPermission: dbPermissionHint(db),
+    dbLoggedIn: loggedInDatabases.includes(dbKey(selectedHostUid, db)),
   });
   // `needs` 'stopped' or 'running': the state the item needs, `running` the database's.
   const dbOffReason = (db, { ha = false, needs, running } = {}) => menuOffReason(CM, {
@@ -417,6 +433,13 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   useEffect(() => {
     dispatch(loadHosts());
   }, [dispatch]);
+
+  // Each connected host's CMS account permissions, read once per connection.
+  useEffect(() => {
+    authorizedHosts.forEach((hostUid) => {
+      if (cmsPermissions?.[hostUid] === undefined) dispatch(fetchCmsPermissions(hostUid));
+    });
+  }, [dispatch, authorizedHosts, cmsPermissions]);
 
   useRefillNavigatorLists();
 
@@ -1426,8 +1449,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           <MenuItem
             icon="play_arrow"
             label={CM.startService}
-            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading}
-            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading })}
+            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading || Boolean(servicePermissionHint(contextMenu.hostUid))}
+            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading, cmsPermission: servicePermissionHint(contextMenu.hostUid) })}
             onClick={() => {
               const hostUid = contextMenu.hostUid;
               setContextMenu(null);
@@ -1437,8 +1460,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           <MenuItem
             icon="stop"
             label={CM.stopService}
-            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading}
-            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading })}
+            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading || Boolean(servicePermissionHint(contextMenu.hostUid))}
+            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading, cmsPermission: servicePermissionHint(contextMenu.hostUid) })}
             onClick={() => {
               const hostUid = contextMenu.hostUid;
               const serverName = contextMenu.alias || contextMenu.server || hostUid;
@@ -1449,8 +1472,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           <MenuItem
             icon="restart_alt"
             label={CM.restartService}
-            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading}
-            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading })}
+            disabled={!authorizedHosts.includes(contextMenu.hostUid) || sidebarActionLoading || Boolean(servicePermissionHint(contextMenu.hostUid))}
+            title={hostOffReason(contextMenu.hostUid, { busy: sidebarActionLoading, cmsPermission: servicePermissionHint(contextMenu.hostUid) })}
             onClick={() => {
               const hostUid = contextMenu.hostUid;
               const serverName = contextMenu.alias || contextMenu.server || hostUid;
@@ -1651,8 +1674,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             <MenuItem
               icon="stop"
               label={CM.stopDatabase}
-              disabled={!loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db))}
-              title={dbOffReason(dbContextMenu.db)}
+              disabled={!loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db)) || Boolean(dbPermissionHint(dbContextMenu.db))}
+              title={dbControlOffReason(dbContextMenu.db)}
               onClick={() => {
                 const dbName = dbContextMenu.db;
                 setDbContextMenu(null);
@@ -1682,8 +1705,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             <MenuItem
               icon="play_arrow"
               label={CM.startDatabase}
-              disabled={!loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db))}
-              title={dbOffReason(dbContextMenu.db)}
+              disabled={!loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db)) || Boolean(dbPermissionHint(dbContextMenu.db))}
+              title={dbControlOffReason(dbContextMenu.db)}
               onClick={() => {
                 const dbName = dbContextMenu.db;
                 setDbContextMenu(null);
@@ -1711,8 +1734,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             <MenuItem
               icon="restart_alt"
               label={CM.restartDatabase}
-              disabled={!loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db))}
-              title={dbOffReason(dbContextMenu.db)}
+              disabled={!loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db)) || Boolean(dbPermissionHint(dbContextMenu.db))}
+              title={dbControlOffReason(dbContextMenu.db)}
               onClick={() => {
                 const dbname = dbContextMenu.db;
                 setDbContextMenu(null);
@@ -1984,13 +2007,19 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             </div>
             {MULTI_DB_ACTIONS.map((action) => {
               const { targets } = splitByAction(action, rows);
+              // Start, stop and restart: off when the CMS account may not on any of them.
+              const noPermission = ['start', 'stop', 'restart'].includes(action) && targets.length > 0
+                && targets.every((row) => dbPermissionHint(row.dbname));
               return (
                 <MenuItem
                   key={action}
                   icon={MULTI_DB_ACTION_ICONS[action]}
                   label={CM.selectedDbActions[action]}
-                  disabled={targets.length === 0}
-                  title={menuOffReason(CM, { noTarget: targets.length === 0 && CM.multiActionNoTargetHint[action] })}
+                  disabled={targets.length === 0 || noPermission}
+                  title={menuOffReason(CM, {
+                    cmsPermission: noPermission && CM.cmsDbPermissionHint,
+                    noTarget: targets.length === 0 && CM.multiActionNoTargetHint[action],
+                  })}
                   onClick={() => {
                     close();
                     // Databases without saved credentials need a user and
@@ -2037,8 +2066,11 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
                   key={action}
                   icon={MULTI_DB_ACTION_ICONS[action]}
                   label={CM.selectedBrokerActions[action]}
-                  disabled={targets.length === 0}
-                  title={menuOffReason(CM, { noTarget: targets.length === 0 && CM.multiActionNoTargetHint[action] })}
+                  disabled={targets.length === 0 || Boolean(brokerPermissionHint(selectedHostUid))}
+                  title={menuOffReason(CM, {
+                    cmsPermission: brokerPermissionHint(selectedHostUid),
+                    noTarget: targets.length === 0 && CM.multiActionNoTargetHint[action],
+                  })}
                   onClick={() => {
                     close();
                     handleMultiBrokerAction(action, selectedBrokers);
@@ -2218,6 +2250,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           <MenuItem
             icon="play_circle"
             label={CM.startAllBrokers}
+            disabled={Boolean(brokerPermissionHint(selectedHostUid))}
+            title={brokerPermissionHint(selectedHostUid)}
             onClick={() => {
               setBrokerRootContextMenu(null);
               requestActionConfirm({
@@ -2241,6 +2275,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           <MenuItem
             icon="stop_circle"
             label={CM.stopAllBrokers}
+            disabled={Boolean(brokerPermissionHint(selectedHostUid))}
+            title={brokerPermissionHint(selectedHostUid)}
             onClick={() => {
               setBrokerRootContextMenu(null);
               requestActionConfirm({
@@ -2264,6 +2300,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           <MenuItem
             icon="restart_alt"
             label={CM.restartAllBrokers}
+            disabled={Boolean(brokerPermissionHint(selectedHostUid))}
+            title={brokerPermissionHint(selectedHostUid)}
             onClick={() => {
               setBrokerRootContextMenu(null);
               requestActionConfirm({
@@ -2338,6 +2376,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             <MenuItem
               icon="stop"
               label={CM.stopBroker}
+              disabled={Boolean(brokerPermissionHint(selectedHostUid))}
+              title={brokerPermissionHint(selectedHostUid)}
               onClick={() => {
                 const bName = brokerContextMenu.broker;
                 setBrokerContextMenu(null);
@@ -2364,6 +2404,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             <MenuItem
               icon="restart_alt"
               label={CM.restartBroker}
+              disabled={Boolean(brokerPermissionHint(selectedHostUid))}
+              title={brokerPermissionHint(selectedHostUid)}
               onClick={() => {
                 const bName = brokerContextMenu.broker;
                 setBrokerContextMenu(null);
@@ -2375,6 +2417,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             <MenuItem
               icon="play_arrow"
               label={CM.startBroker}
+              disabled={Boolean(brokerPermissionHint(selectedHostUid))}
+              title={brokerPermissionHint(selectedHostUid)}
               onClick={() => {
                 const bName = brokerContextMenu.broker;
                 setBrokerContextMenu(null);

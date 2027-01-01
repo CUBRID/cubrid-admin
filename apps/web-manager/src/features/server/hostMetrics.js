@@ -1,4 +1,6 @@
 // Helpers for the host-level System Status / Service Dashboard metrics.
+import monitoringApi from './monitoringApi';
+import { isCmsPermissionError, mayReadHostStats } from '../host/cmsPermissions';
 
 // Same floor as the broker rate tracker: a near-zero interval (rapid manual
 // refresh) would blow the rate up, so keep the last sample and its rates.
@@ -116,6 +118,21 @@ export function volumeGroup(space) {
  * user+nice, cpu_kernel system). Null without a previous sample or when no
  * time passed.
  */
+/**
+ * Host statistics (gethoststat), or null when the host's CMS account may not
+ * read them (status-monitor permission `none`): the rest of a status read
+ * goes on without them. Any other failure is thrown as before.
+ */
+export async function readHostStatIfAllowed(hostUid, permissions) {
+  if (!mayReadHostStats(permissions)) return null;
+  try {
+    return await monitoringApi.getHostStat(hostUid);
+  } catch (err) {
+    if (isCmsPermissionError(err)) return null;
+    throw err;
+  }
+}
+
 export function cpuUsagePercent(prevStat, currStat) {
   if (!prevStat || !currStat) return null;
   const delta = (key) => (toNumber(currStat[key]) ?? 0) - (toNumber(prevStat[key]) ?? 0);

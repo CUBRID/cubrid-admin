@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Logger, Param, Post, Put, Request } from '@nestjs/common';
 import {
   AddDbmtUserClientResponse,
+  CmsAccountPermissionsClientResponse,
   DeleteDbmtUserClientResponse,
   GetDbmtUserInfoClientResponse,
   SetDbmtPasswdClientResponse,
@@ -8,6 +9,7 @@ import {
 } from '@api-interfaces';
 import { AddDbmtUserDto, UpdateDbmtUserDto, SetDbmtPasswdDto } from '@type/index';
 import { CmsUserService } from './cms-user.service';
+import { CmsAccountPermissionService } from './cms-account-permission.service';
 import { LogAction } from '@api-log/log-action.decorator';
 
 /**
@@ -21,7 +23,10 @@ import { LogAction } from '@api-log/log-action.decorator';
 export class CmsUserController {
   private readonly logger = new Logger(CmsUserController.name);
 
-  constructor(private readonly cmsUserService: CmsUserService) {}
+  constructor(
+    private readonly cmsUserService: CmsUserService,
+    private readonly cmsAccountPermissionService: CmsAccountPermissionService
+  ) {}
 
   /**
    * Add a DBMT (CMS) user. CMS task: adddbmtuser.
@@ -38,7 +43,9 @@ export class CmsUserController {
   ): Promise<AddDbmtUserClientResponse> {
     const userId = req.user.sub;
     this.logger.log(`Adding DBMT user: ${body.targetid} on host: ${hostUid}`);
-    return await this.cmsUserService.addDbmtUser(userId, hostUid, body);
+    const result = await this.cmsUserService.addDbmtUser(userId, hostUid, body);
+    await this.cmsAccountPermissionService.forgetServerOf(userId, hostUid);
+    return result;
   }
 
   /**
@@ -56,6 +63,19 @@ export class CmsUserController {
   }
 
   /**
+   * The permissions of the CMS account this host is connected with: broker,
+   * DB creation, status monitor and its DB authority list.
+   * @route GET /:hostUid/cms-user/permissions
+   */
+  @Get('permissions')
+  async getAccountPermissions(
+    @Request() req,
+    @Param('hostUid') hostUid: string
+  ): Promise<CmsAccountPermissionsClientResponse> {
+    return await this.cmsAccountPermissionService.getPermissions(req.user.sub, hostUid);
+  }
+
+  /**
    * Update DBMT user. CMS task: updatedbmtuser.
    * @route PUT /:hostUid/cms-user
    */
@@ -68,7 +88,10 @@ export class CmsUserController {
   ): Promise<UpdateDbmtUserClientResponse> {
     const userId = req.user.sub;
     this.logger.log(`Updating DBMT user: ${body.targetid} on host: ${hostUid}`);
-    return await this.cmsUserService.updateDbmtUser(userId, hostUid, body);
+    const result = await this.cmsUserService.updateDbmtUser(userId, hostUid, body);
+    // Other host entries on this server may be connected as that account.
+    await this.cmsAccountPermissionService.forgetServerOf(userId, hostUid);
+    return result;
   }
 
   /**
@@ -84,7 +107,9 @@ export class CmsUserController {
   ): Promise<DeleteDbmtUserClientResponse> {
     const userId = req.user.sub;
     this.logger.log(`Deleting DBMT user: ${targetid} on host: ${hostUid}`);
-    return await this.cmsUserService.deleteDbmtUser(userId, hostUid, targetid);
+    const result = await this.cmsUserService.deleteDbmtUser(userId, hostUid, targetid);
+    await this.cmsAccountPermissionService.forgetServerOf(userId, hostUid);
+    return result;
   }
 
   /**

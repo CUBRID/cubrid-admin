@@ -13,6 +13,8 @@ export enum HostErrorCode {
   HOST_CONNECTED = 'HOST_CONNECTED',
   /** CMS user management asked on a host not connected as the CMS admin account. */
   CMS_ADMIN_REQUIRED = 'CMS_ADMIN_REQUIRED',
+  /** The host's CMS account lacks the broker, status-monitor or DB permission the action needs. */
+  CMS_PERMISSION_REQUIRED = 'CMS_PERMISSION_REQUIRED',
   INTERNAL_ERROR = 'INTERNAL_ERROR',
   UNKNOWN = 'UNKNOWN',
 }

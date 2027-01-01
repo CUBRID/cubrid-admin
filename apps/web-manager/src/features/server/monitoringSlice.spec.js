@@ -212,3 +212,31 @@ describe('HA failover watch: nodes only (dbmodeall n)', () => {
     expect(hostData(store).haHeartbeat.hadbinfolist).toEqual(newerDb);
   });
 });
+
+describe('fetchMonitoringData without the status-monitor permission', () => {
+  const noStatusMonitor = { username: 'qatest01', admin: false, casauth: 'admin', dbcreate: 'admin', statusmonitorauth: 'none', dbnames: [] };
+  const storeWith = (cmsPermissions) => configureStore({
+    reducer: { monitoring: reducer, host: (s = { haInfo: {}, cmsPermissions }) => s },
+  });
+
+  it('keeps the broker figures and shows no CPU or memory, without asking for host status', async () => {
+    const store = storeWith({ [HOST]: noStatusMonitor });
+    now.mockReturnValue(100_000);
+    readSharedBrokerList.mockResolvedValueOnce(brokerList(1000, 5000));
+    await store.dispatch(fetchMonitoringData(HOST)).unwrap();
+
+    expect(monitoringApi.getHostStat).not.toHaveBeenCalled();
+    expect(hostData(store).error).toBeNull();
+    expect(hostData(store).currentStatus).toMatchObject({ cpu: null, memory: null, memTotal: null });
+  });
+
+  it('goes on the same way when the server refuses host status', async () => {
+    const store = storeWith({});
+    now.mockReturnValue(100_000);
+    monitoringApi.getHostStat.mockRejectedValueOnce({ response: { status: 403, data: { type: '/errors/resource/cms_permission_required' } } });
+    readSharedBrokerList.mockResolvedValueOnce(brokerList(1000, 5000));
+    await store.dispatch(fetchMonitoringData(HOST)).unwrap();
+
+    expect(hostData(store).currentStatus).toMatchObject({ cpu: null, memory: null });
+  });
+});
